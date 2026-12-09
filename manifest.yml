@@ -16,9 +16,12 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    - read:graph:issue:jira
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
 app:
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  id: ari:cloud:ecosystem::app/2c7890fd-6b48-4444-b4fb-a7069a1b0bdf
+  id: ari:cloud:ecosystem::app/7967900b-4c65-4418-a734-fae916534a91

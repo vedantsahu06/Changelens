@@ -1,42 +1,207 @@
-import React, { useEffect, useState } from 'react';
-import { events, invoke } from '@forge/bridge';
+import React, { useState } from "react";
+import { invoke } from "@forge/bridge";
+import ContextGraph from './components/graph/ContextGraph';
 
 function App() {
-  const [data, setData] = useState(null);
+  const [snapshot, setSnapshot] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const handleFetchSuccess = (data) => {
-    setData(data);
-    if (data.length === 0) {
-      throw new Error('No labels returned');
+  async function discoverContext() {
+    setLoading(true);
+    setError(null);
+    setSnapshot(null);
+
+    try {
+      const result = await invoke("discoverContext");
+      setSnapshot(result);
+    } catch (err) {
+      setError(err.message || "Context discovery failed.");
+    } finally {
+      setLoading(false);
     }
-  };
-  const handleFetchError = () => {
-    console.error('Failed to get label');
-  };
-
-  useEffect(() => {
-    const fetchLabels = async () => invoke('fetchLabels');
-    fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-    const subscribeForIssueChangedEvent = () =>
-      events.on('JIRA_ISSUE_CHANGED', () => {
-        fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-      });
-    const subscription = subscribeForIssueChangedEvent();
-
-    return () => {
-      subscription.then((subscription) => subscription.unsubscribe());
-    };
-  }, []);
-
-  if (!data) {
-    return <div>Loading...</div>;
   }
-  const labels = data.map((label) => <div>{label}</div>);
+
+  const jira = snapshot?.context?.jira;
+  const graph = snapshot?.context?.teamworkGraph;
+
+  const sectionStyle = {
+    border: "1px solid #DFE1E6",
+    borderRadius: "8px",
+    padding: "16px",
+    marginTop: "12px",
+  };
+
   return (
-    <div>
-      <span>Issue labels:</span>
-      <div>{labels}</div>
-    </div>
+    <main style={{ padding: "16px" }}>
+      <h2>ChangeLens</h2>
+      <p>Context Discovery Engine</p>
+
+      <button
+        onClick={discoverContext}
+        disabled={loading}
+        style={{
+          background: "#0C66E4",
+          color: "white",
+          padding: "10px 16px",
+          border: "none",
+          borderRadius: "5px",
+          cursor: loading ? "default" : "pointer",
+        }}
+      >
+        {loading ? "Discovering context..." : "Discover Context"}
+      </button>
+
+      {error && <p style={{ color: "#AE2E24" }}>{error}</p>}
+
+      {snapshot && jira && (
+        <>
+          <section style={sectionStyle}>
+            <h3>Issue Overview</h3>
+
+            <p>
+              <strong>{jira.issue.key}</strong>
+              {" - "}
+              {jira.issue.summary}
+            </p>
+
+            <p>Status: {jira.issue.status || "Unknown"}</p>
+
+            <p>Priority: {jira.issue.priority || "Unknown"}</p>
+
+            <p>Assignee: {jira.people.assignee?.displayName || "Unassigned"}</p>
+
+            <p>Project: {jira.project.name}</p>
+
+            <p style={{ whiteSpace: "pre-wrap" }}>
+              {jira.issue.description || "No description"}
+            </p>
+          </section>
+
+          {snapshot.graph && (
+            <ContextGraph graph={snapshot.graph} />
+          )}
+
+          <section style={sectionStyle}>
+            <h3>Engineering Context</h3>
+
+            <p>Labels: {jira.labels.join(", ") || "None"}</p>
+
+            <p>
+              Components:{" "}
+              {jira.components.map((c) => c.name).join(", ") || "None"}
+            </p>
+
+            <p>
+              Fix versions:{" "}
+              {jira.releases.fixVersions.map((v) => v.name).join(", ") ||
+                "None"}
+            </p>
+          </section>
+
+          <section style={sectionStyle}>
+            <h3>Issue Relationships</h3>
+
+            <p>Parent: {jira.relationships.parent?.key || "None"}</p>
+
+            <p>Subtasks: {jira.relationships.subtasks.length}</p>
+
+            <p>Linked issues: {jira.relationships.linkedIssues.length}</p>
+
+            {jira.relationships.linkedIssues.map((link) => (
+              <p key={link.id}>
+                {link.relationship} <strong>{link.target.key}</strong>
+                {" - "}
+                {link.target.summary}
+              </p>
+            ))}
+          </section>
+
+          <section style={sectionStyle}>
+            <h3>Discussions</h3>
+
+            <p>
+              Comments retrieved: {jira.comments.items.length}
+              {" / "}
+              {jira.comments.total ?? "Unknown"}
+            </p>
+
+            <p>Status: {jira.comments.status}</p>
+          </section>
+
+          {graph?.status === "collected" && (
+            <section style={sectionStyle}>
+              <h3>Teamwork Graph Context</h3>
+
+              <h4>Engineering Ownership</h4>
+
+              <p>{graph.ownership.displayName}</p>
+
+              <h4>Associated Teams</h4>
+
+              {graph.ownership.teams.length === 0 && (
+                <p>No accessible team memberships returned.</p>
+              )}
+
+              {graph.ownership.teams.map((team) => (
+                <p key={team.id}>{team.name}</p>
+              ))}
+
+              <h4>Assigned Work</h4>
+
+              <p>Work items discovered: {graph.assignedWork.length}</p>
+
+              {graph.assignedWork.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    padding: "8px 0",
+                    borderBottom: "1px solid #DFE1E6",
+                  }}
+                >
+                  <strong>{item.title}</strong>
+                  <p>{item.status || "Unknown status"}</p>
+                </div>
+              ))}
+            </section>
+          )}
+
+          <section style={sectionStyle}>
+            <h3>Source Availability</h3>
+
+            {Object.entries(snapshot.sources).map(([source, info]) => (
+              <p key={source}>
+                <strong>{source}: </strong>
+                {info.status.replaceAll("_", " ")}
+              </p>
+            ))}
+          </section>
+
+          {snapshot.warnings.length > 0 && (
+            <section style={sectionStyle}>
+              <h3>Collection Warnings</h3>
+
+              {snapshot.warnings.map((warning, index) => (
+                <p key={index}>
+                  {warning.source}: {warning.message || warning.field}
+                </p>
+              ))}
+            </section>
+          )}
+
+          {/* <details style={sectionStyle}>
+            <summary>Raw Context Snapshot</summary>
+
+            <pre style={{
+              overflowX: 'auto',
+              fontSize: '12px'
+            }}>
+              {JSON.stringify(snapshot, null, 2)}
+            </pre>
+          </details> */}
+        </>
+      )}
+    </main>
   );
 }
 

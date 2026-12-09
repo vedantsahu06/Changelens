@@ -1,0 +1,342 @@
+
+import React, {
+  useEffect,
+  useMemo,
+  useState
+} from 'react';
+
+import {
+  ReactFlow,
+  Background,
+  BackgroundVariant,
+  Controls,
+  Panel,
+  useNodesState,
+  useEdgesState
+} from '@xyflow/react';
+
+import '@xyflow/react/dist/style.css';
+
+import EntityNode from './EntityNode';
+import GraphInspector from './GraphInspector';
+import { buildGraphLayout } from './graphLayout';
+
+import './graph.css';
+
+const nodeTypes = {
+  entity: EntityNode
+};
+
+const FILTERS = [
+  ['all', 'All context'],
+  ['blocker', 'Blockers'],
+  ['related', 'Related work'],
+  ['ownership', 'Ownership']
+];
+
+const NODE_COLORS = {
+  root: '#0C66E4',
+  blocker: '#C9372C',
+  related: '#6554C0',
+  ownership: '#626F86',
+  additional: '#008DA6'
+};
+
+export default function ContextGraph({ graph }) {
+  const layout = useMemo(
+    () => buildGraphLayout(graph),
+    [graph]
+  );
+
+  const [nodes, setNodes, onNodesChange] =
+    useNodesState(layout.nodes);
+
+  const [edges, setEdges, onEdgesChange] =
+    useEdgesState(layout.edges);
+
+  const [filter, setFilter] = useState('all');
+  const [selection, setSelection] = useState(null);
+  const [instance, setInstance] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    setNodes(layout.nodes);
+    setEdges(layout.edges);
+    setSelection(null);
+  }, [layout, setNodes, setEdges]);
+
+  const visibleIds = useMemo(() => {
+    return new Set(
+      nodes
+        .filter(node =>
+          filter === 'all' ||
+          node.data.role === 'root' ||
+          node.data.role === filter ||
+          (
+            filter === 'related' &&
+            node.data.role === 'additional'
+          )
+        )
+        .map(node => node.id)
+    );
+  }, [nodes, filter]);
+
+  const connectedIds = useMemo(() => {
+    if (selection?.kind !== 'node') return null;
+
+    const id = selection.value.id;
+    const connected = new Set([id]);
+
+    edges.forEach(edge => {
+      if (edge.source === id) connected.add(edge.target);
+      if (edge.target === id) connected.add(edge.source);
+    });
+
+    return connected;
+  }, [selection, edges]);
+
+  const displayNodes = nodes.map(node => ({
+    ...node,
+    hidden: !visibleIds.has(node.id),
+    style: {
+      ...node.style,
+      opacity:
+        connectedIds && !connectedIds.has(node.id)
+          ? 0.2
+          : 1
+    }
+  }));
+
+  const displayEdges = edges.map(edge => {
+    const visible =
+      visibleIds.has(edge.source) &&
+      visibleIds.has(edge.target);
+
+    const highlighted =
+      !connectedIds ||
+      (
+        connectedIds.has(edge.source) &&
+        connectedIds.has(edge.target)
+      );
+
+    return {
+      ...edge,
+      hidden: !visible,
+      style: {
+        ...edge.style,
+        opacity: highlighted ? 1 : 0.12
+      }
+    };
+  });
+
+  const blockerCount = nodes.filter(
+    node => node.data.role === 'blocker'
+  ).length;
+
+  const relatedCount = nodes.filter(
+    node => node.data.role === 'related'
+  ).length;
+
+  function changeFilter(value) {
+    setFilter(value);
+    setSelection(null);
+  }
+
+  useEffect(() => {
+    if (!instance) return;
+
+    const frame = requestAnimationFrame(() => {
+      instance.fitView({
+        padding: 0.2,
+        duration: 300,
+        maxZoom: 1
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [instance, filter, expanded, layout]);
+
+  return (
+    <section className="cl-graph">
+
+      <header className="cl-graph-header">
+        <div>
+          <span className="cl-eyebrow">
+            Connected engineering context
+          </span>
+
+          <h2>Change impact map</h2>
+
+          <p>
+            Explore relationships surrounding the current change.
+          </p>
+        </div>
+
+        <button
+          className="cl-button"
+          onClick={() => setExpanded(value => !value)}
+        >
+          {expanded ? 'Collapse' : 'Expand canvas'}
+        </button>
+      </header>
+
+      <div className="cl-graph-stats">
+        <div className="cl-stat">
+          <span>Entities</span>
+          <strong>{graph.nodes.length}</strong>
+        </div>
+
+        <div className="cl-stat">
+          <span>Relationships</span>
+          <strong>{graph.edges.length}</strong>
+        </div>
+
+        <div className="cl-stat cl-stat--danger">
+          <span>Blocking work items</span>
+          <strong>{blockerCount}</strong>
+        </div>
+
+        <div className="cl-stat">
+          <span>Related resources</span>
+          <strong>{relatedCount}</strong>
+        </div>
+      </div>
+
+      <div className="cl-filter-bar">
+        {FILTERS.map(([value, label]) => (
+          <button
+            key={value}
+            className={
+              filter === value
+                ? 'cl-filter cl-filter--active'
+                : 'cl-filter'
+            }
+            onClick={() => changeFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        className="cl-flow-canvas"
+        style={{ height: expanded ? 850 : 540 }}
+      >
+        <ReactFlow
+          nodes={displayNodes}
+          edges={displayEdges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onInit={setInstance}
+          onNodeClick={(_, node) => {
+            setSelection({
+              kind: 'node',
+              value: node.data
+            });
+          }}
+          onEdgeClick={(_, edge) => {
+            setSelection({
+              kind: 'edge',
+              value: edge
+            });
+          }}
+          onPaneClick={() => setSelection(null)}
+          nodesConnectable={false}
+          edgesReconnectable={false}
+          deleteKeyCode={null}
+          minZoom={0.15}
+          maxZoom={2}
+          fitView
+          fitViewOptions={{
+            padding: 0.2,
+            maxZoom: 1
+          }}
+        >
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={20}
+            size={1}
+            color="#C8D0DB"
+          />
+
+          <Controls showInteractive={false} />
+
+
+
+          <Panel position="top-left">
+            <div className="cl-canvas-label">
+              READ-ONLY CONTEXT MAP
+            </div>
+          </Panel>
+
+          <Panel position="top-right">
+            <button
+              className="cl-button"
+              onClick={() => instance?.fitView({
+                padding: 0.2,
+                duration: 300,
+                maxZoom: 1
+              })}
+            >
+              Fit view
+            </button>
+          </Panel>
+        </ReactFlow>
+      </div>
+
+      <div className="cl-graph-legend">
+        {Object.entries(NODE_COLORS).map(([role, color]) => (
+          <div key={role}>
+            <span style={{ backgroundColor: color }} />
+
+            {({
+              root: 'Current change',
+              blocker: 'Blocking dependency',
+              related: 'Related context',
+              ownership: 'Ownership',
+              additional: 'Additional context'
+            })[role]}
+          </div>
+        ))}
+      </div>
+
+
+<div className="cl-relationship-legend">
+  {[
+    ['blocking', 'Blocking dependency'],
+    ['related', 'Related work'],
+    ['ownership', 'Ownership / project'],
+    ['structural', 'Structural relationship']
+  ].map(([type, label]) => (
+    <div
+      className="cl-relationship-item"
+      key={type}
+    >
+      <span
+        className={
+          `cl-relationship-line
+           cl-relationship-line--${type}`
+        }
+      />
+
+      {label}
+    </div>
+  ))}
+</div>
+
+
+      <GraphInspector
+        selection={selection}
+        graph={graph}
+        onClose={() => setSelection(null)}
+      />
+
+      <footer className="cl-graph-footer">
+        Select an entity or relationship to inspect its evidence.
+        Drag to reposition nodes and scroll to zoom.
+      </footer>
+
+    </section>
+  );
+}

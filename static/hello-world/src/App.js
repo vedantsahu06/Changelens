@@ -6,7 +6,7 @@ function App() {
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const issueGraph = snapshot?.context?.issueGraph;
+  
 
   async function discoverContext() {
     setLoading(true);
@@ -23,9 +23,10 @@ function App() {
     }
   }
 
-  const jira = snapshot?.context?.jira;
-  const graph = snapshot?.context?.teamworkGraph;
-
+const jira = snapshot?.context?.jira;
+const graph = snapshot?.context?.teamworkGraph;
+const issueGraph = snapshot?.context?.issueGraph;
+const traversal = snapshot?.context?.dependencyTraversal;
   const sectionStyle = {
     border: "1px solid #DFE1E6",
     borderRadius: "8px",
@@ -99,7 +100,7 @@ function App() {
                 "None"}
             </p>
           </section>
-
+              
           <section style={sectionStyle}>
             <h3>Issue Relationships</h3>
 
@@ -117,6 +118,84 @@ function App() {
               </p>
             ))}
           </section>
+
+
+{traversal && (
+  <section style={sectionStyle}>
+    <h3>Dependency Discovery</h3>
+
+    <p>
+      Directly connected issues:
+      {' '}
+      {traversal.statistics.directIssues}
+    </p>
+
+    <p>
+      Indirectly connected issues:
+      {' '}
+      {traversal.statistics.indirectIssues}
+    </p>
+
+    <p>
+      Relationships discovered:
+      {' '}
+      {traversal.statistics.totalRelationships}
+    </p>
+
+    <p>
+      Maximum depth reached:
+      {' '}
+      {traversal.statistics.maximumDepthReached}
+    </p>
+
+    <p>
+      API requests:
+      {' '}
+      {traversal.statistics.requestsMade}
+    </p>
+
+    <p>
+      Collection status:
+      {' '}
+      {traversal.status}
+    </p>
+
+    {traversal.issues
+      .filter(issue => issue.depth > 0)
+      .map(issue => (
+        <div
+          key={issue.key}
+          style={{
+            padding: '12px 0',
+            borderBottom: '1px solid #DFE1E6'
+          }}
+        >
+          <strong>
+            {issue.key} — {issue.summary}
+          </strong>
+
+          <p>
+            Status: {issue.status || 'Unknown'}
+          </p>
+
+          <p>
+            Depth: {issue.depth}
+          </p>
+
+          <p>
+            Discovery path:
+            {' '}
+            {issue.path.join(' → ')}
+          </p>
+
+          <p>
+            Collection: {issue.collectionStatus}
+          </p>
+        </div>
+      ))}
+  </section>
+)}
+
 
           <section style={sectionStyle}>
             <h3>Discussions</h3>

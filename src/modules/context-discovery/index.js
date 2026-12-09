@@ -1,5 +1,7 @@
 
-import { JiraContextAdapter } from './adapters/jira.adapter';
+import {
+  JiraContextAdapter
+} from './adapters/jira.adapter';
 
 import {
   TeamworkGraphAdapter
@@ -13,9 +15,26 @@ import {
   ContextDiscoveryService
 } from './services/context.service';
 
+import {
+  DependencyTraversalService
+} from './services/dependency-traversal.service';
+
+const jiraAdapter = new JiraContextAdapter();
+
+const dependencyTraversalService =
+  new DependencyTraversalService({
+    jiraAdapter
+  });
+
 export const contextDiscoveryService =
   new ContextDiscoveryService({
-    jiraAdapter: new JiraContextAdapter(),
-    teamworkGraphAdapter: new TeamworkGraphAdapter(),
-    issueGraphAdapter: new IssueGraphAdapter()
+    jiraAdapter,
+
+    teamworkGraphAdapter:
+      new TeamworkGraphAdapter(),
+
+    issueGraphAdapter:
+      new IssueGraphAdapter(),
+
+    dependencyTraversalService
   });

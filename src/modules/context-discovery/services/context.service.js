@@ -5,15 +5,21 @@ import {
 import { buildContextGraph } from '../graph/graph-builder';
 
 export class ContextDiscoveryService {
+
 constructor({
   jiraAdapter,
   teamworkGraphAdapter,
-  issueGraphAdapter
+  issueGraphAdapter,
+  dependencyTraversalService
 }) {
   this.jiraAdapter = jiraAdapter;
   this.teamworkGraphAdapter = teamworkGraphAdapter;
   this.issueGraphAdapter = issueGraphAdapter;
+
+  this.dependencyTraversalService =
+    dependencyTraversalService;
 }
+
 
   async discover(issueKey, cloudId) {
     if (!issueKey || typeof issueKey !== 'string') {
@@ -157,6 +163,51 @@ if (cloudId && jiraContext.issue.id) {
     message: 'Cloud ID or Jira issue ID unavailable.'
   });
 }
+
+
+try {
+  const traversal =
+    await this.dependencyTraversalService.traverse(
+      jiraContext,
+      {
+        maxDepth: 2,
+        maxIssues: 20,
+        concurrency: 4
+      }
+    );
+
+  snapshot.context.dependencyTraversal = traversal;
+
+  snapshot.sources.dependencyTraversal = {
+    status: traversal.status,
+    retrievedAt: traversal.retrievedAt
+  };
+
+  snapshot.warnings.push(...traversal.warnings);
+
+  if (traversal.statistics.truncated) {
+    snapshot.warnings.push({
+      source: 'dependencyTraversal',
+      code: 'TRAVERSAL_LIMIT_REACHED',
+      message:
+        'Additional relationships exist outside the configured traversal limits.'
+    });
+  }
+
+} catch (error) {
+  snapshot.context.dependencyTraversal = null;
+
+  snapshot.sources.dependencyTraversal = {
+    status: 'failed'
+  };
+
+  snapshot.warnings.push({
+    source: 'dependencyTraversal',
+    code: 'COLLECTION_FAILED',
+    message: error.message
+  });
+}
+
 
 
     snapshot.graph = buildContextGraph(snapshot);

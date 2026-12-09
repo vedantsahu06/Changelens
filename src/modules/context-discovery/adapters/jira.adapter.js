@@ -142,6 +142,104 @@ unavailableFields: fields.split(',').filter(
     };
   }
 
+
+async collectDependency(issueKey) {
+  const fields = [
+    'summary',
+    'description',
+    'issuetype',
+    'status',
+    'priority',
+    'assignee',
+    'project',
+    'labels',
+    'components',
+    'issuelinks',
+    'resolution',
+    'created',
+    'updated',
+    'resolutiondate'
+  ].join(',');
+
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
+    {
+      headers: {
+        Accept: 'application/json'
+      }
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Unable to retrieve ${issueKey}: ${response.status}`
+    );
+  }
+
+  const result = await response.json();
+  const f = result.fields;
+
+  return {
+    id: result.id,
+    key: result.key,
+    summary: f.summary,
+
+    description: extractText(f.description).trim(),
+
+    issueType: f.issuetype?.name ?? null,
+    status: f.status?.name ?? null,
+    statusCategory: f.status?.statusCategory?.key ?? null,
+    priority: f.priority?.name ?? null,
+    resolution: f.resolution?.name ?? null,
+
+    assignee: this.normalizeUser(f.assignee),
+
+    project: {
+      id: f.project?.id,
+      key: f.project?.key,
+      name: f.project?.name
+    },
+
+    labels: f.labels ?? [],
+
+    components: (f.components ?? []).map(component => ({
+      id: component.id,
+      name: component.name
+    })),
+
+    createdAt: f.created,
+    updatedAt: f.updated,
+    resolvedAt: f.resolutiondate ?? null,
+
+    linksAvailable: Array.isArray(f.issuelinks),
+
+    linkedIssues: (f.issuelinks ?? []).flatMap(link => {
+      const target =
+        link.outwardIssue || link.inwardIssue;
+
+      if (!target) return [];
+
+      const outward = Boolean(link.outwardIssue);
+
+      return [{
+        id: link.id,
+        type: link.type?.name ?? null,
+
+        relationship: outward
+          ? link.type?.outward
+          : link.type?.inward,
+
+        direction: outward
+          ? 'outward'
+          : 'inward',
+
+        target: this.normalizeIssueReference(target)
+      }];
+    })
+  };
+}
+
+
   normalizeUser(user) {
     if (!user) return null;
 

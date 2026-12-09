@@ -319,6 +319,91 @@ if (issueGraph?.relationships) {
 }
 
 
+// Multi-hop dependency relationships
+
+const traversal =
+  snapshot.context.dependencyTraversal;
+
+if (traversal) {
+  const knownLinkIds = new Set(
+    jira.relationships.linkedIssues
+      .map(link => link.id)
+      .filter(Boolean)
+      .map(String)
+  );
+
+  for (const issue of traversal.issues) {
+    if (issue.key === jira.issue.key) continue;
+
+    const nodeId = addIssue(issue, 'jira');
+
+    if (!nodeId) continue;
+
+    const existing = nodes.get(nodeId);
+
+    // Enrich existing graph nodes with full
+    // dependency context without creating duplicates.
+
+    const populatedFields = Object.fromEntries(
+      Object.entries(issue).filter(
+        ([, value]) => value !== null &&
+          value !== undefined
+      )
+    );
+
+    nodes.set(nodeId, {
+      ...existing,
+
+      data: {
+        ...existing.data,
+        ...populatedFields,
+
+        depth: issue.depth,
+        discoveryPath: issue.path
+      }
+    });
+
+    if (issue.assignee?.accountId) {
+      const ownerId = addPerson(issue.assignee);
+
+      addEdge(
+        nodeId,
+        ownerId,
+        'ASSIGNED_TO',
+        'jira',
+        issue.key
+      );
+    }
+  }
+
+  for (const link of traversal.relationships) {
+    // Direct root relationships were already added.
+    if (
+      link.linkId &&
+      knownLinkIds.has(String(link.linkId))
+    ) {
+      continue;
+    }
+
+    const sourceId = `issue:${link.sourceKey}`;
+    const targetId = `issue:${link.targetKey}`;
+
+    addEdge(
+      sourceId,
+      targetId,
+      'ISSUE_LINK',
+      'jira',
+      link.linkId,
+      link.relationship || 'Related issue'
+    );
+
+    if (link.linkId) {
+      knownLinkIds.add(String(link.linkId));
+    }
+  }
+}
+
+
   const nodeList = Array.from(nodes.values());
   const edgeList = Array.from(edges.values());
 

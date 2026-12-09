@@ -10,12 +10,35 @@ const RELATIONSHIPS = [
     relationship: 'LINKED_GOAL'
   },
   {
-    key: 'pullRequests',
-    field: 'jiraWorkItemLinkedExternalPullRequests',
-    objectType: 'ExternalPullRequest',
-    nodeType: 'PULL_REQUEST',
-    relationship: 'LINKED_PULL_REQUEST'
-  },
+  key: 'pullRequests',
+  field: 'jiraWorkItemLinkedExternalPullRequests',
+  objectType: 'ExternalPullRequest',
+  nodeType: 'PULL_REQUEST',
+  relationship: 'LINKED_PULL_REQUEST',
+
+  fields: `
+    title
+    description
+    displayId
+    repositoryId
+    status
+    createdAt
+    lastUpdatedAt
+    url
+
+    provider {
+      id
+      name
+    }
+
+    reviewers {
+      approvalStatus
+    }
+
+    commentCount
+    tasksCount
+  `
+},
   {
     key: 'deployments',
     field: 'jiraWorkItemLinkedExternalDeployments',
@@ -66,6 +89,27 @@ export class IssueGraphAdapter {
     };
   }
 
+  async collectPullRequests(issueAri) {
+  const config = RELATIONSHIPS.find(
+    item => item.key === 'pullRequests'
+  );
+
+  try {
+    return await this.fetchRelationship(
+      issueAri,
+      config
+    );
+
+  } catch (error) {
+    return {
+      status: 'failed',
+      items: null,
+      complete: false,
+      error: error.message
+    };
+  }
+}
+
   async fetchRelationship(issueAri, config) {
     const query = `
       query ChangeLens_${config.key}(
@@ -80,6 +124,7 @@ export class IssueGraphAdapter {
               __typename
               ... on ${config.objectType} {
                 id
+                ${config.fields || ''}
               }
             }
           }
@@ -125,12 +170,20 @@ export class IssueGraphAdapter {
     const items = (connection.edges || [])
       .map(edge => edge.node)
       .filter(node => node?.id)
-      .map(node => ({
-        id: node.id,
-        type: config.nodeType,
-        objectType: node.__typename,
-        relationship: config.relationship
-      }));
+     .map(node => {
+  const {
+    __typename,
+    ...metadata
+  } = node;
+
+  return {
+    ...metadata,
+    id: node.id,
+    type: config.nodeType,
+    objectType: __typename,
+    relationship: config.relationship
+  };
+});
 
     return {
       status: 'collected',

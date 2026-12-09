@@ -2,6 +2,7 @@
 import React, {
   useEffect,
   useMemo,
+  useRef,
   useState
 } from 'react';
 
@@ -58,6 +59,50 @@ export default function ContextGraph({ graph }) {
   const [selection, setSelection] = useState(null);
   const [instance, setInstance] = useState(null);
   const [expanded, setExpanded] = useState(false);
+  const canvasRef = useRef(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState('');
+
+  // Listen for browser exits too, including Escape, so the button stays accurate.
+  useEffect(() => {
+    const updateFullscreen = () => {
+      setFullscreen(document.fullscreenElement === canvasRef.current);
+    };
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen);
+  }, []);
+
+  async function toggleFullscreen() {
+    setFullscreenError('');
+    try {
+      if (document.fullscreenElement === canvasRef.current) {
+        await document.exitFullscreen();
+      } else {
+        // The request must run directly from the click to retain user activation.
+        await canvasRef.current.requestFullscreen();
+      }
+    } catch (error) {
+      // Jira controls the iframe permissions; show a useful message if denied.
+      setFullscreenError('Fullscreen is unavailable here. Use Expand canvas to enlarge the map.');
+    }
+  }
+
+  useEffect(() => {
+    if (!instance || !canvasRef.current) return;
+    let frame;
+    // Wait for actual canvas dimensions rather than guessing when fullscreen settles.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        instance.fitView({ padding: 0.2, maxZoom: 1 });
+      });
+    });
+    observer.observe(canvasRef.current);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [instance]);
 
   useEffect(() => {
     setNodes(layout.nodes);
@@ -223,6 +268,7 @@ console.log('React Flow nodes:', displayNodes);
       </div>
 
       <div
+        ref={canvasRef}
         className="cl-flow-canvas"
         style={{ height: expanded ? 850 : 540 }}
       >
@@ -280,6 +326,14 @@ console.log('React Flow nodes:', displayNodes);
 
           <Panel position="top-right">
             <button
+              type="button"
+              className="cl-button"
+              onClick={toggleFullscreen}
+              aria-pressed={fullscreen}
+            >
+              {fullscreen ? 'Exit fullscreen' : 'Full screen'}
+            </button>
+            <button
               className="cl-button"
               onClick={() => instance?.fitView({
                 padding: 0.2,
@@ -289,6 +343,7 @@ console.log('React Flow nodes:', displayNodes);
             >
               Fit view
             </button>
+            {fullscreenError && <p role="alert">{fullscreenError}</p>}
           </Panel>
         </ReactFlow>
       </div>

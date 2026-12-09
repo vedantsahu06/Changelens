@@ -11,16 +11,25 @@ constructor({
   teamworkGraphAdapter,
   issueGraphAdapter,
   dependencyTraversalService,
-  confluenceAdapter
+  confluenceAdapter,
+  developmentContextService
 }) {
   this.jiraAdapter = jiraAdapter;
-  this.teamworkGraphAdapter = teamworkGraphAdapter;
-  this.issueGraphAdapter = issueGraphAdapter;
+
+  this.teamworkGraphAdapter =
+    teamworkGraphAdapter;
+
+  this.issueGraphAdapter =
+    issueGraphAdapter;
 
   this.dependencyTraversalService =
     dependencyTraversalService;
 
-  this.confluenceAdapter = confluenceAdapter;
+  this.confluenceAdapter =
+    confluenceAdapter;
+
+  this.developmentContextService =
+    developmentContextService;
 }
 
 
@@ -255,7 +264,48 @@ try {
 }
 
 
+try {
+  const developmentContext =
+    await this.developmentContextService.collect({
+      jiraContext,
 
+      issueGraph:
+        snapshot.context.issueGraph,
+
+      traversal:
+        snapshot.context.dependencyTraversal,
+
+      cloudId,
+
+      maxIssues: 10,
+      concurrency: 3
+    });
+
+  snapshot.context.developmentContext =
+    developmentContext;
+
+  snapshot.sources.developmentContext = {
+    status: developmentContext.status,
+    retrievedAt: developmentContext.retrievedAt
+  };
+
+  snapshot.warnings.push(
+    ...developmentContext.warnings
+  );
+
+} catch (error) {
+  snapshot.context.developmentContext = null;
+
+  snapshot.sources.developmentContext = {
+    status: 'failed'
+  };
+
+  snapshot.warnings.push({
+    source: 'developmentContext',
+    code: 'COLLECTION_FAILED',
+    message: error.message
+  });
+}
 
     snapshot.graph = buildContextGraph(snapshot);
 

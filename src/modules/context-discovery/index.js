@@ -23,7 +23,18 @@ import {
   ConfluenceContextAdapter
 } from './adapters/confluence.adapter';
 
+import {
+  DevelopmentContextService
+} from './services/development-context.service';
+
 const jiraAdapter = new JiraContextAdapter();
+
+const issueGraphAdapter = new IssueGraphAdapter();
+
+const developmentContextService =
+  new DevelopmentContextService({
+    issueGraphAdapter
+  });
 
 const dependencyTraversalService =
   new DependencyTraversalService({
@@ -40,8 +51,9 @@ export const contextDiscoveryService =
     confluenceAdapter: 
         new ConfluenceContextAdapter(),
 
-    issueGraphAdapter:
-      new IssueGraphAdapter(),
+   issueGraphAdapter,
+
+    developmentContextService,
 
     dependencyTraversalService
   });

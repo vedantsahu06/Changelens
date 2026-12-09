@@ -7,6 +7,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   
+  const development =
+  snapshot?.context?.developmentContext;
 
   async function discoverContext() {
     setLoading(true);
@@ -346,6 +348,158 @@ const confluence = snapshot?.context?.confluence;
         </details>
       </div>
     ))}
+  </section>
+)}
+
+
+{development && (
+  <section>
+    <h3>Software Development Context</h3>
+
+    <p>
+      Collection: {development.status}
+    </p>
+
+    <p>
+      Issues queried: {
+        development.statistics.issuesQueried
+      }
+    </p>
+
+    <p>
+      Pull requests: {
+        development.statistics.pullRequests
+      }
+    </p>
+
+    <p>
+      Open pull requests: {
+        development.statistics.openPullRequests
+      }
+    </p>
+
+    <p>
+      Merged pull requests: {
+        development.statistics.mergedPullRequests
+      }
+    </p>
+
+    <p>
+      Repository identifiers: {
+        development.statistics.repositories
+      }
+    </p>
+
+    <h4>Pull requests</h4>
+
+    {development.pullRequests.length === 0 && (
+      <p>
+        No accessible pull requests discovered.
+      </p>
+    )}
+
+    {development.pullRequests.map(pr => (
+      <div
+        key={pr.id}
+        style={{
+          border: '1px solid #DFE1E6',
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 12
+        }}
+      >
+        <strong>
+          {pr.title || 'Untitled pull request'}
+        </strong>
+
+        <p>
+          PR: #{pr.displayId || 'Unknown'}
+        </p>
+
+        <p>
+          Status: {pr.status || 'Unknown'}
+        </p>
+
+        <p>
+          Provider: {
+            pr.provider?.name || 'Unknown'
+          }
+        </p>
+
+        <p>
+          Linked issues: {
+            pr.linkedIssues.join(', ')
+          }
+        </p>
+
+        <p>
+          Reviewers: {
+            pr.reviewers?.length ?? 'Unavailable'
+          }
+        </p>
+
+        <p>
+          Approvals: {
+            Array.isArray(pr.reviewers)
+              ? pr.reviewers.filter(
+                  reviewer =>
+                    reviewer.approvalStatus ===
+                    'APPROVED'
+                ).length
+              : 'Unavailable'
+          }
+        </p>
+
+        <p>
+          Updated: {
+            pr.lastUpdatedAt || 'Unknown'
+          }
+        </p>
+
+        {pr.description && (
+          <details>
+            <summary>
+              Pull request description
+            </summary>
+
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap'
+              }}
+            >
+              {pr.description}
+            </pre>
+          </details>
+        )}
+      </div>
+    ))}
+
+    <details>
+      <summary>
+        Issue-level collection details
+      </summary>
+
+      {development.issueCollections.map(item => (
+        <div key={item.issueKey}>
+          <strong>{item.issueKey}</strong>
+
+          <p>
+            Status: {item.status}
+          </p>
+
+          <p>
+            Pull requests: {
+              item.pullRequestCount ??
+              'Unavailable'
+            }
+          </p>
+
+          {item.error && (
+            <p>{item.error}</p>
+          )}
+        </div>
+      ))}
+    </details>
   </section>
 )}
 

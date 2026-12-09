@@ -296,6 +296,13 @@ if (issueGraph?.relationships) {
     }
 
     for (const item of collection.items || []) {
+
+        if (
+  item.type === 'PULL_REQUEST' &&
+  snapshot.context.developmentContext
+) {
+  continue;
+}
       const entityId = addNode(
         `external:${item.id}`,
         item.type,
@@ -429,6 +436,73 @@ for (const document of confluence?.documents || []) {
       ? 'Mentioned in document'
       : 'Potentially related document'
   );
+}
+
+// Development context relationships
+
+const development =
+  snapshot.context.developmentContext;
+
+for (const pr of development?.pullRequests || []) {
+  const prId = addNode(
+    `external:${pr.id}`,
+
+    'PULL_REQUEST',
+
+    pr.title ||
+      `Pull request ${pr.displayId || pr.id}`,
+
+    pr,
+
+    'teamworkGraph'
+  );
+
+  for (const issueKey of pr.linkedIssues || []) {
+    addEdge(
+      `issue:${issueKey}`,
+      prId,
+      'LINKED_PULL_REQUEST',
+      'teamworkGraph',
+      pr.id,
+      'Linked pull request'
+    );
+  }
+}
+
+for (
+  const repository of
+  development?.repositories || []
+) {
+  const repositoryId = addNode(
+    `repository:${repository.id}`,
+    'REPOSITORY',
+
+    `Repository ${
+      repository.id.split('/').pop()
+    }`,
+
+    repository,
+
+    'teamworkGraph'
+  );
+
+  for (
+    const pullRequestId of
+    repository.pullRequestIds || []
+  ) {
+    addEdge(
+      `external:${pullRequestId}`,
+      repositoryId,
+
+      'PART_OF_REPOSITORY',
+
+      'teamworkGraph',
+
+      repository.id,
+
+      'Part of repository'
+    );
+  }
 }
 
 

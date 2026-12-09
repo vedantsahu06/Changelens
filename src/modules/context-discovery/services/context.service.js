@@ -10,7 +10,8 @@ constructor({
   jiraAdapter,
   teamworkGraphAdapter,
   issueGraphAdapter,
-  dependencyTraversalService
+  dependencyTraversalService,
+  confluenceAdapter
 }) {
   this.jiraAdapter = jiraAdapter;
   this.teamworkGraphAdapter = teamworkGraphAdapter;
@@ -18,6 +19,8 @@ constructor({
 
   this.dependencyTraversalService =
     dependencyTraversalService;
+
+  this.confluenceAdapter = confluenceAdapter;
 }
 
 
@@ -207,6 +210,50 @@ try {
     message: error.message
   });
 }
+
+
+try {
+  const confluenceContext =
+    await this.confluenceAdapter.collect(
+      jiraContext
+    );
+
+  snapshot.context.confluence =
+    confluenceContext;
+
+  snapshot.sources.confluence = {
+    status: confluenceContext.status,
+
+    retrievedAt:
+      confluenceContext.retrievedAt ?? null
+  };
+
+  snapshot.warnings.push(
+    ...(confluenceContext.warnings || [])
+  );
+
+  if (confluenceContext.search?.truncated) {
+    snapshot.warnings.push({
+      source: 'confluence',
+      code: 'PARTIAL_COLLECTION',
+      message: 'Additional search results are available.'
+    });
+  }
+
+} catch (error) {
+  snapshot.context.confluence = null;
+
+  snapshot.sources.confluence = {
+    status: 'failed'
+  };
+
+  snapshot.warnings.push({
+    source: 'confluence',
+    code: 'COLLECTION_FAILED',
+    message: error.message
+  });
+}
+
 
 
 

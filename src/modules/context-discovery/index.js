@@ -19,6 +19,10 @@ import {
   DependencyTraversalService
 } from './services/dependency-traversal.service';
 
+import {
+  ConfluenceContextAdapter
+} from './adapters/confluence.adapter';
+
 const jiraAdapter = new JiraContextAdapter();
 
 const dependencyTraversalService =
@@ -32,6 +36,9 @@ export const contextDiscoveryService =
 
     teamworkGraphAdapter:
       new TeamworkGraphAdapter(),
+
+    confluenceAdapter: 
+        new ConfluenceContextAdapter(),
 
     issueGraphAdapter:
       new IssueGraphAdapter(),

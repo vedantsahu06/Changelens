@@ -5,6 +5,7 @@ export function buildContextGraph(snapshot) {
 
   const jira = snapshot.context.jira;
   const graph = snapshot.context.teamworkGraph;
+  
 
   function addNode(id, type, label, data = {}, source = 'jira') {
     if (!id) return null;
@@ -402,6 +403,34 @@ if (traversal) {
     }
   }
 }
+
+
+// Confluence documentation relationships
+
+const confluence = snapshot.context.confluence;
+
+for (const document of confluence?.documents || []) {
+  const documentId = addNode(
+    `document:confluence:${document.id}`,
+    'DOCUMENT',
+    document.title,
+    document,
+    'confluence'
+  );
+
+  addEdge(
+    rootId,
+    documentId,
+    document.relationship,
+    'confluence',
+    document.id,
+
+    document.explicitIssueMention
+      ? 'Mentioned in document'
+      : 'Potentially related document'
+  );
+}
+
 
 
   const nodeList = Array.from(nodes.values());

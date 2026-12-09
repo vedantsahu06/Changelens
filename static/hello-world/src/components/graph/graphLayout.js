@@ -100,6 +100,16 @@ function normalizeRelationship(edge) {
     result.category = 'related';
   }
 
+  if (
+  [
+    'DOCUMENT_MENTIONS_ISSUE',
+    'POTENTIALLY_RELATED_DOCUMENT'
+  ].includes(edge.type)
+) {
+  result.category = 'related';
+  result.directional = false;
+}
+
   return result;
 }
 

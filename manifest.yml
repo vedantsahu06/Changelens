@@ -24,9 +24,19 @@ permissions:
     - read:graph:pull-request:external
     - read:graph:deployment:external
     - read:graph:design:external
+    - search:confluence
+    - read:page:confluence
 app:
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
+
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+
   id: ari:cloud:ecosystem::app/7967900b-4c65-4418-a734-fae916534a91
+  

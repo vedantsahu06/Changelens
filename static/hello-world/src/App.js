@@ -27,6 +27,7 @@ const jira = snapshot?.context?.jira;
 const graph = snapshot?.context?.teamworkGraph;
 const issueGraph = snapshot?.context?.issueGraph;
 const traversal = snapshot?.context?.dependencyTraversal;
+const confluence = snapshot?.context?.confluence;
   const sectionStyle = {
     border: "1px solid #DFE1E6",
     borderRadius: "8px",
@@ -290,6 +291,64 @@ const traversal = snapshot?.context?.dependencyTraversal;
     )}
   </section>
 )}
+
+
+{confluence && (
+  <section style={sectionStyle}>
+    <h3>Engineering Documentation</h3>
+
+    <p>
+      Documents discovered:
+      {' '}
+      {confluence.documents.length}
+    </p>
+
+    <p>Collection: {confluence.status}</p>
+
+    {confluence.documents.map(document => (
+      <div
+        key={document.id}
+        style={{
+          padding: '12px 0',
+          borderBottom: '1px solid #DFE1E6'
+        }}
+      >
+        <strong>{document.title}</strong>
+
+        <p>Version: {document.version ?? 'Unknown'}</p>
+
+        <p>
+          Updated:
+          {' '}
+          {document.updatedAt || 'Unknown'}
+        </p>
+
+        <p>
+          Matched terms:
+          {' '}
+          {document.matchedTerms.join(', ')}
+        </p>
+
+        <p>
+          Relationship:
+          {' '}
+          {document.explicitIssueMention
+            ? 'Explicit issue mention'
+            : 'Potentially related document'}
+        </p>
+
+        <details>
+          <summary>Document content</summary>
+
+          <p style={{ whiteSpace: 'pre-wrap' }}>
+            {document.content}
+          </p>
+        </details>
+      </div>
+    ))}
+  </section>
+)}
+
 
 
           <section style={sectionStyle}>

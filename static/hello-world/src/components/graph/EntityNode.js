@@ -134,11 +134,15 @@ function EntityNode({ id, data, selected }) {
         )}
 
         {!status && (
-          <span className="cl-node-source">
-            {(data.sources || []).includes('teamworkGraph')
-              ? 'Teamwork Graph'
-              : 'Jira'}
-          </span>
+<span className="cl-node-source">
+  {(data.sources || []).map(source =>
+    ({
+      jira: 'Jira',
+      teamworkGraph: 'Teamwork Graph',
+      confluence: 'Confluence'
+    })[source] || source
+  ).join(' · ')}
+</span>
         )}
       </div>
     </div>

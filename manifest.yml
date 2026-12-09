@@ -26,6 +26,9 @@ permissions:
     - read:graph:design:external
     - search:confluence
     - read:page:confluence
+    - read:ops-config:jira-service-management
+    - read:servicedesk-request
+    - read:cmdb-object:jira
 app:
   runtime:
     name: nodejs24.x

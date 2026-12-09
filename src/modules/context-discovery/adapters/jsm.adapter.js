@@ -2,6 +2,14 @@ import api, { route } from '@forge/api';
 
 import { extractText } from '../../../shared/utils/adf';
 
+import {
+  ServiceRegistryAdapter
+} from './service-registry.adapter';
+import { AssetsAdapter } from './assets.adapter';
+
+import {
+  ServiceDependencyService
+} from '../services/service-dependency.service';
 const INCIDENT_FIELDS = [
   'summary',
   'description',
@@ -132,7 +140,10 @@ export class JsmContextAdapter {
 
     const candidates = result.issues || [];
 
+    
+
     const incidents = [];
+    const services = new Map(); 
 
     for (const issue of candidates) {
       const fields = issue.fields || {};
@@ -194,6 +205,47 @@ export class JsmContextAdapter {
           ? fields[severityField.id]
           : null;
 
+        const affectedServiceIds = [
+  ...new Set(
+    (Array.isArray(affectedServicesRaw)
+      ? affectedServicesRaw
+      : []
+    )
+      .map(service => service?.id)
+      .filter(id =>
+        typeof id === 'string' &&
+        id.startsWith(
+          'ari:cloud:graph::service/'
+        )
+      )
+  )
+];
+
+for (const serviceId of affectedServiceIds) {
+  const existing = services.get(serviceId);
+
+  services.set(serviceId, {
+    id: serviceId,
+
+    type: 'SERVICE',
+
+    name: null,
+
+    tier: null,
+
+    metadataStatus: 'identifier-only',
+
+    affectedIncidentKeys: [
+      ...new Set([
+        ...(existing?.affectedIncidentKeys || []),
+        issue.key
+      ])
+    ],
+
+    source: 'jiraServiceManagement'
+  });
+}
+
       incidents.push({
         id: issue.id,
         key: issue.key,
@@ -244,6 +296,18 @@ export class JsmContextAdapter {
 
         affectedServices: affectedServicesRaw,
 
+affectedServiceIds,
+
+affectedServiceStatus:
+  !affectedServicesField
+    ? 'unavailable'
+    : affectedServicesRaw == null
+      ? 'unknown'
+      : Array.isArray(affectedServicesRaw)
+        ? 'collected'
+        : 'unsupported-format',
+
+
         linkedIssues: Array.from(
           new Set(linkedIssues)
         ),
@@ -287,6 +351,133 @@ export class JsmContextAdapter {
       });
     }
 
+    // Hydrate discovered service metadata
+
+const registry = new ServiceRegistryAdapter();
+
+const discoveredServices = Array.from(
+  services.values()
+);
+
+const hydrationConcurrency = 3;
+
+for (
+  let i = 0;
+  i < discoveredServices.length;
+  i += hydrationConcurrency
+) {
+  const batch = discoveredServices.slice(
+    i,
+    i + hydrationConcurrency
+  );
+
+  const results = await Promise.all(
+    batch.map(async service => {
+      const metadata =
+        await registry.fetchService(service.id);
+
+      return {
+        service,
+        metadata
+      };
+    })
+  );
+
+  for (const { service, metadata } of results) {
+
+    if (metadata.metadataStatus === 'collected') {
+      services.set(service.id, {
+        ...service,
+        ...metadata,
+
+        type: 'SERVICE',
+
+        affectedIncidentKeys:
+          service.affectedIncidentKeys,
+
+        source: 'jiraServiceManagement'
+      });
+
+    } else {
+      services.set(service.id, {
+        ...service,
+
+        metadataStatus:
+          metadata.metadataStatus,
+
+        metadataError:
+          metadata.error || null
+      });
+
+      warnings.push({
+        source: 'jiraServiceManagement',
+
+        code: 'SERVICE_METADATA_UNAVAILABLE',
+
+        message:
+          `Service ${service.id}: ${
+            metadata.error || 'Metadata unavailable'
+          }`
+      });
+    }
+  }
+}
+
+// Discover infrastructure dependencies.
+
+let serviceDependencies = {
+  source: 'assets',
+  status: 'not-collected',
+  relationships: [],
+  warnings: [],
+  statistics: {
+    registryObjects: 0,
+    mappedObjects: 0,
+    matchedServices: 0,
+    unmatchedServices: 0,
+    dependencies: 0
+  }
+};
+
+try {
+
+  const dependencyService =
+    new ServiceDependencyService({
+      assetsAdapter: new AssetsAdapter()
+    });
+
+  serviceDependencies =
+    await dependencyService.discover(
+      Array.from(services.values())
+    );
+
+  for (const message of serviceDependencies.warnings) {
+    warnings.push({
+      source: 'assets',
+      code: 'SERVICE_DEPENDENCY_PARTIAL',
+      message
+    });
+  }
+
+} catch (error) {
+
+  serviceDependencies.status = 'failed';
+
+  serviceDependencies.warnings.push(
+    error.message
+  );
+
+  warnings.push({
+    source: 'assets',
+    code: 'SERVICE_DEPENDENCY_DISCOVERY_FAILED',
+    message: error.message
+  });
+
+}
+
+
+
+
     return {
       source: 'jiraServiceManagement',
 
@@ -300,6 +491,8 @@ export class JsmContextAdapter {
           : 'collected',
 
       incidents,
+      services: Array.from(services.values()),
+      serviceDependencies,
 
       coverage: {
         projectKey,
@@ -319,6 +512,9 @@ export class JsmContextAdapter {
 
         incidents: incidents.length,
 
+        serviceDependencyCount:
+  serviceDependencies.relationships.length,
+
         resolved: incidents.filter(
           incident =>
             incident.statusCategory === 'done'
@@ -333,7 +529,33 @@ export class JsmContextAdapter {
         explicitlyLinked: incidents.filter(
           incident =>
             incident.linkedIssues.length > 0
-        ).length
+        ).length,
+        
+        services: services.size,
+
+incidentsWithAffectedServices:
+  incidents.filter(
+    incident =>
+      incident.affectedServiceIds.length > 0
+  ).length,
+
+  hydratedServices:
+  Array.from(services.values()).filter(
+    service =>
+      service.metadataStatus === 'collected'
+  ).length,
+
+unhydratedServices:
+  Array.from(services.values()).filter(
+    service =>
+      service.metadataStatus !== 'collected'
+  ).length,
+
+criticalServices:
+  Array.from(services.values()).filter(
+    service =>
+      Number(service.tier) === 1
+  ).length,
       },
 
       warnings

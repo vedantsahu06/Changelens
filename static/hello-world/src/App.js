@@ -537,6 +537,111 @@ const operational = snapshot?.context?.jiraServiceManagement;
       }
     </p>
 
+    <h4>Affected Services</h4>
+
+<p>
+  Unique services discovered: {
+    operational.statistics.services
+  }
+</p>
+
+<p>
+  Services with metadata: {
+    operational.statistics.hydratedServices
+  }
+</p>
+
+<p>
+  Services without metadata: {
+    operational.statistics.unhydratedServices
+  }
+</p>
+
+<p>
+  Tier 1 services: {
+    operational.statistics.criticalServices
+  }
+</p>
+
+<p>
+  Incidents with service references: {
+    operational.statistics
+      .incidentsWithAffectedServices
+  }
+</p>
+
+{(operational.services || []).map(service => (
+  <div
+    key={service.id}
+    style={{
+      border: '1px solid #DFE1E6',
+      borderRadius: 8,
+      padding: 12,
+      marginBottom: 12
+    }}
+  >
+    <strong>
+      {service.name ||
+        `Service ${service.id
+          .split('/')
+          .pop()
+          .slice(0, 8)}`}
+    </strong>
+
+    <p>
+      Metadata: {service.metadataStatus}
+    </p>
+
+    <p>
+  Criticality: {
+    service.tier != null
+      ? `Tier ${service.tier}`
+      : 'Unknown'
+  }
+</p>
+
+<p>
+  Service type: {
+    service.serviceType || 'Unknown'
+  }
+</p>
+
+{service.description && (
+  <p>{service.description}</p>
+)}
+
+<p>
+  Owner: {
+    service.owner?.name ||
+    service.owner?.displayName ||
+    (typeof service.owner === 'string'
+      ? service.owner
+      : 'Unavailable')
+  }
+</p>
+
+{service.metadataError && (
+  <p>
+    Metadata error: {service.metadataError}
+  </p>
+)}
+
+    <p>
+      Associated incidents: {
+        service.affectedIncidentKeys.join(', ')
+      }
+    </p>
+
+    <details>
+      <summary>Service identifier</summary>
+
+      <p style={{ overflowWrap: 'anywhere' }}>
+        {service.id}
+      </p>
+    </details>
+  </div>
+))}
+
     {operational.incidents.map(incident => (
       <div
         key={incident.id}
@@ -603,6 +708,8 @@ const operational = snapshot?.context?.jiraServiceManagement;
           </pre>
         </details>
 
+        
+
         <details>
           <summary>
             Affected service references
@@ -622,7 +729,91 @@ const operational = snapshot?.context?.jiraServiceManagement;
         </details>
 
       </div>
+
+      
     ))}
+
+    {operational.serviceDependencies && (
+  <section>
+
+    <h3>Infrastructure Dependencies</h3>
+
+    <p>
+      Collection: {
+        operational.serviceDependencies.status
+      }
+    </p>
+
+    <p>
+      Registry objects: {
+        operational.serviceDependencies
+          .statistics.registryObjects
+      }
+    </p>
+
+    <p>
+      Matched services: {
+        operational.serviceDependencies
+          .statistics.matchedServices
+      }
+    </p>
+
+    <p>
+      Service dependencies: {
+        operational.serviceDependencies
+          .statistics.dependencies
+      }
+    </p>
+
+    {operational.serviceDependencies
+      .relationships.map(dependency => (
+
+        <div key={dependency.id}>
+
+          <h4>
+            {dependency.sourceName}
+            {' → '}
+            {dependency.targetName}
+          </h4>
+
+          <p>Relationship: Depends on</p>
+
+          <p>Source: Assets Software Registry</p>
+
+          <p>
+            Assets objects: {
+              dependency.evidence.sourceObjectKey
+            }
+            {' → '}
+            {dependency.evidence.targetObjectKey}
+          </p>
+
+          <details>
+
+            <summary>
+              Dependency evidence
+            </summary>
+
+            <pre>
+              {JSON.stringify(
+                dependency.evidence,
+                null,
+                2
+              )}
+            </pre>
+
+          </details>
+
+        </div>
+      ))}
+
+    {operational.serviceDependencies
+      .warnings.map((warning, index) => (
+        <p key={index}>{warning}</p>
+      ))}
+
+  </section>
+)}
 
   </section>
 )}

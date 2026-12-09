@@ -621,6 +621,66 @@ for (
 }
 
 
+// Affected service relationships
+
+for (const service of operational?.services || []) {
+  const serviceId = addNode(
+    `service:${service.id}`,
+
+    'SERVICE',
+
+    service.name ||
+      `Service ${service.id.split('/').pop().slice(0, 8)}`,
+
+    service,
+
+    'jiraServiceManagement'
+  );
+
+  for (
+    const incidentKey of
+    service.affectedIncidentKeys || []
+  ) {
+    addEdge(
+      `issue:${incidentKey}`,
+
+      serviceId,
+
+      'AFFECTS_SERVICE',
+
+      'jiraServiceManagement',
+
+      service.id,
+
+      'Affects service'
+    );
+  }
+}
+
+// Assets infrastructure dependency relationships.
+
+const infrastructureDependencies =
+  snapshot.context.jiraServiceManagement
+    ?.serviceDependencies?.relationships || [];
+
+for (const dependency of infrastructureDependencies) {
+
+  addEdge(
+    `service:${dependency.sourceServiceId}`,
+
+    `service:${dependency.targetServiceId}`,
+
+    'DEPENDS_ON',
+
+    'assets',
+
+    dependency.evidence,
+
+    'Depends on'
+  );
+
+}
+
   const nodeList = Array.from(nodes.values());
   const edgeList = Array.from(edges.values());
 

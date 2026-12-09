@@ -31,6 +31,8 @@ const issueGraph = snapshot?.context?.issueGraph;
 const traversal = snapshot?.context?.dependencyTraversal;
 const confluence = snapshot?.context?.confluence;
 const operational = snapshot?.context?.jiraServiceManagement;
+const historical =
+  snapshot?.context?.historicalKnowledge;
   const sectionStyle = {
     border: "1px solid #DFE1E6",
     borderRadius: "8px",
@@ -510,6 +512,37 @@ const operational = snapshot?.context?.jiraServiceManagement;
     <h3>Operational Incident Context</h3>
 
     <p>
+  Native JSM enriched incidents: {
+    operational.statistics.nativeJsmCollected
+  }
+</p>
+
+<p>
+  Partially enriched incidents: {
+    operational.statistics.nativeJsmPartial
+  }
+</p>
+
+<p>
+  Failed enrichments: {
+    operational.statistics.nativeJsmFailed
+  }
+</p>
+
+<p>
+  SLA metrics collected: {
+    operational.statistics.totalSlaMetrics
+  }
+</p>
+
+<p>
+  Incidents with observed SLA breaches: {
+    operational.statistics
+      .incidentsWithSlaBreaches
+  }
+</p>
+
+    <p>
       Collection: {operational.status}
     </p>
 
@@ -620,6 +653,8 @@ const operational = snapshot?.context?.jiraServiceManagement;
   }
 </p>
 
+
+
 {service.metadataError && (
   <p>
     Metadata error: {service.metadataError}
@@ -693,6 +728,117 @@ const operational = snapshot?.context?.jiraServiceManagement;
             'Not available'
           }
         </p>
+
+        {incident.nativeJsm && (
+
+  <details>
+
+    <summary>
+      Operational lifecycle and SLA evidence
+    </summary>
+
+    <p>
+      Collection: {
+        incident.nativeJsm.status
+      }
+    </p>
+
+    <p>
+      Request type ID: {
+        incident.nativeJsm.request
+          ?.requestTypeId || 'Unavailable'
+      }
+    </p>
+
+    <p>
+      Service desk ID: {
+        incident.nativeJsm.request
+          ?.serviceDeskId || 'Unavailable'
+      }
+    </p>
+
+    <p>
+      Actual resolution duration: {
+        incident.nativeJsm.lifecycle
+          ?.resolutionDurationMinutes != null
+          ? `${incident.nativeJsm.lifecycle
+              .resolutionDurationMinutes} minutes`
+          : 'Unavailable'
+      }
+    </p>
+
+    <h4>SLA Metrics</h4>
+
+    {(incident.nativeJsm.sla?.metrics || [])
+      .map(metric => (
+
+        <div key={metric.id}>
+
+          <strong>{metric.name}</strong>
+
+          <p>
+            Breach status: {
+              metric.breachStatus
+            }
+          </p>
+
+          <p>
+            Completed cycles: {
+              metric.statistics.completedCycles
+            }
+          </p>
+
+          <p>
+            Active cycle: {
+              metric.ongoingCycle
+                ? 'Yes'
+                : 'No'
+            }
+          </p>
+
+          <p>
+            Breached cycles: {
+              metric.statistics.breachedCycles
+            }
+          </p>
+
+          <details>
+            <summary>SLA cycle evidence</summary>
+
+            <pre>
+              {JSON.stringify(metric, null, 2)}
+            </pre>
+          </details>
+
+        </div>
+
+      ))}
+
+    <details>
+
+      <summary>Incident status history</summary>
+
+      <pre>
+        {JSON.stringify(
+          incident.nativeJsm.lifecycle
+            ?.statusHistory || [],
+          null,
+          2
+        )}
+      </pre>
+
+    </details>
+
+    {(incident.nativeJsm.warnings || [])
+      .map((warning, index) => (
+        <p key={index}>
+          {warning.operation}: {warning.message}
+        </p>
+      ))}
+
+  </details>
+
+)}
 
         <details>
           <summary>
@@ -819,6 +965,362 @@ const operational = snapshot?.context?.jiraServiceManagement;
 )}
 
 
+{historical && (
+
+  <section style={sectionStyle}>
+
+    <h3>Historical Knowledge</h3>
+
+    <p>Collection: {historical.status}</p>
+
+    <p>
+      Historical records retrieved: {
+        historical.statistics.retrieved
+      }
+    </p>
+
+    <p>
+      Existing records excluded: {
+        historical.statistics.duplicatesExcluded
+      }
+    </p>
+
+    <p>
+      Unrelated records excluded: {
+        historical.statistics.unrelatedExcluded
+      }
+    </p>
+
+    <p>
+      New historical candidates: {
+        historical.statistics.candidates
+      }
+    </p>
+
+    <h4>Extracted Engineering Keywords</h4>
+
+    <div style={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginBottom: 16
+    }}>
+
+      {historical.extraction.keywords.map(keyword => (
+
+        <span
+          key={keyword.term}
+          style={{
+            padding: '4px 8px',
+            border: '1px solid #DFE1E6',
+            borderRadius: 4
+          }}
+        >
+          {keyword.term} ({keyword.weight})
+        </span>
+
+      ))}
+
+    </div>
+
+    <h4>Historical Candidates</h4>
+
+    {historical.candidates.length === 0 && (
+      <p>No additional historical candidates found.</p>
+    )}
+
+    {historical.candidates.map(candidate => (
+
+      <div
+        key={candidate.key}
+        style={{
+          border: '1px solid #DFE1E6',
+          borderLeft: '4px solid #B65C02',
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 12
+        }}
+      >
+
+        <strong>
+          {candidate.key} — {candidate.summary}
+        </strong>
+
+        <p>
+          Status: {candidate.status || 'Unknown'}
+        </p>
+
+        <p>
+          Priority: {candidate.priority || 'Unknown'}
+        </p>
+
+        <p>
+          Relationship: Potential historical relevance
+        </p>
+
+        <p>
+          Explicit Jira link: No
+        </p>
+
+        <p>
+          Matching keywords: {
+            candidate.retrievalEvidence
+              .matchedKeywords.join(', ')
+          }
+        </p>
+
+        <p>
+          Matching labels: {
+            candidate.retrievalEvidence
+              .matchedLabels.join(', ') || 'None'
+          }
+        </p>
+
+        <p>
+          Matching terms: {
+            candidate.retrievalEvidence
+              .matchedTermCount
+          }
+        </p>
+
+        <details>
+
+          <summary>
+            Historical problem and mitigation evidence
+          </summary>
+
+          <p style={{
+            whiteSpace: 'pre-wrap'
+          }}>
+            {candidate.description}
+          </p>
+
+        </details>
+
+        <details>
+
+          <summary>Retrieval evidence</summary>
+
+          <pre>
+            {JSON.stringify(
+              candidate.retrievalEvidence,
+              null,
+              2
+            )}
+          </pre>
+
+        </details>
+
+      </div>
+
+    ))}
+
+    <details>
+
+      <summary>Historical search query</summary>
+
+      <pre style={{
+        whiteSpace: 'pre-wrap'
+      }}>
+        {historical.query || 'Unavailable'}
+      </pre>
+
+    </details>
+
+    {(historical.warnings || []).map(
+      (warning, index) => (
+        <p key={index}>{warning}</p>
+      )
+    )}
+
+  </section>
+
+)}
+
+{snapshot.validation && (
+
+  <section style={sectionStyle}>
+
+    <h3>Context Validation</h3>
+
+    <p>
+      Validation: {
+        snapshot.validation.status
+      }
+    </p>
+
+    <p>
+      Graph integrity: {
+        snapshot.validation.graphIntegrity
+      }
+    </p>
+
+    <p>
+      Unique entities: {
+        snapshot.validation.statistics
+          .uniqueEntities
+      }
+    </p>
+
+    <p>
+      Unique relationships: {
+        snapshot.validation.statistics
+          .uniqueRelationships
+      }
+    </p>
+
+    <p>
+      Integrity errors: {
+        snapshot.validation.statistics.errors
+      }
+    </p>
+
+    <p>
+      Coverage warnings: {
+        snapshot.validation.statistics.warnings
+      }
+    </p>
+
+    <h4>Source Coverage</h4>
+
+    {snapshot.validation.sourceCoverage.map(
+      source => (
+
+        <p key={source.source}>
+
+          {source.source}: {source.status}
+
+        </p>
+
+      )
+    )}
+
+    {snapshot.validation.errors.map(
+      (error, index) => (
+
+        <p
+          key={index}
+          style={{ color: '#AE2E24' }}
+        >
+          {error.code}: {error.message}
+        </p>
+
+      )
+    )}
+
+    {snapshot.validation.warnings.map(
+      (warning, index) => (
+
+        <p
+          key={index}
+          style={{ color: '#B65C02' }}
+        >
+          {warning.message}
+        </p>
+
+      )
+    )}
+
+  </section>
+
+)}
+
+{snapshot.persistence && (
+
+  <section style={sectionStyle}>
+
+    <h3>Context Snapshot</h3>
+
+    <p>
+      Persistence: {
+        snapshot.persistence.status
+      }
+    </p>
+
+    {snapshot.persistence.status ===
+      'persisted' && (
+
+      <>
+
+        <p>
+          Snapshot ID: {
+            snapshot.persistence.snapshotId
+          }
+        </p>
+
+        <p>
+          Schema version: {
+            snapshot.persistence.schemaVersion
+          }
+        </p>
+
+        <p>
+          Created: {
+            snapshot.persistence.createdAt
+          }
+        </p>
+
+        <p>
+          Expires: {
+            snapshot.persistence.expiresAt
+          }
+        </p>
+
+        <p>
+          Original size: {
+            (
+              snapshot.persistence.sizeBytes /
+              1024
+            ).toFixed(2)
+          } KB
+        </p>
+
+        <p>
+          Compressed size: {
+            (
+              snapshot.persistence
+                .compressedBytes / 1024
+            ).toFixed(2)
+          } KB
+        </p>
+
+        <p>
+          Stored size: {
+            (
+              snapshot.persistence.storedBytes /
+              1024
+            ).toFixed(2)
+          } KB
+        </p>
+
+        <p>
+          Compression reduction: {
+            (
+              100 -
+              (
+                snapshot.persistence
+                  .compressedBytes /
+                snapshot.persistence.sizeBytes
+              ) * 100
+            ).toFixed(2)
+          }%
+        </p>
+
+      </>
+
+    )}
+
+    {snapshot.persistence.error && (
+
+      <p style={{ color: '#AE2E24' }}>
+        {snapshot.persistence.error}
+      </p>
+
+    )}
+
+  </section>
+
+)}
 
           <section style={sectionStyle}>
             <h3>Source Availability</h3>

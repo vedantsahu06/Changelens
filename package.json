@@ -9,7 +9,11 @@
     "eslint-plugin-react-hooks": "^4.6.0"
   },
   "dependencies": {
-    "@forge/resolver": "2.0.2",
-    "@forge/api": "8.6.0-next.4"
+    "@forge/api": "8.6.0-next.4",
+    "@forge/kvs": "^2.1.4",
+    "@forge/resolver": "2.0.2"
+  },
+  "scripts": {
+    "test": "node --experimental-default-type=module --test tests/*.test.mjs"
   }
 }

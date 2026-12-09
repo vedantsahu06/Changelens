@@ -29,6 +29,9 @@ permissions:
     - read:ops-config:jira-service-management
     - read:servicedesk-request
     - read:cmdb-object:jira
+    - read:servicedesk-request
+    - read:jira-work
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

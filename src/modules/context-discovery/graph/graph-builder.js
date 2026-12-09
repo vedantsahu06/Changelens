@@ -681,6 +681,55 @@ for (const dependency of infrastructureDependencies) {
 
 }
 
+// Independently discovered historical knowledge.
+
+const historicalCandidates =
+  snapshot.context.historicalKnowledge
+    ?.candidates || [];
+
+for (const candidate of historicalCandidates) {
+
+  const historicalNodeId =
+    `issue:${candidate.key}`;
+
+  addNode(
+    historicalNodeId,
+
+    'HISTORICAL_ISSUE',
+
+    `${candidate.key} — ${candidate.summary}`,
+
+    {
+      ...candidate,
+
+      discoveryMethod:
+        'historicalKnowledge',
+
+      explicitlyLinked: false,
+
+      retrievalEvidence:
+        candidate.retrievalEvidence
+    },
+
+    'historicalKnowledge'
+  );
+
+  addEdge(
+    rootId,
+
+    historicalNodeId,
+
+    'POTENTIALLY_RELATED_HISTORICAL_ISSUE',
+
+    'historicalKnowledge',
+
+    candidate.retrievalEvidence,
+
+    'Historical match'
+  );
+
+}
+
   const nodeList = Array.from(nodes.values());
   const edgeList = Array.from(edges.values());
 

@@ -6,6 +6,7 @@ function App() {
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const issueGraph = snapshot?.context?.issueGraph;
 
   async function discoverContext() {
     setLoading(true);
@@ -165,6 +166,52 @@ function App() {
               ))}
             </section>
           )}
+
+
+{issueGraph && (
+  <section style={sectionStyle}>
+    <h3>Connected Engineering Resources</h3>
+
+    {Object.entries(issueGraph.relationships).map(
+      ([name, result]) => (
+        <div
+          key={name}
+          style={{
+            padding: '12px 0',
+            borderBottom: '1px solid #DFE1E6'
+          }}
+        >
+          <strong>
+            {({
+              goals: 'Goals',
+              pullRequests: 'Pull requests',
+              deployments: 'Deployments',
+              designs: 'Design resources'
+            })[name]}
+          </strong>
+
+          <p>
+            {result.status === 'collected'
+              ? `${result.items.length} resources discovered`
+              : 'Collection failed'}
+          </p>
+
+          {result.error && (
+            <p style={{ color: '#AE2E24' }}>
+              {result.error}
+            </p>
+          )}
+
+          {result.status === 'collected' &&
+            !result.complete && (
+              <p>Additional results available.</p>
+            )}
+        </div>
+      )
+    )}
+  </section>
+)}
+
 
           <section style={sectionStyle}>
             <h3>Source Availability</h3>

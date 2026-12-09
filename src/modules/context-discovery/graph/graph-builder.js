@@ -274,6 +274,51 @@ export function buildContextGraph(snapshot) {
     }
   }
 
+
+// Issue-centric Teamwork Graph relationships
+
+const issueGraph = snapshot.context.issueGraph;
+
+const relationshipLabels = {
+  LINKED_GOAL: 'Linked goal',
+  LINKED_PULL_REQUEST: 'Linked pull request',
+  LINKED_DEPLOYMENT: 'Linked deployment',
+  LINKED_DESIGN: 'Linked design'
+};
+
+if (issueGraph?.relationships) {
+  for (const collection of Object.values(
+    issueGraph.relationships
+  )) {
+    if (collection.status !== 'collected') {
+      continue;
+    }
+
+    for (const item of collection.items || []) {
+      const entityId = addNode(
+        `external:${item.id}`,
+        item.type,
+        item.title ||
+          item.name ||
+          `${item.type.replaceAll('_', ' ')} ${item.id.split('/').pop()}`,
+        item,
+        'teamworkGraph'
+      );
+
+      addEdge(
+        rootId,
+        entityId,
+        item.relationship,
+        'teamworkGraph',
+        item.id,
+        relationshipLabels[item.relationship] ||
+          item.relationship
+      );
+    }
+  }
+}
+
+
   const nodeList = Array.from(nodes.values());
   const edgeList = Array.from(edges.values());
 

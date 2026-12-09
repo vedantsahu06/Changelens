@@ -1,16 +1,21 @@
 
 import { JiraContextAdapter } from './adapters/jira.adapter';
-import { ContextDiscoveryService } from './services/context.service';
+
 import {
   TeamworkGraphAdapter
 } from './adapters/teamwork-graph.adapter';
 
-const jiraAdapter = new JiraContextAdapter();
+import {
+  IssueGraphAdapter
+} from './adapters/issue-graph.adapter';
+
+import {
+  ContextDiscoveryService
+} from './services/context.service';
 
 export const contextDiscoveryService =
   new ContextDiscoveryService({
     jiraAdapter: new JiraContextAdapter(),
-    teamworkGraphAdapter: new TeamworkGraphAdapter()
+    teamworkGraphAdapter: new TeamworkGraphAdapter(),
+    issueGraphAdapter: new IssueGraphAdapter()
   });
-
-  

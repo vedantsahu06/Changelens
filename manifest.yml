@@ -19,6 +19,11 @@ permissions:
     - read:graph:issue:jira
     - read:graph:user:atlassian
     - read:graph:team:atlassian
+    - read:graph:issue-status:jira
+    - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
+    - read:graph:design:external
 app:
   runtime:
     name: nodejs24.x

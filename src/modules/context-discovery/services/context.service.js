@@ -5,12 +5,17 @@ import {
 import { buildContextGraph } from '../graph/graph-builder';
 
 export class ContextDiscoveryService {
-  constructor({ jiraAdapter, teamworkGraphAdapter }) {
-    this.jiraAdapter = jiraAdapter;
-    this.teamworkGraphAdapter = teamworkGraphAdapter;
-  }
+constructor({
+  jiraAdapter,
+  teamworkGraphAdapter,
+  issueGraphAdapter
+}) {
+  this.jiraAdapter = jiraAdapter;
+  this.teamworkGraphAdapter = teamworkGraphAdapter;
+  this.issueGraphAdapter = issueGraphAdapter;
+}
 
-  async discover(issueKey) {
+  async discover(issueKey, cloudId) {
     if (!issueKey || typeof issueKey !== 'string') {
       throw new Error('A valid Jira issue key is required.');
     }
@@ -72,6 +77,87 @@ export class ContextDiscoveryService {
         message: error.message
       });
     }
+
+
+if (cloudId && jiraContext.issue.id) {
+  const issueAri =
+    `ari:cloud:jira:${cloudId}:issue/${jiraContext.issue.id}`;
+
+  try {
+    const issueGraph =
+      await this.issueGraphAdapter.collect(issueAri);
+
+    snapshot.context.issueGraph = issueGraph;
+
+    const results = Object.values(
+      issueGraph.relationships
+    );
+
+    const failed = results.filter(
+      result => result.status === 'failed'
+    );
+
+    const incomplete = results.some(
+      result => !result.complete
+    );
+
+    snapshot.sources.issueGraph = {
+      status:
+        failed.length === results.length
+          ? 'failed'
+          : incomplete
+            ? 'partial'
+            : 'collected',
+
+      retrievedAt: issueGraph.retrievedAt
+    };
+
+    for (const [name, result] of Object.entries(
+      issueGraph.relationships
+    )) {
+      if (result.status === 'failed') {
+        snapshot.warnings.push({
+          source: `issueGraph.${name}`,
+          code: 'COLLECTION_FAILED',
+          message: result.error
+        });
+      } else if (!result.complete) {
+        snapshot.warnings.push({
+          source: `issueGraph.${name}`,
+          code: 'PARTIAL_COLLECTION',
+          message: 'Additional results are available.'
+        });
+      }
+    }
+
+  } catch (error) {
+    snapshot.context.issueGraph = null;
+
+    snapshot.sources.issueGraph = {
+      status: 'failed'
+    };
+
+    snapshot.warnings.push({
+      source: 'issueGraph',
+      code: 'COLLECTION_FAILED',
+      message: error.message
+    });
+  }
+
+} else {
+  snapshot.context.issueGraph = null;
+
+  snapshot.sources.issueGraph = {
+    status: 'unavailable'
+  };
+
+  snapshot.warnings.push({
+    source: 'issueGraph',
+    code: 'MISSING_IDENTIFIER',
+    message: 'Cloud ID or Jira issue ID unavailable.'
+  });
+}
+
 
     snapshot.graph = buildContextGraph(snapshot);
 

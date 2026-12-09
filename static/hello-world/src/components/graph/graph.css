@@ -161,6 +161,24 @@
   letter-spacing: 0.8px;
 }
 
+/* Fullscreen promotes the canvas out of its normal panel dimensions. */
+.cl-flow-canvas:fullscreen {
+  width: 100vw;
+  height: 100vh !important;
+  border: 0;
+}
+
+.cl-flow-canvas .react-flow__panel.top.right .cl-button + .cl-button {
+  margin-left: 8px;
+}
+
+.cl-flow-canvas .react-flow__panel [role="alert"] {
+  max-width: 260px;
+  padding: 10px;
+  background: #fff;
+  color: #ae2e24;
+}
+
 /* Entity cards */
 
 

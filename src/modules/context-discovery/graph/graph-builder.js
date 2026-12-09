@@ -5,6 +5,7 @@ export function buildContextGraph(snapshot) {
 
   const jira = snapshot.context.jira;
   const graph = snapshot.context.teamworkGraph;
+  
 
   function addNode(id, type, label, data = {}, source = 'jira') {
     if (!id) return null;
@@ -273,6 +274,412 @@ export function buildContextGraph(snapshot) {
       );
     }
   }
+
+
+// Issue-centric Teamwork Graph relationships
+
+const issueGraph = snapshot.context.issueGraph;
+
+const relationshipLabels = {
+  LINKED_GOAL: 'Linked goal',
+  LINKED_PULL_REQUEST: 'Linked pull request',
+  LINKED_DEPLOYMENT: 'Linked deployment',
+  LINKED_DESIGN: 'Linked design'
+};
+
+if (issueGraph?.relationships) {
+  for (const collection of Object.values(
+    issueGraph.relationships
+  )) {
+    if (collection.status !== 'collected') {
+      continue;
+    }
+
+    for (const item of collection.items || []) {
+
+        if (
+  item.type === 'PULL_REQUEST' &&
+  snapshot.context.developmentContext
+) {
+  continue;
+}
+      const entityId = addNode(
+        `external:${item.id}`,
+        item.type,
+        item.title ||
+          item.name ||
+          `${item.type.replaceAll('_', ' ')} ${item.id.split('/').pop()}`,
+        item,
+        'teamworkGraph'
+      );
+
+      addEdge(
+        rootId,
+        entityId,
+        item.relationship,
+        'teamworkGraph',
+        item.id,
+        relationshipLabels[item.relationship] ||
+          item.relationship
+      );
+    }
+  }
+}
+
+
+// Multi-hop dependency relationships
+
+const traversal =
+  snapshot.context.dependencyTraversal;
+
+if (traversal) {
+  const knownLinkIds = new Set(
+    jira.relationships.linkedIssues
+      .map(link => link.id)
+      .filter(Boolean)
+      .map(String)
+  );
+
+  for (const issue of traversal.issues) {
+    if (issue.key === jira.issue.key) continue;
+
+    const nodeId = addIssue(issue, 'jira');
+
+    if (!nodeId) continue;
+
+    const existing = nodes.get(nodeId);
+
+    // Enrich existing graph nodes with full
+    // dependency context without creating duplicates.
+
+    const populatedFields = Object.fromEntries(
+      Object.entries(issue).filter(
+        ([, value]) => value !== null &&
+          value !== undefined
+      )
+    );
+
+    nodes.set(nodeId, {
+      ...existing,
+
+      data: {
+        ...existing.data,
+        ...populatedFields,
+
+        depth: issue.depth,
+        discoveryPath: issue.path
+      }
+    });
+
+    if (issue.assignee?.accountId) {
+      const ownerId = addPerson(issue.assignee);
+
+      addEdge(
+        nodeId,
+        ownerId,
+        'ASSIGNED_TO',
+        'jira',
+        issue.key
+      );
+    }
+  }
+
+  for (const link of traversal.relationships) {
+    // Direct root relationships were already added.
+    if (
+      link.linkId &&
+      knownLinkIds.has(String(link.linkId))
+    ) {
+      continue;
+    }
+
+    const sourceId = `issue:${link.sourceKey}`;
+    const targetId = `issue:${link.targetKey}`;
+
+    addEdge(
+      sourceId,
+      targetId,
+      'ISSUE_LINK',
+      'jira',
+      link.linkId,
+      link.relationship || 'Related issue'
+    );
+
+    if (link.linkId) {
+      knownLinkIds.add(String(link.linkId));
+    }
+  }
+}
+
+
+// Confluence documentation relationships
+
+const confluence = snapshot.context.confluence;
+
+for (const document of confluence?.documents || []) {
+  const documentId = addNode(
+    `document:confluence:${document.id}`,
+    'DOCUMENT',
+    document.title,
+    document,
+    'confluence'
+  );
+
+  addEdge(
+    rootId,
+    documentId,
+    document.relationship,
+    'confluence',
+    document.id,
+
+    document.explicitIssueMention
+      ? 'Mentioned in document'
+      : 'Potentially related document'
+  );
+}
+
+// Development context relationships
+
+const development =
+  snapshot.context.developmentContext;
+
+for (const pr of development?.pullRequests || []) {
+  const prId = addNode(
+    `external:${pr.id}`,
+
+    'PULL_REQUEST',
+
+    pr.title ||
+      `Pull request ${pr.displayId || pr.id}`,
+
+    pr,
+
+    'teamworkGraph'
+  );
+
+  for (const issueKey of pr.linkedIssues || []) {
+    addEdge(
+      `issue:${issueKey}`,
+      prId,
+      'LINKED_PULL_REQUEST',
+      'teamworkGraph',
+      pr.id,
+      'Linked pull request'
+    );
+  }
+}
+
+for (
+  const repository of
+  development?.repositories || []
+) {
+  const repositoryId = addNode(
+    `repository:${repository.id}`,
+    'REPOSITORY',
+
+    `Repository ${
+      repository.id.split('/').pop()
+    }`,
+
+    repository,
+
+    'teamworkGraph'
+  );
+
+  for (
+    const pullRequestId of
+    repository.pullRequestIds || []
+  ) {
+    addEdge(
+      `external:${pullRequestId}`,
+      repositoryId,
+
+      'PART_OF_REPOSITORY',
+
+      'teamworkGraph',
+
+      repository.id,
+
+      'Part of repository'
+    );
+  }
+}
+
+// Operational incident context
+
+const operational =
+  snapshot.context.jiraServiceManagement;
+
+for (
+  const incident of
+  operational?.incidents || []
+) {
+  const incidentId = `issue:${incident.key}`;
+
+  const existing = nodes.get(incidentId);
+
+  if (existing) {
+    nodes.set(incidentId, {
+      ...existing,
+
+      type: 'INCIDENT',
+
+      data: {
+        ...existing.data,
+        ...incident
+      },
+
+      sources: [
+        ...new Set([
+          ...(existing.sources || []),
+          'jiraServiceManagement'
+        ])
+      ]
+    });
+
+  } else {
+    addNode(
+      incidentId,
+
+      'INCIDENT',
+
+      incident.key,
+
+      incident,
+
+      'jiraServiceManagement'
+    );
+  }
+
+  for (
+    const linkedKey of
+    incident.linkedIssues || []
+  ) {
+    const linkedId = `issue:${linkedKey}`;
+
+    if (!nodes.has(linkedId)) {
+      continue;
+    }
+
+    const existingRelationship =
+      Array.from(edges.values()).find(edge =>
+        (
+          edge.source === linkedId &&
+          edge.target === incidentId
+        ) ||
+        (
+          edge.source === incidentId &&
+          edge.target === linkedId
+        )
+      );
+
+    if (existingRelationship) {
+      existingRelationship.evidence = [
+        ...(existingRelationship.evidence || []),
+
+        {
+          source: 'jiraServiceManagement',
+          reference: incident.key
+        }
+      ];
+
+    } else {
+      addEdge(
+        linkedId,
+        incidentId,
+
+        'LINKED_INCIDENT',
+
+        'jiraServiceManagement',
+
+        incident.key,
+
+        'Linked incident'
+      );
+    }
+  }
+
+  if (
+    !existing &&
+    incident.linkedIssues.length === 0 &&
+    incident.discovery.relationship ===
+      'POTENTIALLY_RELATED_INCIDENT'
+  ) {
+    addEdge(
+      rootId,
+      incidentId,
+
+      'POTENTIALLY_RELATED_INCIDENT',
+
+      'jiraServiceManagement',
+
+      incident.key,
+
+      'Potentially related incident'
+    );
+  }
+}
+
+
+// Affected service relationships
+
+for (const service of operational?.services || []) {
+  const serviceId = addNode(
+    `service:${service.id}`,
+
+    'SERVICE',
+
+    service.name ||
+      `Service ${service.id.split('/').pop().slice(0, 8)}`,
+
+    service,
+
+    'jiraServiceManagement'
+  );
+
+  for (
+    const incidentKey of
+    service.affectedIncidentKeys || []
+  ) {
+    addEdge(
+      `issue:${incidentKey}`,
+
+      serviceId,
+
+      'AFFECTS_SERVICE',
+
+      'jiraServiceManagement',
+
+      service.id,
+
+      'Affects service'
+    );
+  }
+}
+
+// Assets infrastructure dependency relationships.
+
+const infrastructureDependencies =
+  snapshot.context.jiraServiceManagement
+    ?.serviceDependencies?.relationships || [];
+
+for (const dependency of infrastructureDependencies) {
+
+  addEdge(
+    `service:${dependency.sourceServiceId}`,
+
+    `service:${dependency.targetServiceId}`,
+
+    'DEPENDS_ON',
+
+    'assets',
+
+    dependency.evidence,
+
+    'Depends on'
+  );
+
+}
 
   const nodeList = Array.from(nodes.values());
   const edgeList = Array.from(edges.values());

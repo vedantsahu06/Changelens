@@ -505,6 +505,120 @@ for (
   }
 }
 
+// Operational incident context
+
+const operational =
+  snapshot.context.jiraServiceManagement;
+
+for (
+  const incident of
+  operational?.incidents || []
+) {
+  const incidentId = `issue:${incident.key}`;
+
+  const existing = nodes.get(incidentId);
+
+  if (existing) {
+    nodes.set(incidentId, {
+      ...existing,
+
+      type: 'INCIDENT',
+
+      data: {
+        ...existing.data,
+        ...incident
+      },
+
+      sources: [
+        ...new Set([
+          ...(existing.sources || []),
+          'jiraServiceManagement'
+        ])
+      ]
+    });
+
+  } else {
+    addNode(
+      incidentId,
+
+      'INCIDENT',
+
+      incident.key,
+
+      incident,
+
+      'jiraServiceManagement'
+    );
+  }
+
+  for (
+    const linkedKey of
+    incident.linkedIssues || []
+  ) {
+    const linkedId = `issue:${linkedKey}`;
+
+    if (!nodes.has(linkedId)) {
+      continue;
+    }
+
+    const existingRelationship =
+      Array.from(edges.values()).find(edge =>
+        (
+          edge.source === linkedId &&
+          edge.target === incidentId
+        ) ||
+        (
+          edge.source === incidentId &&
+          edge.target === linkedId
+        )
+      );
+
+    if (existingRelationship) {
+      existingRelationship.evidence = [
+        ...(existingRelationship.evidence || []),
+
+        {
+          source: 'jiraServiceManagement',
+          reference: incident.key
+        }
+      ];
+
+    } else {
+      addEdge(
+        linkedId,
+        incidentId,
+
+        'LINKED_INCIDENT',
+
+        'jiraServiceManagement',
+
+        incident.key,
+
+        'Linked incident'
+      );
+    }
+  }
+
+  if (
+    !existing &&
+    incident.linkedIssues.length === 0 &&
+    incident.discovery.relationship ===
+      'POTENTIALLY_RELATED_INCIDENT'
+  ) {
+    addEdge(
+      rootId,
+      incidentId,
+
+      'POTENTIALLY_RELATED_INCIDENT',
+
+      'jiraServiceManagement',
+
+      incident.key,
+
+      'Potentially related incident'
+    );
+  }
+}
 
 
   const nodeList = Array.from(nodes.values());

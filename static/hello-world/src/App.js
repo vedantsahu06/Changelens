@@ -30,6 +30,7 @@ const graph = snapshot?.context?.teamworkGraph;
 const issueGraph = snapshot?.context?.issueGraph;
 const traversal = snapshot?.context?.dependencyTraversal;
 const confluence = snapshot?.context?.confluence;
+const operational = snapshot?.context?.jiraServiceManagement;
   const sectionStyle = {
     border: "1px solid #DFE1E6",
     borderRadius: "8px",
@@ -500,6 +501,129 @@ const confluence = snapshot?.context?.confluence;
         </div>
       ))}
     </details>
+  </section>
+)}
+
+{operational && (
+  <section>
+
+    <h3>Operational Incident Context</h3>
+
+    <p>
+      Collection: {operational.status}
+    </p>
+
+    <p>
+      Incidents discovered: {
+        operational.statistics.incidents
+      }
+    </p>
+
+    <p>
+      Resolved incidents: {
+        operational.statistics.resolved
+      }
+    </p>
+
+    <p>
+      Unresolved incidents: {
+        operational.statistics.unresolved
+      }
+    </p>
+
+    <p>
+      Explicitly linked incidents: {
+        operational.statistics.explicitlyLinked
+      }
+    </p>
+
+    {operational.incidents.map(incident => (
+      <div
+        key={incident.id}
+        style={{
+          border: '1px solid #DFE1E6',
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 12
+        }}
+      >
+        <strong>
+          {incident.key} — {incident.summary}
+        </strong>
+
+        <p>
+          Status: {
+            incident.status || 'Unknown'
+          }
+        </p>
+
+        <p>
+          Priority: {
+            incident.priority || 'Unknown'
+          }
+        </p>
+
+        <p>
+          Resolution: {
+            incident.resolution || 'Unresolved'
+          }
+        </p>
+
+        <p>
+          Linked engineering context: {
+            incident.linkedIssues.join(', ') ||
+            'No explicit links'
+          }
+        </p>
+
+        <p>
+          Discovery: {
+            incident.discovery.relationship
+          }
+        </p>
+
+        <p>
+          Resolved at: {
+            incident.resolvedAt ||
+            'Not available'
+          }
+        </p>
+
+        <details>
+          <summary>
+            Incident description and mitigation evidence
+          </summary>
+
+          <pre
+            style={{
+              whiteSpace: 'pre-wrap'
+            }}
+          >
+            {incident.description}
+          </pre>
+        </details>
+
+        <details>
+          <summary>
+            Affected service references
+          </summary>
+
+          <pre
+            style={{
+              whiteSpace: 'pre-wrap'
+            }}
+          >
+            {JSON.stringify(
+              incident.affectedServices,
+              null,
+              2
+            )}
+          </pre>
+        </details>
+
+      </div>
+    ))}
+
   </section>
 )}
 

@@ -27,6 +27,10 @@ import {
   DevelopmentContextService
 } from './services/development-context.service';
 
+import {
+  JsmContextAdapter
+} from './adapters/jsm.adapter';
+
 const jiraAdapter = new JiraContextAdapter();
 
 const issueGraphAdapter = new IssueGraphAdapter();
@@ -50,6 +54,9 @@ export const contextDiscoveryService =
 
     confluenceAdapter: 
         new ConfluenceContextAdapter(),
+
+    jsmAdapter: 
+        new JsmContextAdapter(),
 
    issueGraphAdapter,
 

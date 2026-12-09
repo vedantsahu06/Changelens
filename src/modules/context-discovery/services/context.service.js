@@ -12,7 +12,8 @@ constructor({
   issueGraphAdapter,
   dependencyTraversalService,
   confluenceAdapter,
-  developmentContextService
+  developmentContextService,
+  jsmAdapter
 }) {
   this.jiraAdapter = jiraAdapter;
 
@@ -30,6 +31,8 @@ constructor({
 
   this.developmentContextService =
     developmentContextService;
+
+  this.jsmAdapter = jsmAdapter;
 }
 
 
@@ -302,6 +305,49 @@ try {
 
   snapshot.warnings.push({
     source: 'developmentContext',
+    code: 'COLLECTION_FAILED',
+    message: error.message
+  });
+}
+    // Operational incident discovery
+
+try {
+  const operationalContext =
+    await this.jsmAdapter.collect({
+      jiraContext,
+
+      traversal:
+        snapshot.context.dependencyTraversal,
+
+      projectKey: 'CLOPS'
+    });
+
+  snapshot.context.jiraServiceManagement =
+    operationalContext;
+
+  snapshot.sources.jiraServiceManagement = {
+    status: operationalContext.status,
+
+    retrievedAt:
+      operationalContext.retrievedAt,
+
+    collectionMethod: 'jira-rest'
+  };
+
+  snapshot.warnings.push(
+    ...operationalContext.warnings
+  );
+
+} catch (error) {
+  snapshot.context.jiraServiceManagement =
+    null;
+
+  snapshot.sources.jiraServiceManagement = {
+    status: 'failed'
+  };
+
+  snapshot.warnings.push({
+    source: 'jiraServiceManagement',
     code: 'COLLECTION_FAILED',
     message: error.message
   });

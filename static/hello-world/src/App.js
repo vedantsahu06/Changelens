@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { invoke } from "@forge/bridge";
+import ContextGraph from './components/graph/ContextGraph';
 
 function App() {
   const [snapshot, setSnapshot] = useState(null);
@@ -76,6 +77,10 @@ function App() {
               {jira.issue.description || "No description"}
             </p>
           </section>
+
+          {snapshot.graph && (
+            <ContextGraph graph={snapshot.graph} />
+          )}
 
           <section style={sectionStyle}>
             <h3>Engineering Context</h3>

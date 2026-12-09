@@ -1,0 +1,133 @@
+
+import React, { memo } from 'react';
+import { Handle, Position } from '@xyflow/react';
+
+const TYPE_NAMES = {
+  ISSUE: 'Work item',
+  PERSON: 'Person',
+  PROJECT: 'Project',
+  TEAM: 'Team',
+  COMPONENT: 'Component',
+  RELEASE: 'Release',
+  DOCUMENT: 'Document',
+  INCIDENT: 'Incident',
+  PULL_REQUEST: 'Pull request',
+  DEPLOYMENT: 'Deployment'
+};
+
+const SIDES = [
+  ['left', Position.Left],
+  ['right', Position.Right],
+  ['top', Position.Top],
+  ['bottom', Position.Bottom]
+];
+
+function EntityNode({ data, selected }) {
+  const details = data.data || {};
+
+  const title =
+    details.summary ||
+    details.title ||
+    data.label;
+
+  const status = details.status;
+
+  const statusClass = status
+    ?.toLowerCase()
+    .replace(/\s+/g, '-');
+
+  return (
+    <div
+      className={[
+        'cl-node',
+        `cl-node--${data.role}`,
+        selected ? 'cl-node--selected' : ''
+      ].join(' ')}
+    >
+
+{SIDES.map(([name, position]) => {
+  const sourceId = `${name}-out`;
+  const targetId = `${name}-in`;
+
+  const activeHandles = data.activeHandles || [];
+
+  return (
+    <React.Fragment key={name}>
+      <Handle
+        type="source"
+        position={position}
+        id={sourceId}
+        isConnectable={false}
+        className={
+          activeHandles.includes(sourceId)
+            ? 'cl-port cl-port--active'
+            : 'cl-port'
+        }
+      />
+
+      <Handle
+        type="target"
+        position={position}
+        id={targetId}
+        isConnectable={false}
+        className={
+          activeHandles.includes(targetId)
+            ? 'cl-port cl-port--active'
+            : 'cl-port'
+        }
+      />
+    </React.Fragment>
+  );
+})}
+
+
+      <div className="cl-node-header">
+        <span className="cl-node-type">
+          {data.role === 'root'
+            ? 'Current change'
+            : TYPE_NAMES[data.type] || data.type}
+        </span>
+
+        {data.role === 'blocker' && (
+          <span className="cl-blocker-tag">
+            BLOCKER
+          </span>
+        )}
+      </div>
+
+      {details.key && (
+        <div className="cl-node-key">
+          {details.key}
+        </div>
+      )}
+
+      <div className="cl-node-title">
+        {title}
+      </div>
+
+      <div className="cl-node-footer">
+        {status && (
+          <span className={`cl-status cl-status--${statusClass}`}>
+            {status}
+          </span>
+        )}
+
+        {details.priority && (
+          <span className="cl-node-priority">
+            {details.priority}
+          </span>
+        )}
+
+        {!status && (
+          <span className="cl-node-source">
+            {(data.sources || []).includes('teamworkGraph')
+              ? 'Teamwork Graph'
+              : 'Jira'}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default memo(EntityNode);

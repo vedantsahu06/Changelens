@@ -2,6 +2,7 @@
 import {
   createContextSnapshot
 } from '../models/context-snapshot';
+import { buildContextGraph } from '../graph/graph-builder';
 
 export class ContextDiscoveryService {
   constructor({ jiraAdapter, teamworkGraphAdapter }) {
@@ -72,6 +73,8 @@ export class ContextDiscoveryService {
       });
     }
 
+    snapshot.graph = buildContextGraph(snapshot);
+
     return snapshot;
   }
-}
+} 

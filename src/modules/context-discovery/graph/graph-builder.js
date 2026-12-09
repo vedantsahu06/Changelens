@@ -1,0 +1,301 @@
+
+export function buildContextGraph(snapshot) {
+  const nodes = new Map();
+  const edges = new Map();
+
+  const jira = snapshot.context.jira;
+  const graph = snapshot.context.teamworkGraph;
+
+  function addNode(id, type, label, data = {}, source = 'jira') {
+    if (!id) return null;
+
+    const existing = nodes.get(id);
+
+    nodes.set(id, {
+      id,
+      type,
+      label: existing?.label || label,
+      data: {
+        ...data,
+        ...existing?.data
+      },
+      sources: [
+        ...new Set([
+          ...(existing?.sources || []),
+          source
+        ])
+      ]
+    });
+
+    return id;
+  }
+
+  function addEdge(
+    source,
+    target,
+    type,
+    evidenceSource,
+    reference = null,
+    label = type
+  ) {
+    if (!source || !target || source === target) return;
+
+    if (!nodes.has(source) || !nodes.has(target)) return;
+
+    const id = JSON.stringify([
+      source,
+      target,
+      type,
+      label
+    ]);
+
+    const existing = edges.get(id);
+
+    const evidence = {
+      source: evidenceSource,
+      reference
+    };
+
+    edges.set(id, {
+      id,
+      source,
+      target,
+      type,
+      label,
+      evidence: [
+        ...(existing?.evidence || []),
+        evidence
+      ]
+    });
+  }
+
+  function addIssue(issue, source = 'jira') {
+    if (!issue?.key && !issue?.id) return null;
+
+    const id = issue.key
+      ? `issue:${issue.key}`
+      : `graph-issue:${issue.id}`;
+
+    return addNode(
+      id,
+      'ISSUE',
+      issue.key || issue.title || issue.id,
+      issue,
+      source
+    );
+  }
+
+  function addPerson(person, source = 'jira') {
+    if (!person?.accountId) return null;
+
+    return addNode(
+      `person:${person.accountId}`,
+      'PERSON',
+      person.displayName || 'Unknown person',
+      person,
+      source
+    );
+  }
+
+  // 1. Root issue
+  const rootId = addIssue(jira.issue);
+
+  // 2. Project
+  if (jira.project?.id) {
+    const projectId = addNode(
+      `project:${jira.project.id}`,
+      'PROJECT',
+      jira.project.name,
+      jira.project
+    );
+
+    addEdge(
+      rootId,
+      projectId,
+      'PART_OF',
+      'jira',
+      jira.issue.key
+    );
+  }
+
+  // 3. Assignee and reporter
+  const assigneeId = addPerson(jira.people.assignee);
+  const reporterId = addPerson(jira.people.reporter);
+
+  addEdge(
+    rootId,
+    assigneeId,
+    'ASSIGNED_TO',
+    'jira',
+    jira.issue.key
+  );
+
+  addEdge(
+    rootId,
+    reporterId,
+    'REPORTED_BY',
+    'jira',
+    jira.issue.key
+  );
+
+  // 4. Components
+  for (const component of jira.components || []) {
+    const id = addNode(
+      `component:${component.id}`,
+      'COMPONENT',
+      component.name,
+      component
+    );
+
+    addEdge(
+      rootId,
+      id,
+      'HAS_COMPONENT',
+      'jira',
+      component.id
+    );
+  }
+
+  // 5. Fix versions
+  for (const version of jira.releases.fixVersions || []) {
+    const id = addNode(
+      `release:${version.id}`,
+      'RELEASE',
+      version.name,
+      version
+    );
+
+    addEdge(
+      rootId,
+      id,
+      'TARGETS_RELEASE',
+      'jira',
+      version.id
+    );
+  }
+
+  // 6. Affected versions
+  for (const version of jira.releases.affectedVersions || []) {
+    const id = addNode(
+      `release:${version.id}`,
+      'RELEASE',
+      version.name,
+      version
+    );
+
+    addEdge(
+      rootId,
+      id,
+      'AFFECTS_VERSION',
+      'jira',
+      version.id
+    );
+  }
+
+  // 7. Parent issue
+  if (jira.relationships.parent) {
+    const parentId = addIssue(jira.relationships.parent);
+
+    addEdge(
+      rootId,
+      parentId,
+      'CHILD_OF',
+      'jira',
+      jira.issue.key
+    );
+  }
+
+  // 8. Subtasks
+  for (const subtask of jira.relationships.subtasks || []) {
+    const id = addIssue(subtask);
+
+    addEdge(
+      rootId,
+      id,
+      'HAS_SUBTASK',
+      'jira',
+      subtask.key
+    );
+  }
+
+  // 9. Linked issues
+  for (const link of jira.relationships.linkedIssues || []) {
+    const id = addIssue(link.target);
+
+    addEdge(
+      rootId,
+      id,
+      'ISSUE_LINK',
+      'jira',
+      link.id,
+      link.relationship || 'Related issue'
+    );
+  }
+
+  // 10. Teamwork Graph ownership
+  if (graph?.status === 'collected') {
+    const ownerId = addPerson(
+      graph.ownership,
+      'teamworkGraph'
+    );
+
+    for (const team of graph.ownership.teams || []) {
+      const teamId = addNode(
+        `team:${team.id}`,
+        'TEAM',
+        team.name,
+        team,
+        'teamworkGraph'
+      );
+
+      addEdge(
+        ownerId,
+        teamId,
+        'MEMBER_OF',
+        'teamworkGraph',
+        team.id
+      );
+    }
+
+    // Other work assigned to the same person
+    for (const work of graph.assignedWork || []) {
+      const workId = addIssue(
+        work,
+        'teamworkGraph'
+      );
+
+      addEdge(
+        workId,
+        ownerId,
+        'ASSIGNED_TO',
+        'teamworkGraph',
+        work.id
+      );
+    }
+  }
+
+  const nodeList = Array.from(nodes.values());
+  const edgeList = Array.from(edges.values());
+
+  const countsByType = {};
+
+  for (const node of nodeList) {
+    countsByType[node.type] =
+      (countsByType[node.type] || 0) + 1;
+  }
+
+  return {
+    schemaVersion: '1.0.0',
+    rootId,
+    generatedAt: new Date().toISOString(),
+
+    nodes: nodeList,
+    edges: edgeList,
+
+    statistics: {
+      nodeCount: nodeList.length,
+      edgeCount: edgeList.length,
+      countsByType
+    }
+  };
+}

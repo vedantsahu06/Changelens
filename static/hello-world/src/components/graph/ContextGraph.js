@@ -129,6 +129,10 @@ export default function ContextGraph({ graph }) {
     };
   });
 
+console.log('Graph backend edges:', graph.edges);
+console.log('React Flow edges:', displayEdges);
+console.log('React Flow nodes:', displayNodes);
+
   const blockerCount = nodes.filter(
     node => node.data.role === 'blocker'
   ).length;
@@ -242,6 +246,9 @@ export default function ContextGraph({ graph }) {
             });
           }}
           onPaneClick={() => setSelection(null)}
+          onError={(code, message) => {
+            console.error('React Flow error:', code, message);
+          }}
           nodesConnectable={false}
           edgesReconnectable={false}
           deleteKeyCode={null}
@@ -253,6 +260,7 @@ export default function ContextGraph({ graph }) {
             maxZoom: 1
           }}
         >
+            
           <Background
             variant={BackgroundVariant.Dots}
             gap={20}

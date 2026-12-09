@@ -544,6 +544,52 @@
   border-color: #008da6;
 }
 
+/* Fix SVG edge rendering inside Atlassian Custom UI */
+
+.cl-flow-canvas .react-flow__edges {
+  overflow: visible !important;
+}
+
+.cl-flow-canvas .react-flow__edges svg {
+  overflow: visible !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.cl-flow-canvas .react-flow__edge {
+  visibility: visible;
+}
+
+.cl-flow-canvas .react-flow__edge-path {
+  fill: none;
+  stroke-opacity: 1;
+  visibility: visible;
+}
+
+.cl-flow-canvas .react-flow__edge-text {
+  visibility: visible;
+}
+
+.cl-node {
+  position: relative;
+  overflow: visible;
+}
+
+.cl-node .react-flow__handle {
+  display: block !important;
+  position: absolute;
+  width: 8px;
+  height: 8px;
+}
+
+.cl-node .cl-port {
+  opacity: 0;
+}
+
+.cl-node .cl-port--active {
+  opacity: 1;
+}
+
 
 /* Narrow Jira panels */
 

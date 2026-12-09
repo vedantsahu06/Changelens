@@ -1,6 +1,10 @@
+import React, { memo, useEffect } from 'react';
 
-import React, { memo } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import {
+  Handle,
+  Position,
+  useUpdateNodeInternals
+} from '@xyflow/react'; 
 
 const TYPE_NAMES = {
   ISSUE: 'Work item',
@@ -22,7 +26,18 @@ const SIDES = [
   ['bottom', Position.Bottom]
 ];
 
-function EntityNode({ data, selected }) {
+
+function EntityNode({ id, data, selected }) {
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      updateNodeInternals(id);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [id, data.activeHandles, updateNodeInternals]);
+
   const details = data.data || {};
 
   const title =
@@ -44,41 +59,41 @@ function EntityNode({ data, selected }) {
         selected ? 'cl-node--selected' : ''
       ].join(' ')}
     >
+      {SIDES.map(([name, position]) => {
+        const sourceId = `${name}-out`;
+        const targetId = `${name}-in`;
 
-{SIDES.map(([name, position]) => {
-  const sourceId = `${name}-out`;
-  const targetId = `${name}-in`;
+        const activeHandles = data.activeHandles || [];
 
-  const activeHandles = data.activeHandles || [];
+        return (
+          <React.Fragment key={name}>
+            <Handle
+              type="source"
+              position={position}
+              id={sourceId}
+              isConnectable={false}
+              className={
+                activeHandles.includes(sourceId)
+                  ? 'cl-port cl-port--active'
+                  : 'cl-port'
+              }
+            />
 
-  return (
-    <React.Fragment key={name}>
-      <Handle
-        type="source"
-        position={position}
-        id={sourceId}
-        isConnectable={false}
-        className={
-          activeHandles.includes(sourceId)
-            ? 'cl-port cl-port--active'
-            : 'cl-port'
-        }
-      />
+            <Handle
+              type="target"
+              position={position}
+              id={targetId}
+              isConnectable={false}
+              className={
+                activeHandles.includes(targetId)
+                  ? 'cl-port cl-port--active'
+                  : 'cl-port'
+              }
+            />
+          </React.Fragment>
+        );
+      })}
 
-      <Handle
-        type="target"
-        position={position}
-        id={targetId}
-        isConnectable={false}
-        className={
-          activeHandles.includes(targetId)
-            ? 'cl-port cl-port--active'
-            : 'cl-port'
-        }
-      />
-    </React.Fragment>
-  );
-})}
 
 
       <div className="cl-node-header">

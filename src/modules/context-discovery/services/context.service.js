@@ -4,6 +4,18 @@ import {
 } from '../models/context-snapshot';
 import { buildContextGraph } from '../graph/graph-builder';
 
+import {
+  HistoricalSearchAdapter
+} from '../adapters/historical-search.adapter';
+
+import {
+  HistoricalKnowledgeService
+} from './historical-knowledge.service';
+
+import {
+  ContextValidationService
+} from './context-validation.service';
+
 export class ContextDiscoveryService {
 
 constructor({
@@ -353,8 +365,94 @@ try {
   });
 }
 
-    snapshot.graph = buildContextGraph(snapshot);
+// Historical knowledge discovery.
 
-    return snapshot;
+try {
+
+  const historicalKnowledgeService =
+    new HistoricalKnowledgeService({
+
+      historicalSearchAdapter:
+        new HistoricalSearchAdapter()
+
+    });
+
+
+  const historicalKnowledge =
+    await historicalKnowledgeService.discover(
+      snapshot
+    );
+
+
+  snapshot.context.historicalKnowledge =
+    historicalKnowledge;
+
+
+
+
+  snapshot.sources.historicalKnowledge = {
+
+    status: historicalKnowledge.status,
+
+    collectedAt: new Date().toISOString(),
+
+    collectionMethod:
+      'jira-enhanced-jql-search'
+  };
+
+
+  for (
+    const message of
+    historicalKnowledge.warnings || []
+  ) {
+
+    snapshot.warnings.push({
+
+      source: 'historicalKnowledge',
+
+      code: 'HISTORICAL_SEARCH_PARTIAL',
+
+      message
+    });
+
+  }
+
+} catch (error) {
+
+  snapshot.sources.historicalKnowledge = {
+
+    status: 'failed',
+
+    error: error.message
+  };
+
+
+  snapshot.warnings.push({
+
+    source: 'historicalKnowledge',
+
+    code: 'HISTORICAL_DISCOVERY_FAILED',
+
+    message: error.message
+  });
+
+}
+
+snapshot.graph = buildContextGraph(snapshot);
+
+
+// Validate the completed context snapshot.
+
+const validationService =
+  new ContextValidationService();
+
+snapshot.validation =
+  validationService.validate(snapshot);
+
+
+
+
+
+return snapshot;
   }
 } 

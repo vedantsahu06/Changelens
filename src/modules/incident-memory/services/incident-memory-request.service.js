@@ -1,0 +1,171 @@
+/**
+ * Request handling for M2 — Incident Memory.
+ *
+ * M2 does not repeat context discovery. It loads the context snapshot
+ * that M0 already persisted for the authenticated user and issue, and
+ * analyses it. The snapshot repository enforces ownership isolation,
+ * issue isolation, expiry and integrity verification, so a user can only
+ * analyse snapshots that were created from their own authorised context.
+ *
+ * The identity used to load the snapshot always comes from the Forge
+ * invocation context (accountId, issue key), never from the payload. The
+ * payload may only select which of the user's own snapshots to analyse.
+ *
+ * This factory takes its dependencies as arguments so it can be unit
+ * tested without the Forge runtime.
+ */
+
+import {
+  analyzeIncidentMemory
+} from './incident-memory.service.js';
+
+import {
+  IncidentMemoryInputError,
+  isValidSnapshotId
+} from './input-validation.service.js';
+
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
+
+
+function failure(code, message) {
+
+  return {
+    success: false,
+    module: 'M2',
+    status: 'failed',
+    error: {
+      code,
+      message
+    }
+  };
+
+}
+
+
+export function createIncidentMemoryRequestHandler({
+  snapshotRepository,
+  analyze = analyzeIncidentMemory,
+  logger = console
+}) {
+
+  if (!snapshotRepository) {
+    throw new Error('Snapshot repository is required.');
+  }
+
+
+  return async function handleIncidentMemoryRequest(request) {
+
+    const issueKey = request?.context?.extension?.issue?.key;
+
+    const accountId = request?.context?.accountId;
+
+    const requestedSnapshotId = request?.payload?.snapshotId;
+
+
+    if (
+      typeof issueKey !== 'string' ||
+      !ISSUE_KEY_PATTERN.test(issueKey)
+    ) {
+      return failure(
+        'ISSUE_CONTEXT_UNAVAILABLE',
+        'Jira issue context unavailable.'
+      );
+    }
+
+    if (typeof accountId !== 'string' || !accountId.trim()) {
+      return failure(
+        'AUTHENTICATION_REQUIRED',
+        'Authenticated account context unavailable.'
+      );
+    }
+
+    if (
+      requestedSnapshotId !== undefined &&
+      requestedSnapshotId !== null &&
+      !isValidSnapshotId(requestedSnapshotId)
+    ) {
+      return failure(
+        'INVALID_SNAPSHOT_ID',
+        'The requested context snapshot ID is invalid.'
+      );
+    }
+
+
+    // Load the user's own persisted snapshot.
+
+    let stored;
+
+    try {
+
+      stored = requestedSnapshotId
+        ? await snapshotRepository.get(
+            accountId,
+            issueKey,
+            requestedSnapshotId
+          )
+        : await snapshotRepository.getLatest(
+            accountId,
+            issueKey
+          );
+
+    } catch (error) {
+
+      // Scope mismatches and integrity failures are reported without
+      // exposing storage internals.
+
+      logger.warn?.(
+        '[ChangeLens M2] Snapshot retrieval rejected.',
+        error?.message
+      );
+
+      return failure(
+        'SNAPSHOT_INVALID',
+        'The context snapshot could not be verified. Refresh the engineering context.'
+      );
+
+    }
+
+
+    if (!stored?.snapshot) {
+      return failure(
+        'SNAPSHOT_UNAVAILABLE',
+        'No current context snapshot is available. Discover engineering context first.'
+      );
+    }
+
+
+    try {
+
+      const result = analyze({
+        snapshot: stored.snapshot,
+        snapshotId: stored.snapshotId
+      });
+
+      return {
+        success: true,
+        module: 'M2',
+        result
+      };
+
+    } catch (error) {
+
+      if (error instanceof IncidentMemoryInputError) {
+        return failure(error.code, error.message);
+      }
+
+      logger.error?.(
+        '[ChangeLens M2] Incident Memory analysis failed.',
+        error?.message
+      );
+
+      return failure(
+        'ANALYSIS_FAILED',
+        'Incident Memory analysis failed.'
+      );
+
+    }
+
+  };
+
+}

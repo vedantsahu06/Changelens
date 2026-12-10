@@ -4,10 +4,17 @@ import {
   registerContextResolvers
 } from './resolvers/context.resolver';
 
+import {
+  registerIncidentMemoryResolvers
+} from './resolvers/incident-memory.resolver';
+
 
 const resolver = new Resolver();
 
 registerContextResolvers(resolver);
+
+// M2 — Incident Memory analysis of the persisted M0 snapshot.
+registerIncidentMemoryResolvers(resolver);
 
 
 export const handler =

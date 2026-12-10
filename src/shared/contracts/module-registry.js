@@ -1,0 +1,78 @@
+export const MODULE_REGISTRY = Object.freeze({
+
+  M0: {
+    name: 'Context Discovery',
+    dependencies: [],
+    type: 'foundation'
+  },
+
+  M1: {
+    name: 'Blast Radius Analysis',
+    dependencies: ['M0'],
+    type: 'analytical'
+  },
+
+  M2: {
+    name: 'Incident Memory',
+    dependencies: ['M0'],
+    type: 'analytical'
+  },
+
+  M3: {
+    name: 'Change Governance',
+    dependencies: ['M0', 'M1', 'M2'],
+    type: 'analytical'
+  },
+
+  M4: {
+    name: 'Remediation Intelligence',
+    dependencies: ['M0', 'M1', 'M2', 'M3'],
+    type: 'analytical'
+  },
+
+  M5: {
+    name: 'Release Confidence',
+    dependencies: ['M0', 'M1', 'M2', 'M3', 'M4'],
+    type: 'analytical'
+  },
+
+  S1: {
+    name: 'Mitigation Management',
+    dependencies: ['M4'],
+    type: 'workflow',
+    prerequisites: ['APPROVED_MITIGATION_PLAN']
+  },
+
+  S2: {
+    name: 'Verification Engine',
+    dependencies: ['S1'],
+    type: 'workflow',
+    prerequisites: ['MITIGATION_EXECUTION_RESULTS']
+  },
+
+  S3: {
+    name: 'Knowledge Retention',
+    dependencies: ['S2'],
+    type: 'workflow',
+    prerequisites: ['VERIFIED_OUTCOMES']
+  }
+
+});
+
+
+export function getModuleDefinition(moduleId) {
+
+  return Object.hasOwn(MODULE_REGISTRY, moduleId)
+    ? MODULE_REGISTRY[moduleId]
+    : null;
+
+}
+
+
+export function getModuleDependencies(moduleId) {
+
+  return [
+    ...(getModuleDefinition(moduleId)?.dependencies || [])
+  ];
+
+}

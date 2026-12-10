@@ -7,15 +7,59 @@ modules:
       viewportSize: medium
       title: Codegeist
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+
   function:
     - key: resolver
       handler: index.handler
+
+    - key: rovo-context-handler
+      handler: index.discoverEngineeringContext
+
+  rovo:agent:
+    - key: changelens-agent
+      name: ChangeLens
+      description: >
+        Engineering change intelligence assistant for
+        analyzing dependencies, historical failures,
+        operational risks and change readiness.
+      prompt: resource:rovo-resources;prompts/changelens-agent.txt
+      conversationStarters:
+        - Explain the engineering context of this change
+        - What is blocking this engineering change?
+        - Which services are associated with this change?
+        - Have similar engineering changes failed before?
+      actions:
+        - discover-engineering-context
+
+  action:
+    - key: discover-engineering-context
+      name: Discover engineering context
+      function: rovo-context-handler
+      actionVerb: GET
+      description: >
+        Retrieve authorized Jira engineering context,
+        dependencies, incidents, services, pull requests,
+        documentation and historical evidence using ChangeLens M0.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
 resources:
   - key: main
     path: static/hello-world/build
+
+  - key: rovo-resources
+    path: resources/rovo
+
 permissions:
   scopes:
+    # Jira
     - read:jira-work
+
+    # Teamwork Graph
     - read:graph:issue:jira
     - read:graph:user:atlassian
     - read:graph:team:atlassian
@@ -24,14 +68,21 @@ permissions:
     - read:graph:pull-request:external
     - read:graph:deployment:external
     - read:graph:design:external
+
+    # Confluence
     - search:confluence
     - read:page:confluence
+
+    # Jira Service Management
     - read:ops-config:jira-service-management
     - read:servicedesk-request
+
+    # Assets
     - read:cmdb-object:jira
-    - read:servicedesk-request
-    - read:jira-work
+
+    # Forge Storage
     - storage:app
+
 app:
   runtime:
     name: nodejs24.x
@@ -45,4 +96,3 @@ app:
       required: false
 
   id: ari:cloud:ecosystem::app/7967900b-4c65-4418-a734-fae916534a91
-  

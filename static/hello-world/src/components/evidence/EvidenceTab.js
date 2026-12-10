@@ -1,0 +1,533 @@
+import React, {
+  useState,
+  useMemo,
+  useEffect
+} from 'react';
+
+import EvidenceSection from './EvidenceSection';
+import EvidenceIcon from './EvidenceIcon';
+import EvidenceEmpty from './EvidenceEmpty';
+
+import EngineeringEvidence from './EngineeringEvidence';
+import OperationalEvidence from './OperationalEvidence';
+import InfrastructureEvidence from './InfrastructureEvidence';
+import DevelopmentEvidence from './DevelopmentEvidence';
+import DocumentationEvidence from './DocumentationEvidence';
+import HistoricalEvidence from './HistoricalEvidence';
+import TechnicalDiagnostics from './TechnicalDiagnostics';
+
+import '../../styles/evidence.css';
+
+
+function formatCount(count, singular, plural) {
+
+  if (count == null) {
+    return 'Unavailable';
+  }
+
+  return `${count} ${
+    count === 1 ? singular : plural
+  }`;
+
+}
+
+
+function createCategories(snapshot) {
+
+  const context = snapshot?.context || {};
+
+  const jira = context.jira;
+
+  const traversal = context.dependencyTraversal;
+
+  const teamwork = context.teamworkGraph;
+
+  const operational = context.jiraServiceManagement;
+
+  const development = context.developmentContext;
+
+  const documentation = context.confluence;
+
+  const historical = context.historicalKnowledge;
+
+
+  return [
+
+    {
+      id: 'engineering',
+
+      title: 'Engineering Context',
+
+      subtitle: formatCount(
+        traversal?.issues?.length,
+        'connected issue',
+        'connected issues'
+      ),
+
+      component: EngineeringEvidence,
+
+      searchTerms:
+        'jira dependency blockers ownership teams discussions',
+
+      searchData: [
+        jira,
+        traversal,
+        teamwork,
+        context.issueGraph
+      ]
+    },
+
+    {
+      id: 'operational',
+
+      title: 'Operational Context',
+
+      subtitle: operational
+        ? `${
+            formatCount(
+              operational.statistics?.incidents,
+              'incident',
+              'incidents'
+            )
+          } · ${
+            formatCount(
+              operational.statistics?.totalSlaMetrics,
+              'SLA metric',
+              'SLA metrics'
+            )
+          }`
+        : 'Unavailable',
+
+      component: OperationalEvidence,
+
+      searchTerms:
+        'incident sla resolution lifecycle outage mitigation',
+
+      searchData:
+        operational?.incidents || []
+    },
+
+    {
+      id: 'infrastructure',
+
+      title: 'Infrastructure',
+
+      subtitle: operational
+        ? `${
+            formatCount(
+              operational.services?.length,
+              'service',
+              'services'
+            )
+          } · ${
+            formatCount(
+              operational.serviceDependencies
+                ?.statistics?.dependencies,
+              'dependency',
+              'dependencies'
+            )
+          }`
+        : 'Unavailable',
+
+      component: InfrastructureEvidence,
+
+      searchTerms:
+        'assets services criticality database registry tier',
+
+      searchData: [
+        operational?.services,
+        operational?.serviceDependencies
+      ]
+    },
+
+    {
+      id: 'development',
+
+      title: 'Development Context',
+
+      subtitle: formatCount(
+        development?.pullRequests?.length,
+        'pull request',
+        'pull requests'
+      ),
+
+      component: DevelopmentEvidence,
+
+      searchTerms:
+        'bitbucket pull requests pr repository approvals reviewers',
+
+      searchData: development
+    },
+
+    {
+      id: 'documentation',
+
+      title: 'Documentation',
+
+      subtitle: formatCount(
+        documentation?.documents?.length,
+        'document',
+        'documents'
+      ),
+
+      component: DocumentationEvidence,
+
+      searchTerms:
+        'confluence documentation runbook architecture decisions',
+
+      searchData: documentation
+    },
+
+    {
+      id: 'historical',
+
+      title: 'Historical Knowledge',
+
+      subtitle: formatCount(
+        historical?.candidates?.length,
+        'historical candidate',
+        'historical candidates'
+      ),
+
+      component: HistoricalEvidence,
+
+      searchTerms:
+        'historical incidents failures previous fixes recurrence',
+
+      searchData:
+        historical?.candidates || []
+    },
+
+    {
+      id: 'diagnostics',
+
+      title: 'Technical Diagnostics',
+
+      subtitle: 'Advanced information',
+
+      component: TechnicalDiagnostics,
+
+      searchTerms:
+        'validation storage snapshot keywords warnings coverage sources',
+
+      searchData: [
+        snapshot?.validation,
+        snapshot?.persistence,
+        snapshot?.sources,
+        snapshot?.warnings,
+        historical?.extraction
+      ]
+    }
+
+  ];
+
+}
+
+
+export default function EvidenceTab({
+  snapshot,
+  focusRequest
+}) {
+
+  const [search, setSearch] =
+    useState('');
+
+  const [expanded, setExpanded] =
+    useState([]);
+
+
+  const categories = useMemo(
+    () => createCategories(snapshot),
+    [snapshot]
+  );
+
+
+  const searchIndex = useMemo(() => {
+
+    return categories.map(category => ({
+
+      ...category,
+
+      searchableText: [
+
+        category.title,
+
+        category.subtitle,
+
+        category.searchTerms,
+
+        JSON.stringify(category.searchData ?? '')
+
+      ]
+        .join(' ')
+        .toLowerCase()
+
+    }));
+
+  }, [categories]);
+
+
+  const visibleCategories = useMemo(() => {
+
+    const query =
+      search.trim().toLowerCase();
+
+    if (!query) {
+      return searchIndex;
+    }
+
+    const terms =
+      query.split(/\s+/);
+
+    return searchIndex.filter(category =>
+
+      terms.every(term =>
+        category.searchableText.includes(term)
+      )
+
+    );
+
+  }, [search, searchIndex]);
+
+
+  // Open a category when requested by Overview.
+
+  useEffect(() => {
+
+    if (!focusRequest?.categoryId) {
+      return;
+    }
+
+    const categoryId =
+      focusRequest.categoryId;
+
+    if (!categories.some(
+      category => category.id === categoryId
+    )) {
+      return;
+    }
+
+    setSearch('');
+
+    setExpanded(current =>
+
+      current.includes(categoryId)
+        ? current
+        : [...current, categoryId]
+
+    );
+
+    const frame = requestAnimationFrame(() => {
+
+      const target = document.getElementById(
+        `cl-evidence-button-${categoryId}`
+      );
+
+      target?.scrollIntoView({
+        block: 'nearest'
+      });
+
+      target?.focus({
+        preventScroll: true
+      });
+
+    });
+
+    return () => cancelAnimationFrame(frame);
+
+  }, [focusRequest, categories]);
+
+
+  function toggleSection(id) {
+
+    setExpanded(current =>
+
+      current.includes(id)
+
+        ? current.filter(
+            item => item !== id
+          )
+
+        : [...current, id]
+
+    );
+
+  }
+
+
+  function expandAll() {
+
+    setExpanded(current => [
+
+      ...new Set([
+
+        ...current,
+
+        ...visibleCategories.map(
+          category => category.id
+        )
+
+      ])
+
+    ]);
+
+  }
+
+
+  function collapseAll() {
+
+    setExpanded([]);
+
+  }
+
+
+  return (
+
+    <div className="cl-evidence-tab">
+
+      <div className="cl-evidence-heading">
+
+        <h3>Engineering Evidence</h3>
+
+        <p>
+          Explore the information supporting
+          the current engineering change.
+        </p>
+
+      </div>
+
+
+      <input
+
+        type="search"
+
+        className="cl-evidence-search"
+
+        placeholder="Search issues, incidents, services..."
+
+        aria-label="Search engineering evidence"
+
+        value={search}
+
+        onChange={event =>
+          setSearch(event.target.value)
+        }
+
+      />
+
+
+      <div className="cl-evidence-toolbar">
+
+        <span className="cl-evidence-count">
+
+          {visibleCategories.length} of {' '}
+          {categories.length} categories
+
+        </span>
+
+
+        <div className="cl-evidence-toolbar-actions">
+
+          <button
+
+            type="button"
+
+            className="cl-evidence-toolbar-button"
+
+            onClick={expandAll}
+
+            disabled={
+              visibleCategories.length === 0
+            }
+
+          >
+            Expand all
+          </button>
+
+
+          <button
+
+            type="button"
+
+            className="cl-evidence-toolbar-button"
+
+            onClick={collapseAll}
+
+            disabled={expanded.length === 0}
+
+          >
+            Collapse all
+          </button>
+
+        </div>
+
+      </div>
+
+
+      {visibleCategories.length === 0 && (
+
+        <EvidenceEmpty
+
+          title="No matching evidence"
+
+          description={
+            'Try an issue key, service name or another search term.'
+          }
+
+        />
+
+      )}
+
+
+      {visibleCategories.map(category => {
+
+        const Component =
+          category.component;
+
+        const isExpanded =
+          expanded.includes(category.id);
+
+
+        return (
+
+          <EvidenceSection
+
+            key={category.id}
+
+            id={category.id}
+
+            title={category.title}
+
+            subtitle={category.subtitle}
+
+            icon={
+              <EvidenceIcon
+                type={category.id}
+              />
+            }
+
+            expanded={isExpanded}
+
+            onToggle={() =>
+              toggleSection(category.id)
+            }
+
+          >
+
+            {isExpanded && (
+
+              <Component snapshot={snapshot} />
+
+            )}
+
+          </EvidenceSection>
+
+        );
+
+      })}
+
+    </div>
+
+  );
+
+}

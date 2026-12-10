@@ -29,6 +29,10 @@ import {
   useRovoAssistant
 } from './hooks/useRovoAssistant';
 
+import {
+  useIncidentMemory
+} from './hooks/useIncidentMemory';
+
 // Global styles
 import './styles/app.css';
 
@@ -61,6 +65,16 @@ export default function App() {
     refreshing,
     stale
   } = useContextDiscovery();
+
+
+  // M2 — Incident Memory analysis of the persisted snapshot.
+  // Cached per snapshot, so switching tabs does not re-run it.
+
+  const incidentMemory = useIncidentMemory(
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null
+  );
 
 
   // Native Rovo integration
@@ -156,6 +170,7 @@ export default function App() {
         return (
           <OverviewTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -165,6 +180,7 @@ export default function App() {
         return (
           <GraphTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
           />
         );
 
@@ -185,6 +201,7 @@ export default function App() {
         return (
           <EvidenceTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
             focusRequest={evidenceFocus}
           />
         );

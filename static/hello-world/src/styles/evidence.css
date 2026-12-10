@@ -368,3 +368,13 @@
   opacity: 0.4;
 
 }
+
+/* M2 — Incident Memory lists */
+
+.cl-evidence-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cl-text-secondary);
+}

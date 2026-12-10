@@ -10,11 +10,23 @@ import {
   selectOverview
 } from '../../utils/contextSelectors';
 
+import {
+  selectIncidentMemoryFindings
+} from '../../utils/incidentMemorySelectors';
+
 import '../../styles/overview.css';
+
+
+const TONE_ORDER = {
+  danger: 0,
+  warning: 1,
+  neutral: 2
+};
 
 
 export default function OverviewTab({
   snapshot,
+  incidentMemory,
   onTabChange,
   onExploreEvidence
 }) {
@@ -25,6 +37,32 @@ export default function OverviewTab({
   );
 
   const { metrics } = overview;
+
+
+  // Combine M0 findings with M2 historical risk and recurrence alerts.
+  // When M2 is available its analysis replaces the generic list of
+  // unranked historical candidates.
+
+  const findings = useMemo(() => {
+
+    const m2Findings = selectIncidentMemoryFindings(
+      incidentMemory?.result
+    );
+
+    if (m2Findings.length === 0) {
+      return overview.findings;
+    }
+
+    return [
+      ...overview.findings.filter(
+        finding => finding.id !== 'historical-matches'
+      ),
+      ...m2Findings
+    ].sort((a, b) =>
+      (TONE_ORDER[a.severity] ?? 3) - (TONE_ORDER[b.severity] ?? 3)
+    );
+
+  }, [overview, incidentMemory]);
 
 
 function exploreFinding(finding) {
@@ -120,7 +158,7 @@ function exploreFinding(finding) {
 
       <KeyFindings
 
-        findings={overview.findings}
+        findings={findings}
 
         onExplore={exploreFinding}
 

@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
 import ContextGraph from './ContextGraph';
+
+import {
+  selectIncidentHistoryGraph
+} from '../../utils/incidentMemorySelectors';
 
 
 const GRAPH_MODES = [
@@ -49,7 +53,10 @@ const GRAPH_MODES = [
 ];
 
 
-export default function GraphTab({ snapshot }) {
+export default function GraphTab({
+  snapshot,
+  incidentMemory
+}) {
 
   const [activeMode, setActiveMode] =
     useState('context');
@@ -59,6 +66,22 @@ export default function GraphTab({ snapshot }) {
   const selectedMode = GRAPH_MODES.find(
     mode => mode.id === activeMode
   );
+
+
+  // M2 — Incident History view built from the M2 graph overlay.
+
+  const incidentGraph = useMemo(
+    () => selectIncidentHistoryGraph(
+      graph,
+      incidentMemory?.result
+    ),
+    [graph, incidentMemory]
+  );
+
+
+  // Analytical views whose backend module is integrated.
+
+  const availableModes = new Set(['context', 'incident-history']);
 
 
   return (
@@ -101,7 +124,7 @@ export default function GraphTab({ snapshot }) {
 
               {mode.label}
 
-              {mode.id !== 'context'
+              {!availableModes.has(mode.id)
                 ? ' — Coming soon'
                 : ''}
 
@@ -114,11 +137,46 @@ export default function GraphTab({ snapshot }) {
       </div>
 
 
-      {activeMode === 'context' ? (
+      {activeMode === 'incident-history' ? (
+
+        incidentGraph ? (
+
+          <ContextGraph
+            key="incident-history"
+            graph={incidentGraph}
+          />
+
+        ) : (
+
+          <div className="cl-graph-empty">
+
+            <span className="cl-graph-module-label">
+              M2
+            </span>
+
+            <h3>Incident History</h3>
+
+            <p>
+              {incidentMemory?.status === 'loading'
+                ? 'Analysing historical incidents for this change.'
+                : incidentMemory?.status === 'ready'
+                  ? 'No historical records connected to this change were found in the collected context.'
+                  : incidentMemory?.error ||
+                    'Incident Memory analysis is unavailable for the current snapshot.'}
+            </p>
+
+          </div>
+
+        )
+
+      ) : activeMode === 'context' ? (
 
         graph ? (
 
-          <ContextGraph graph={graph} />
+          <ContextGraph
+            key="context"
+            graph={graph}
+          />
 
         ) : (
 

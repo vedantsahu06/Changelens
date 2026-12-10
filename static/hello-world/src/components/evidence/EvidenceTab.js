@@ -14,6 +14,7 @@ import InfrastructureEvidence from './InfrastructureEvidence';
 import DevelopmentEvidence from './DevelopmentEvidence';
 import DocumentationEvidence from './DocumentationEvidence';
 import HistoricalEvidence from './HistoricalEvidence';
+import IncidentMemoryEvidence from './IncidentMemoryEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
 import '../../styles/evidence.css';
@@ -32,7 +33,32 @@ function formatCount(count, singular, plural) {
 }
 
 
-function createCategories(snapshot) {
+function describeIncidentMemory(incidentMemory) {
+
+  if (incidentMemory?.status === 'ready') {
+
+    const summary = incidentMemory.result?.summary || {};
+
+    return `Historical risk: ${summary.historicalRisk || 'unknown'} · ${
+      formatCount(
+        summary.recurrenceAlerts,
+        'recurrence alert',
+        'recurrence alerts'
+      )
+    }`;
+
+  }
+
+  if (incidentMemory?.status === 'loading') {
+    return 'Analysing';
+  }
+
+  return 'Unavailable';
+
+}
+
+
+function createCategories(snapshot, incidentMemory) {
 
   const context = snapshot?.context || {};
 
@@ -199,6 +225,28 @@ function createCategories(snapshot) {
     },
 
     {
+      id: 'incident-memory',
+
+      icon: 'historical',
+
+      title: 'Incident Memory Analysis',
+
+      subtitle: describeIncidentMemory(incidentMemory),
+
+      component: IncidentMemoryEvidence,
+
+      searchTerms:
+        'incident memory m2 recurrence root cause patterns postmortem lessons similar',
+
+      searchData: incidentMemory?.result
+        ? [
+            incidentMemory.result.findings,
+            incidentMemory.result.data?.historicalMatches
+          ]
+        : []
+    },
+
+    {
       id: 'diagnostics',
 
       title: 'Technical Diagnostics',
@@ -226,6 +274,7 @@ function createCategories(snapshot) {
 
 export default function EvidenceTab({
   snapshot,
+  incidentMemory,
   focusRequest
 }) {
 
@@ -237,8 +286,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot),
-    [snapshot]
+    () => createCategories(snapshot, incidentMemory),
+    [snapshot, incidentMemory]
   );
 
 
@@ -502,7 +551,7 @@ export default function EvidenceTab({
 
             icon={
               <EvidenceIcon
-                type={category.id}
+                type={category.icon || category.id}
               />
             }
 
@@ -516,7 +565,10 @@ export default function EvidenceTab({
 
             {isExpanded && (
 
-              <Component snapshot={snapshot} />
+              <Component
+                snapshot={snapshot}
+                incidentMemory={incidentMemory}
+              />
 
             )}
 

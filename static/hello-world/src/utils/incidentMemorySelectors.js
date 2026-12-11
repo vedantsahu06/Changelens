@@ -22,6 +22,7 @@ const CATEGORY_TYPE = {
   'recurrence-alert': 'historical',
   'relevant-postmortem': 'historical',
   'similar-historical-issue': 'historical',
+  'recurrence-after-fix': 'incident',
   'coverage-gap': 'warning'
 };
 
@@ -35,7 +36,20 @@ export function selectIncidentMemoryFindings(result) {
     return [];
   }
 
-  return result.findings.map(finding => ({
+  const checkTitles = new Map(
+    (result.data?.preventionChecks || []).map(check => [
+      check.id,
+      check.title
+    ])
+  );
+
+  return result.findings.map(finding => {
+
+    const prevention = (finding.preventionCheckIds || [])
+      .map(id => checkTitles.get(id))
+      .filter(Boolean);
+
+    return {
 
     id: finding.id,
 
@@ -45,8 +59,13 @@ export function selectIncidentMemoryFindings(result) {
 
     title: finding.title,
 
-    description:
-      `Incident Memory · ${finding.severity} · ${finding.description || ''}`,
+    description: [
+      `Incident Memory · ${finding.severity}`,
+      finding.description || '',
+      prevention.length > 0 ? `Prevention: ${prevention.join(', ')}` : ''
+    ]
+      .filter(Boolean)
+      .join(' · '),
 
     evidence: finding.evidenceRefs || [],
 
@@ -54,7 +73,9 @@ export function selectIncidentMemoryFindings(result) {
 
     evidenceCategory: 'incident-memory'
 
-  }));
+    };
+
+  });
 
 }
 

@@ -13,6 +13,20 @@ const RELATIONSHIP_LABELS = {
 };
 
 
+const COVERAGE_LABELS = {
+  implemented: 'covered by completed work',
+  planned: 'planned in connected work',
+  'no-evidence-found': 'no covering work found'
+};
+
+
+const STRATEGY_LABELS = {
+  reuse: 'reuse a previous fix',
+  adapt: 'adapt and combine previous fixes',
+  generate: 'no applicable previous fix'
+};
+
+
 const RECORD_TYPE_LABELS = {
   INCIDENT: 'Previous incident',
   PRIOR_FAILURE: 'Prior failure',
@@ -65,6 +79,16 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
 
   const postmortems = data.postmortems || [];
 
+  const checks = data.preventionChecks || [];
+
+  const documentedActions = data.documentedPreventionActions || [];
+
+  const recurrences = data.recurrencesAfterFix || [];
+
+  const strategy = data.resolutionStrategy;
+
+  const knowledge = data.resolutionKnowledge;
+
 
   return (
     <>
@@ -109,6 +133,119 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
             ))}
 
           </ul>
+
+        </EvidenceCard>
+
+      )}
+
+
+      {checks.length > 0 && (
+
+        <EvidenceCard
+          title="Proposed prevention checks"
+          subtitle="From failure mechanisms this change shares with history"
+          tone="warning"
+        >
+
+          {checks.map(check => (
+
+            <EvidenceDetails
+              key={check.id}
+              title={`${check.title} · ${check.priority} priority · ${COVERAGE_LABELS[check.coverage.status] || check.coverage.status}`}
+            >
+
+              <p className="cl-evidence-text">{check.check}</p>
+
+              <EvidenceField label="Passing evidence" value={check.expectedEvidence} />
+
+              <EvidenceField label="Based on" value={check.sourceRecordKeys} />
+
+              <EvidenceField
+                label="Connected work"
+                value={check.coverage.workItems.map(item => `${item.key} (${item.status || 'unknown'})`)}
+              />
+
+            </EvidenceDetails>
+
+          ))}
+
+        </EvidenceCard>
+
+      )}
+
+
+      {documentedActions.length > 0 && (
+
+        <EvidenceCard
+          title="Documented lessons and action items"
+          subtitle="Quoted from postmortems and historical records"
+          tone="historical"
+        >
+
+          <ul className="cl-evidence-list">
+
+            {documentedActions.map(action => (
+              <li key={action.id}>
+                {action.text} ({action.sourceId})
+              </li>
+            ))}
+
+          </ul>
+
+        </EvidenceCard>
+
+      )}
+
+
+      {recurrences.map(recurrence => (
+
+        <EvidenceCard
+          key={`recurrence-${recurrence.laterKey}-${recurrence.earlierKey}`}
+          title={`${recurrence.laterKey} recurred after the fix for ${recurrence.earlierKey}`}
+          subtitle="Inferred from dates, shared mechanisms and shared components or services"
+          tone="warning"
+        >
+
+          <EvidenceField label="Shared mechanisms" value={recurrence.sharedMechanisms} />
+
+          <EvidenceField label="Earlier fix resolved" value={recurrence.earlierResolvedAt} />
+
+          <EvidenceField label="Problem raised again" value={recurrence.laterCreatedAt} />
+
+        </EvidenceCard>
+
+      ))}
+
+
+      {strategy && (
+
+        <EvidenceCard
+          title={`Historical fix strategy: ${STRATEGY_LABELS[strategy.mode] || strategy.mode}`}
+          subtitle="Reference input for Remediation Intelligence (M4)"
+          tone="neutral"
+        >
+
+          <p className="cl-evidence-text">{strategy.rationale}</p>
+
+          {strategy.references.map(reference => (
+
+            <EvidenceField
+              key={reference.key}
+              label={reference.key}
+              value={
+                reference.fixStatement ||
+                reference.pullRequests.map(pr => pr.title).filter(Boolean).join(', ') ||
+                reference.resolution
+              }
+            />
+
+          ))}
+
+          <EvidenceField label="Not covered by history" value={strategy.uncoveredMechanisms} />
+
+          {strategy.cautions?.length > 0 && (
+            <EvidenceField label="Cautions" value={strategy.cautions} />
+          )}
 
         </EvidenceCard>
 
@@ -233,6 +370,12 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
 
           <EvidenceField label="Root cause" value={match.rootCauseStatement} />
 
+          <EvidenceField label="Recorded fix" value={match.fixStatement} />
+
+          {match.lessons?.length > 0 && (
+            <EvidenceField label="Lessons" value={match.lessons} />
+          )}
+
           <EvidenceField label="Why it matches" value={match.reasons} />
 
           {match.cautions.length > 0 && (
@@ -247,6 +390,33 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
         </EvidenceCard>
 
       ))}
+
+
+      {knowledge?.relationships?.length > 0 && (
+
+        <EvidenceCard
+          title="Resolution knowledge graph"
+          subtitle="Problem-solving relationships derived by Incident Memory"
+          tone="neutral"
+        >
+
+          <EvidenceDetails title={`${knowledge.relationships.length} relationships`}>
+
+            <ul className="cl-evidence-list">
+
+              {knowledge.relationships.map(relationship => (
+                <li key={relationship.id}>
+                  {relationship.source} {relationship.type} {relationship.target} ({relationship.basis})
+                </li>
+              ))}
+
+            </ul>
+
+          </EvidenceDetails>
+
+        </EvidenceCard>
+
+      )}
 
     </>
   );

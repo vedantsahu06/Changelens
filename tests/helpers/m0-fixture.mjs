@@ -261,8 +261,45 @@ export function createSite() {
     historicalQueries: [],
     confluenceQueries: [],
 
-    // Default: the JSM search returns the linked incident.
-    incidentSearchResults: () => [issues['CLOPS-7']],
+    // Simulates Jira's JQL evaluation over the incident pool: the linked
+    // incident CLOPS-7 is older than 60 unrelated, recently updated ones.
+    incidentPool: [
+      issues['CLOPS-7'],
+      ...Array.from({ length: 60 }, (_, index) => ({
+        id: String(30000 + index),
+        key: `CLOPS-${100 + index}`,
+        fields: {
+          summary: `Unrelated incident ${index}`,
+          issuetype: { name: '[System] Incident' },
+          status: { name: 'Resolved', statusCategory: { key: 'done' } },
+          project: { key: 'CLOPS' },
+          labels: [],
+          issuelinks: [],
+          updated: `2026-12-${String(1 + (index % 9)).padStart(2, '0')}T10:00:00.000+0000`
+        }
+      }))
+    ],
+
+    incidentSearchResults(jql) {
+      const linkedTo = [...jql.matchAll(/linkedIssues\("([^"]+)"\)/g)].map(m => m[1]);
+      const keyList = [...(jql.match(/key in \(([^)]*)\)/)?.[1] || '').matchAll(/"([^"]+)"/g)].map(m => m[1]);
+      const labelList = [...(jql.match(/labels in \(([^)]*)\)/)?.[1] || '').matchAll(/"([^"]+)"/g)].map(m => m[1]);
+      const targeted = linkedTo.length || keyList.length || labelList.length;
+
+      const sorted = [...site.incidentPool].sort((a, b) =>
+        String(b.fields.updated).localeCompare(String(a.fields.updated))
+      );
+
+      if (!targeted) return sorted.slice(0, 50);
+
+      return sorted.filter(issue =>
+        keyList.includes(issue.key) ||
+        (issue.fields.labels || []).some(label => labelList.includes(label)) ||
+        (issue.fields.issuelinks || []).some(link =>
+          linkedTo.includes((link.outwardIssue || link.inwardIssue)?.key)
+        )
+      ).slice(0, 50);
+    },
 
     routes() {
       return [

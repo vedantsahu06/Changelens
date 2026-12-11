@@ -20,7 +20,7 @@ export function jsonResponse(body, status = 200) {
 /**
  * Installs a request handler. `routes` is a list of [matcher, responder]
  * pairs; the first matcher (string prefix or RegExp) that matches the
- * request path wins. Unmatched requests return 404.
+ * request path and returns a value wins. Unmatched requests return 404.
  */
 export function installForge(routes) {
   globalThis.__forgeRequests = [];
@@ -37,6 +37,10 @@ export function installForge(routes) {
           typeof responder === 'function'
             ? await responder(request)
             : responder;
+
+        // A responder may return undefined to pass the request on to the
+        // next matching route.
+        if (result === undefined) continue;
 
         return result?.ok === undefined ? jsonResponse(result) : result;
       }

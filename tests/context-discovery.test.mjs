@@ -136,3 +136,66 @@ test('comment retrieval failure does not block issue collection', async () => {
   assert.equal(snapshot.context.jira.comments.status, 'failed');
   assert.ok(snapshot.warnings.some(w => w.source === 'jira.comments'));
 });
+
+test('an explicitly linked incident is found even when 50+ newer incidents exist', async () => {
+  const { snapshot, site } = await discover();
+  const jsm = snapshot.context.jiraServiceManagement;
+
+  assert.ok(jsm.incidents.some(incident => incident.key === 'CLOPS-7'));
+  assert.equal(jsm.coverage.searchStrategy, 'targeted');
+
+  const jql = site.incidentQueries[0];
+  assert.match(jql, /issue in linkedIssues\("CL-1"\)/);
+  assert.match(jql, /issue in linkedIssues\("CL-2"\)/);
+  assert.match(jql, /labels in \("payments", "timeout"\)/);
+  // Unrelated recent incidents are not pulled in.
+  assert.equal(jsm.incidents.length, 1);
+});
+
+test('incident search falls back to recent incidents when targeted JQL is rejected', async () => {
+  const site = createSite();
+  const routes = site.routes();
+  routes.unshift(['/rest/api/3/search/jql', request => {
+    const body = JSON.parse(request.options.body);
+    if (body.jql.includes('linkedIssues')) {
+      return { ok: false, status: 400, json: async () => ({}), text: async () => '' };
+    }
+    return undefined;
+  }]);
+
+  installForge(routes);
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+  const jsm = snapshot.context.jiraServiceManagement;
+
+  assert.equal(jsm.coverage.searchStrategy, 'recent');
+  assert.ok(snapshot.warnings.some(w => w.code === 'TARGETED_SEARCH_FALLBACK'));
+  // The recent window misses the old linked incident, which is exactly why
+  // the targeted search is preferred.
+  assert.equal(jsm.incidents.some(incident => incident.key === 'CLOPS-7'), false);
+});
+
+test('targeted incident JQL skips traversed issues that failed to load', async () => {
+  const { selectSearchKeys, buildTargetedIncidentJql } = await import(
+    '../src/modules/context-discovery/adapters/jsm.adapter.js'
+  );
+
+  const keys = selectSearchKeys(
+    { issue: { key: 'CL-1' } },
+    {
+      issues: [
+        { key: 'CL-1', collectionStatus: 'collected' },
+        { key: 'CL-2', collectionStatus: 'collected' },
+        { key: 'SECRET-9', collectionStatus: 'failed' },
+        { key: 'bad key"', collectionStatus: 'collected' }
+      ]
+    }
+  );
+
+  assert.deepEqual(keys, ['CL-1', 'CL-2']);
+  assert.equal(
+    buildTargetedIncidentJql('CLOPS', keys, []),
+    'project = "CLOPS" AND issuetype = "[System] Incident" AND ' +
+      '(issue in linkedIssues("CL-1") OR issue in linkedIssues("CL-2") OR key in ("CL-1", "CL-2")) ' +
+      'ORDER BY updated DESC'
+  );
+});

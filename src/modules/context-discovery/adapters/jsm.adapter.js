@@ -31,6 +31,84 @@ const INCIDENT_FIELDS = [
   "issuelinks",
 ];
 
+const INCIDENT_ISSUE_TYPE = "[System] Incident";
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
+
+// JQL clauses grow with every connected issue; this bound keeps the query
+// well under Jira's limits (root + traversal limit of 20).
+const MAX_SEARCH_KEYS = 25;
+
+/**
+ * Issue keys that are safe to reference in JQL: the root issue plus every
+ * traversed issue that was actually retrieved. Issues that failed to load
+ * may be invisible to the user, and JQL rejects keys it cannot see.
+ */
+export function selectSearchKeys(jiraContext, traversal) {
+  const keys = [jiraContext.issue.key];
+
+  for (const issue of traversal?.issues || []) {
+    if (issue.collectionStatus === "collected") {
+      keys.push(issue.key);
+    }
+  }
+
+  return [...new Set(keys)]
+    .filter((key) => typeof key === "string" && ISSUE_KEY_PATTERN.test(key))
+    .slice(0, MAX_SEARCH_KEYS);
+}
+
+/**
+ * Builds the JQL for incidents linked to any connected issue, being one of
+ * the connected issues, or sharing one of the root issue's labels.
+ */
+export function buildTargetedIncidentJql(projectKey, keys, labels = []) {
+  const conditions = keys.map((key) => `issue in linkedIssues("${key}")`);
+
+  if (keys.length > 0) {
+    conditions.push(`key in (${keys.map((key) => `"${key}"`).join(", ")})`);
+  }
+
+  if (labels.length > 0) {
+    conditions.push(
+      `labels in (${labels.map((label) => `"${label}"`).join(", ")})`,
+    );
+  }
+
+  if (conditions.length === 0) {
+    return buildRecentIncidentJql(projectKey);
+  }
+
+  return [
+    `project = "${projectKey}"`,
+    `issuetype = "${INCIDENT_ISSUE_TYPE}"`,
+    `(${conditions.join(" OR ")})`,
+  ].join(" AND ") + " ORDER BY updated DESC";
+}
+
+export function buildRecentIncidentJql(projectKey) {
+  return `project = "${projectKey}" AND issuetype = "${INCIDENT_ISSUE_TYPE}" ORDER BY updated DESC`;
+}
+
+function searchIncidents(jql, fields) {
+  return api
+    .asUser()
+    .requestJira(route`/rest/api/3/search/jql`, {
+      method: "POST",
+
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+
+      body: JSON.stringify({
+        jql,
+        fields,
+        maxResults: 50,
+      }),
+    });
+}
+
 export class JsmContextAdapter {
   async collect({ jiraContext, traversal, projectKey = "CLOPS" }) {
     const retrievedAt = new Date().toISOString();
@@ -86,28 +164,37 @@ export class JsmContextAdapter {
       severityField?.id,
     ].filter(Boolean);
 
-    const jql = `
-      project = "${projectKey}"
-      AND issuetype = "[System] Incident"
-      ORDER BY updated DESC
-    `;
+    // Search for incidents connected to this issue. The targeted query asks
+    // Jira for incidents linked to any connected issue (or sharing a label),
+    // so an explicitly linked incident is found however old it is. If Jira
+    // rejects it (for example an issue became invisible mid-request), fall
+    // back to the most recently updated incidents.
+    const searchKeys = selectSearchKeys(jiraContext, traversal);
 
-    const response = await api
-      .asUser()
-      .requestJira(route`/rest/api/3/search/jql`, {
-        method: "POST",
+    const targetedJql = buildTargetedIncidentJql(
+      projectKey,
+      searchKeys,
+      labels,
+    );
 
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
+    let searchStrategy = "targeted";
 
-        body: JSON.stringify({
-          jql,
-          fields: requestedFields,
-          maxResults: 50,
-        }),
+    let response = await searchIncidents(targetedJql, requestedFields);
+
+    if (!response.ok) {
+      warnings.push({
+        source: "jiraServiceManagement",
+        code: "TARGETED_SEARCH_FALLBACK",
+        message: `Targeted incident search returned ${response.status}; using recent incidents instead.`,
       });
+
+      searchStrategy = "recent";
+
+      response = await searchIncidents(
+        buildRecentIncidentJql(projectKey),
+        requestedFields,
+      );
+    }
 
     if (!response.ok) {
       throw new Error(`Incident search failed: ${response.status}`);
@@ -458,6 +545,8 @@ warnings.push(...enrichmentWarnings.flat());
       coverage: {
         projectKey,
         truncated,
+
+        searchStrategy,
 
         affectedServicesFieldAvailable: Boolean(affectedServicesField),
 

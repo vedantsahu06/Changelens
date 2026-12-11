@@ -6,6 +6,34 @@ export class ServiceDependencyService {
 
   async discover(knownServices = []) {
 
+    // Dependencies are only kept between discovered services, so with no
+    // services there is nothing to map. Skip the Assets workspace and
+    // object queries instead of spending two calls and reporting a
+    // misleading "partial" status.
+    if (knownServices.length === 0) {
+      return {
+        source: 'assets',
+
+        status: 'not-collected',
+
+        reason: 'No affected services were discovered.',
+
+        relationships: [],
+
+        warnings: [],
+
+        statistics: {
+          registryObjects: 0,
+          mappedObjects: 0,
+          matchedServices: 0,
+          unmatchedServices: 0,
+          dependencies: 0
+        },
+
+        collectedAt: new Date().toISOString()
+      };
+    }
+
     const results =
       await this.assetsAdapter.discoverSoftwareRegistry();
 

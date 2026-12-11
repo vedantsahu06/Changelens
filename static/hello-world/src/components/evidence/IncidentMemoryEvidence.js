@@ -467,6 +467,10 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
               {match.rootCauseStatement && (
                 <EvidenceField label="Root cause" value={match.rootCauseStatement} />
               )}
+
+              {match.fixStatement && (
+                <EvidenceField label="Recorded fix" value={match.fixStatement} />
+              )}
             </>
           )}
 

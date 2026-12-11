@@ -5,6 +5,10 @@ const NODE_WIDTH = 240;
 const ROW_HEIGHT = 170;
 const COLUMN_GAP = 440;
 
+// Ownership grid above the change.
+const OWNERSHIP_PER_ROW = 4;
+const OWNERSHIP_ROW_HEIGHT = 120;
+
 const RELATIONSHIP_STYLES = {
   blocking: {
     color: '#C9372C',
@@ -247,13 +251,34 @@ export function buildGraphLayout(graph) {
     COLUMN_GAP * 2
   );
 
-  groups.ownership.forEach((node, index) => {
+  // Ownership (project, people, teams) sits above the change as a compact
+  // grid instead of one long row: at most OWNERSHIP_PER_ROW per row, with
+  // the project and people nearest the change and teams further up.
+  const OWNERSHIP_TYPE_ORDER = { PROJECT: 0, PERSON: 1, TEAM: 2 };
+
+  const ownership = [...groups.ownership].sort((a, b) =>
+    (OWNERSHIP_TYPE_ORDER[a.type] ?? 3) - (OWNERSHIP_TYPE_ORDER[b.type] ?? 3) ||
+    String(a.label).localeCompare(String(b.label))
+  );
+
+  ownership.forEach((node, index) => {
+    const row = Math.floor(index / OWNERSHIP_PER_ROW);
+
+    const rowSize = Math.min(
+      OWNERSHIP_PER_ROW,
+      ownership.length - row * OWNERSHIP_PER_ROW
+    );
+
+    const column = index % OWNERSHIP_PER_ROW;
+
     const x =
-      (index - (groups.ownership.length - 1) / 2)
-      * (NODE_WIDTH + 80);
+      (column - (rowSize - 1) / 2) * (NODE_WIDTH + 80);
+
+    // Row 0 is closest to the change; later rows stack upwards.
+    const y = -row * OWNERSHIP_ROW_HEIGHT;
 
     nodes.push(
-      createNode(node, 'ownership', x, 0)
+      createNode(node, 'ownership', x, y)
     );
   });
 

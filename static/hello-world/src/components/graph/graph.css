@@ -4,7 +4,7 @@
   --cl-background: #f7f8fa;
   --cl-border: #dfe1e6;
   --cl-text: #172b4d;
-  --cl-muted: #626f86;
+  --cl-muted: #44546f;
   --cl-blue: #0c66e4;
   --cl-red: #c9372c;
 
@@ -179,9 +179,30 @@
   color: #ae2e24;
 }
 
-/* Entity cards */
+/* Entity cards
+   Base card container. Width matches NODE_WIDTH in graphLayout.js so the
+   deterministic layout and handle positions line up. The opaque
+   background also hides edges that pass behind a card. */
 
+.cl-node {
+  --node-accent: #8590a2;
 
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  min-height: 96px;
+  padding: 12px 14px;
+
+  background: var(--cl-surface, #ffffff);
+  color: var(--cl-text, #172b4d);
+  border: 1px solid var(--cl-border, #dfe1e6);
+  border-left: 4px solid var(--node-accent);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(23, 43, 77, 0.08);
+
+  transition: box-shadow 150ms, border-color 150ms;
+}
 
 .cl-node:hover {
   box-shadow: 0 5px 16px rgba(23, 43, 77, 0.15);
@@ -198,19 +219,19 @@
 }
 
 .cl-node--blocker {
-  --node-accent: #c9372c;
+  --node-accent: #ae2e24;
 }
 
 .cl-node--related {
-  --node-accent: #6554c0;
+  --node-accent: #5e4db2;
 }
 
 .cl-node--ownership {
-  --node-accent: #626f86;
+  --node-accent: #44546f;
 }
 
 .cl-node--additional {
-  --node-accent: #008da6;
+  --node-accent: #206a83;
 }
 
 .cl-node--selected {
@@ -231,7 +252,7 @@
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.8px;
-  color: #626f86;
+  color: #44546f;
 }
 
 .cl-blocker-tag {
@@ -271,7 +292,7 @@
 
 .cl-node-priority,
 .cl-node-source {
-  color: #626f86;
+  color: #44546f;
   font-size: 10px;
 }
 
@@ -536,7 +557,7 @@
   gap: 8px;
 
   font-size: 11px;
-  color: #626f86;
+  color: #44546f;
 }
 
 .cl-relationship-line {
@@ -737,4 +758,261 @@
 
 .cl-br-limitations li + li {
   margin-top: 4px;
+}
+
+
+/* Dimmed entities (outside the overlay, or not connected to the current
+   selection). The card stays opaque so edges behind it remain hidden;
+   only its content and border fade. Handles are excluded so connection
+   points stay aligned. */
+
+.cl-node.cl-node--dimmed {
+  border-color: #ebecf0;
+  box-shadow: none;
+  outline: none;
+}
+
+.cl-node.cl-node--dimmed > :not(.react-flow__handle) {
+  opacity: 0.55;
+}
+
+.cl-node--root.cl-node--dimmed {
+  background: #e9f2ff;
+  color: var(--cl-text, #172b4d);
+}
+
+
+/* Header action buttons (e.g. "Show full context" + "Expand canvas"). */
+
+.cl-graph-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+
+/* ------------------------------------------------------------------
+   Dark theme (default). Colours follow Atlassian's dark palette. The
+   whole graph section switches, including the fullscreen canvas
+   (fullscreen keeps the DOM ancestry, so these variables still apply).
+   ------------------------------------------------------------------ */
+
+.cl-graph--dark {
+  --cl-surface: #22272b;
+  --cl-background: #161a1d;
+  --cl-border: #38414a;
+  --cl-text: #dee4ea;
+  --cl-muted: #9fadbc;
+  --cl-blue: #579dff;
+  --cl-red: #fd9891;
+
+  color-scheme: dark;
+}
+
+.cl-graph--dark .cl-button {
+  background: #2c333a;
+  color: #dee4ea;
+}
+
+.cl-graph--dark .cl-button:hover,
+.cl-graph--dark .cl-filter:hover,
+.cl-graph--dark .cl-icon-button:hover {
+  background: #38414a;
+  border-color: #5d6b79;
+}
+
+.cl-graph--dark .cl-filter--active {
+  background: #1c2b41;
+  color: #85b8ff;
+  border-color: #09326c;
+}
+
+.cl-graph--dark .cl-flow-canvas {
+  background: var(--cl-background);
+}
+
+.cl-graph--dark .cl-canvas-label {
+  background: rgba(34, 39, 43, 0.92);
+  color: #9fadbc;
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__panel [role="alert"] {
+  background: #22272b;
+  color: #fd9891;
+}
+
+/* Cards */
+
+.cl-graph--dark .cl-node {
+  --node-accent: #738496;
+
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.cl-graph--dark .cl-node:hover {
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.6);
+}
+
+.cl-graph--dark .cl-node--root {
+  --node-accent: #0c66e4;
+
+  background: #0c66e4;
+  color: #ffffff;
+  border-color: #0c66e4;
+  box-shadow: 0 0 0 5px #09326c, 0 5px 16px rgba(0, 0, 0, 0.5);
+}
+
+.cl-graph--dark .cl-node--blocker { --node-accent: #f87168; }
+.cl-graph--dark .cl-node--related { --node-accent: #9f8fef; }
+.cl-graph--dark .cl-node--ownership { --node-accent: #8c9bab; }
+.cl-graph--dark .cl-node--additional { --node-accent: #6cc3e0; }
+
+.cl-graph--dark .cl-node-type,
+.cl-graph--dark .cl-node-priority,
+.cl-graph--dark .cl-node-source {
+  color: #9fadbc;
+}
+
+.cl-graph--dark .cl-node--root .cl-node-key,
+.cl-graph--dark .cl-node--root .cl-node-type,
+.cl-graph--dark .cl-node--root .cl-node-priority,
+.cl-graph--dark .cl-node--root .cl-node-source {
+  color: #deebff;
+}
+
+.cl-graph--dark .cl-node--selected {
+  outline-color: #579dff;
+}
+
+.cl-graph--dark .cl-blocker-tag {
+  background: #42221f;
+  color: #fd9891;
+}
+
+.cl-graph--dark .cl-status {
+  background: #38414a;
+  color: #b6c2cf;
+}
+
+.cl-graph--dark .cl-status--done {
+  background: #1c3329;
+  color: #7ee2b8;
+}
+
+.cl-graph--dark .cl-status--in-progress {
+  background: #1c2b41;
+  color: #85b8ff;
+}
+
+.cl-graph--dark .cl-node--root .cl-status {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.cl-graph--dark .cl-node .cl-port {
+  background: #22272b;
+  border-color: #738496;
+}
+
+/* Impact rings and badges (M1) */
+
+.cl-graph--dark .cl-node--impact {
+  --impact-ring: #38414a;
+  --impact-color: #b6c2cf;
+  --impact-bg: #2c333a;
+}
+
+.cl-graph--dark .cl-node--impact-critical,
+.cl-graph--dark .cl-node--impact-high {
+  --impact-ring: #5d1f1a;
+  --impact-color: #fd9891;
+  --impact-bg: #42221f;
+}
+
+.cl-graph--dark .cl-node--impact-medium {
+  --impact-ring: #533f04;
+  --impact-color: #f5cd47;
+  --impact-bg: #332e1b;
+}
+
+.cl-graph--dark .cl-node--impact-low {
+  --impact-ring: #09326c;
+  --impact-color: #85b8ff;
+  --impact-bg: #1c2b41;
+}
+
+.cl-graph--dark .cl-node--impact-unknown {
+  outline-color: #738496;
+}
+
+/* Dimmed entities */
+
+.cl-graph--dark .cl-node.cl-node--dimmed {
+  border-color: #2c333a;
+}
+
+.cl-graph--dark .cl-node--root.cl-node--dimmed {
+  background: #1c2b41;
+  color: var(--cl-text);
+}
+
+/* React Flow controls */
+
+.cl-graph--dark .cl-flow-canvas .react-flow__controls {
+  border-color: #38414a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__controls-button {
+  background: #22272b;
+  border-bottom-color: #38414a;
+  fill: #b6c2cf;
+  color: #b6c2cf;
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__controls-button:hover {
+  background: #2c333a;
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__controls-button svg {
+  fill: #b6c2cf;
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__attribution {
+  background: transparent;
+}
+
+.cl-graph--dark .cl-flow-canvas .react-flow__attribution a {
+  color: #738496;
+}
+
+/* Legends, inspector, footer */
+
+.cl-graph--dark .cl-relationship-legend {
+  background: var(--cl-surface);
+  border-top-color: var(--cl-border);
+}
+
+.cl-graph--dark .cl-relationship-item {
+  color: var(--cl-muted);
+}
+
+.cl-graph--dark .cl-inspector {
+  background: #1d2125;
+}
+
+.cl-graph--dark .cl-inspector-section p,
+.cl-graph--dark .cl-icon-button {
+  color: var(--cl-muted);
+}
+
+.cl-graph--dark .cl-source-chip {
+  background: #1c2b41;
+  color: #85b8ff;
+}
+
+.cl-graph--dark .cl-evidence {
+  background: var(--cl-surface);
 }

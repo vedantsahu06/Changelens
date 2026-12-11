@@ -19,12 +19,12 @@ const TYPE_NAMES = {
   DEPLOYMENT: 'Deployment'
 };
 
-const SIDES = [
-  ['left', Position.Left],
-  ['right', Position.Right],
-  ['top', Position.Top],
-  ['bottom', Position.Bottom]
-];
+const SIDE_POSITIONS = {
+  left: Position.Left,
+  right: Position.Right,
+  top: Position.Top,
+  bottom: Position.Bottom
+};
 
 
 function EntityNode({ id, data, selected }) {
@@ -36,7 +36,7 @@ function EntityNode({ id, data, selected }) {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [id, data.activeHandles, updateNodeInternals]);
+  }, [id, data.handles, updateNodeInternals]);
 
   const details = data.data || {};
 
@@ -66,41 +66,29 @@ function EntityNode({ id, data, selected }) {
         'cl-node',
         `cl-node--${data.role}`,
         impact ? `cl-node--impact cl-node--impact-${impactTone}` : '',
+        data.dimmed ? 'cl-node--dimmed' : '',
         selected ? 'cl-node--selected' : ''
       ].join(' ')}
     >
-      {SIDES.map(([name, position]) => {
-        const sourceId = `${name}-out`;
-        const targetId = `${name}-in`;
-
-        const activeHandles = data.activeHandles || [];
+      {/* One connection point per edge end, spread along the side so that
+          edges never share an entry/exit point (see graphLayout.js). */}
+      {(data.handles || []).map(handle => {
+        const vertical = handle.side === 'left' || handle.side === 'right';
 
         return (
-          <React.Fragment key={name}>
-            <Handle
-              type="source"
-              position={position}
-              id={sourceId}
-              isConnectable={false}
-              className={
-                activeHandles.includes(sourceId)
-                  ? 'cl-port cl-port--active'
-                  : 'cl-port'
-              }
-            />
-
-            <Handle
-              type="target"
-              position={position}
-              id={targetId}
-              isConnectable={false}
-              className={
-                activeHandles.includes(targetId)
-                  ? 'cl-port cl-port--active'
-                  : 'cl-port'
-              }
-            />
-          </React.Fragment>
+          <Handle
+            key={handle.id}
+            id={handle.id}
+            type={handle.type}
+            position={SIDE_POSITIONS[handle.side]}
+            isConnectable={false}
+            className="cl-port cl-port--active"
+            style={
+              vertical
+                ? { top: `${handle.offset}%` }
+                : { left: `${handle.offset}%` }
+            }
+          />
         );
       })}
 

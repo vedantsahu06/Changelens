@@ -1,70 +1,21 @@
 import React from 'react';
 
+
+/**
+ * Overview heading. The title, description and tone are computed by
+ * buildOverviewModel (utils/overviewModel.js) from both M0 context and the
+ * M2 Incident Memory result, so the heading always agrees with the tiles
+ * and key findings below it.
+ */
 export default function ChangeAssessment({
-  overview
+  assessment
 }) {
 
   const {
-    metrics,
-    graphIntegrity,
-    validationStatus
-  } = overview;
-
-
-  let title;
-
-  let description;
-
-  let tone = 'neutral';
-
-
-  if (
-    graphIntegrity === 'failed' ||
-    validationStatus === 'invalid'
-  ) {
-
-    title = 'Context validation failed';
-
-    description =
-      'Engineering context contains integrity errors. Refresh before analysis.';
-
-    tone = 'danger';
-
-  } else if (metrics.unresolvedBlockers > 0) {
-
-    title = 'Unresolved blockers';
-
-    description =
-      `${metrics.unresolvedBlockers} blocking work item(s) require attention.`;
-
-    tone = 'danger';
-
-  } else if (metrics.unknownBlockers > 0) {
-
-    title = 'Blocker status unverified';
-
-    description =
-      'Some blocking dependencies have incomplete status information.';
-
-    tone = 'warning';
-
-  } else if (metrics.unresolvedIncidents > 0) {
-
-    title = 'Operational concerns identified';
-
-    description =
-      'Related unresolved incidents require investigation.';
-
-    tone = 'warning';
-
-  } else {
-
-    title = 'Context collected';
-
-    description =
-      'No unresolved direct blockers identified in the available context. Further analysis is required.';
-
-  }
+    title,
+    description,
+    tone = 'neutral'
+  } = assessment || {};
 
 
   return (
@@ -83,11 +34,15 @@ export default function ChangeAssessment({
 
       </h2>
 
-      <p className="cl-assessment-description">
+      {description && (
 
-        {description}
+        <p className="cl-assessment-description">
 
-      </p>
+          {description}
+
+        </p>
+
+      )}
 
     </section>
 

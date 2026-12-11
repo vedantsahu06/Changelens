@@ -23,7 +23,19 @@ const CATEGORY_TYPE = {
   'relevant-postmortem': 'historical',
   'similar-historical-issue': 'historical',
   'recurrence-after-fix': 'incident',
+  'downstream-risk': 'incident',
+  'open-related-bug': 'incident',
   'coverage-gap': 'warning'
+};
+
+
+const SEVERITY_LABEL = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  informational: 'Info',
+  unknown: 'Unverified'
 };
 
 
@@ -59,13 +71,18 @@ export function selectIncidentMemoryFindings(result) {
 
     title: finding.title,
 
+    // Severity is shown as a label next to the title, so the
+    // description is plain prose.
+    severityLabel: SEVERITY_LABEL[finding.severity] || null,
+
+    riskLevel: finding.severity,
+
     description: [
-      `Incident Memory · ${finding.severity}`,
       finding.description || '',
-      prevention.length > 0 ? `Prevention: ${prevention.join(', ')}` : ''
+      prevention.length > 0 ? `Prevention: ${prevention.join(', ')}.` : ''
     ]
       .filter(Boolean)
-      .join(' · '),
+      .join(' '),
 
     evidence: finding.evidenceRefs || [],
 

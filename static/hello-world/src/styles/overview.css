@@ -156,6 +156,43 @@
   overflow-wrap: anywhere;
 }
 
+/* Title with a severity pill (M2 findings) */
+
+.cl-finding-content > .cl-finding-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--cl-text);
+}
+
+.cl-severity-pill {
+  flex-shrink: 0;
+  padding: 1px 6px;
+
+  border-radius: 3px;
+
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+
+  background: var(--cl-surface-hover);
+  color: var(--cl-text-secondary);
+}
+
+.cl-severity-critical,
+.cl-severity-high {
+  background: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.cl-severity-medium,
+.cl-severity-unknown {
+  background: var(--ds-background-warning, #fff7d6);
+  color: var(--ds-text-warning, #a54800);
+}
+
 .cl-finding-chevron {
   flex-shrink: 0;
   font-size: 20px;

@@ -11,17 +11,10 @@ import {
 } from '../../utils/contextSelectors';
 
 import {
-  selectIncidentMemoryFindings
-} from '../../utils/incidentMemorySelectors';
+  buildOverviewModel
+} from '../../utils/overviewModel';
 
 import '../../styles/overview.css';
-
-
-const TONE_ORDER = {
-  danger: 0,
-  warning: 1,
-  neutral: 2
-};
 
 
 export default function OverviewTab({
@@ -39,33 +32,17 @@ export default function OverviewTab({
   const { metrics } = overview;
 
 
-  // Combine M0 findings with M2 historical risk and recurrence alerts.
-  // When M2 is available its analysis replaces the generic list of
-  // unranked historical candidates.
+  // Heading, tiles and findings are derived together from M0 context and
+  // the M2 Incident Memory result, so they can never contradict each
+  // other (see utils/overviewModel.js).
 
-  const findings = useMemo(() => {
-
-    const m2Findings = selectIncidentMemoryFindings(
-      incidentMemory?.result
-    );
-
-    if (m2Findings.length === 0) {
-      return overview.findings;
-    }
-
-    return [
-      ...overview.findings.filter(
-        finding => finding.id !== 'historical-matches'
-      ),
-      ...m2Findings
-    ].sort((a, b) =>
-      (TONE_ORDER[a.severity] ?? 3) - (TONE_ORDER[b.severity] ?? 3)
-    );
-
-  }, [overview, incidentMemory]);
+  const model = useMemo(
+    () => buildOverviewModel(overview, incidentMemory),
+    [overview, incidentMemory]
+  );
 
 
-function exploreFinding(finding) {
+  function exploreFinding(finding) {
 
   if (
     finding.destination === 'evidence' &&
@@ -98,67 +75,30 @@ function exploreFinding(finding) {
     <div className="cl-overview">
 
       <ChangeAssessment
-        overview={overview}
+        assessment={model.assessment}
       />
 
 
       <div className="cl-metric-grid">
 
-        <MetricCard
+        {model.metrics.map(metric => (
 
-          label="Direct blockers"
+          <MetricCard
+            key={metric.id}
+            label={metric.label}
+            value={metric.value}
+            tone={metric.tone}
+            description={metric.description}
+          />
 
-          value={metrics.directBlockers}
-
-          tone={
-            metrics.unresolvedBlockers > 0
-              ? 'danger'
-              : metrics.unknownBlockers > 0
-                ? 'warning'
-                : 'neutral'
-          }
-
-        />
-
-
-        <MetricCard
-
-          label="Critical services associated"
-
-          value={metrics.criticalServices}
-
-        />
-
-
-        <MetricCard
-
-          label="Unresolved incidents"
-
-          value={metrics.unresolvedIncidents}
-
-          tone={
-            metrics.unresolvedIncidents > 0
-              ? 'warning'
-              : 'neutral'
-          }
-
-        />
-
-
-        <MetricCard
-
-          label="Historical matches"
-
-          value={metrics.historicalMatches}
-
-        />
+        ))}
 
       </div>
 
 
       <KeyFindings
 
-        findings={findings}
+        findings={model.findings}
 
         onExplore={exploreFinding}
 

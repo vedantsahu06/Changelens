@@ -7,6 +7,18 @@ import {
   applyRecordClasses
 } from '../../utils/incidentMemorySelectors';
 
+import BlastRadiusView from './BlastRadiusView';
+
+
+// Analytical views backed by an implemented module (M0 context, M1
+// Blast Radius, M2 Incident History). Other views remain placeholders
+// until their module is integrated.
+const AVAILABLE_MODES = new Set([
+  'context',
+  'blast-radius',
+  'incident-history'
+]);
+
 
 const GRAPH_MODES = [
   {
@@ -85,11 +97,6 @@ export default function GraphTab({
   );
 
 
-  // Analytical views whose backend module is integrated.
-
-  const availableModes = new Set(['context', 'incident-history']);
-
-
   return (
 
     <div className="cl-graph-tab">
@@ -130,9 +137,9 @@ export default function GraphTab({
 
               {mode.label}
 
-              {!availableModes.has(mode.id)
-                ? ' — Coming soon'
-                : ''}
+              {AVAILABLE_MODES.has(mode.id)
+                ? ''
+                : ' — Coming soon'}
 
             </option>
 
@@ -143,7 +150,11 @@ export default function GraphTab({
       </div>
 
 
-      {activeMode === 'incident-history' ? (
+      {activeMode === 'blast-radius' ? (
+
+        <BlastRadiusView snapshot={snapshot} />
+
+      ) : activeMode === 'incident-history' ? (
 
         incidentGraph ? (
 

@@ -173,3 +173,67 @@ test('graph labels follow the M2 classification (no "past issue" for newer recor
   assert.equal(applyRecordClasses(graph, null), graph);
 
 });
+
+
+// M1 Blast Radius metrics are folded into the same model as M2.
+
+function overviewWith(metrics) {
+
+  return {
+    metrics: {
+      directBlockers: 0,
+      unresolvedBlockers: 0,
+      unknownBlockers: 0,
+      criticalServices: 0,
+      unresolvedIncidents: 0,
+      historicalMatches: 0,
+      transitiveBlockers: null,
+      impactSeverity: null,
+      impactCoverage: null,
+      ...metrics
+    },
+    unresolvedIncidents: [],
+    findings: [],
+    graphIntegrity: 'passed',
+    validationStatus: 'valid'
+  };
+
+}
+
+
+test('M1: high blast radius impact sets the heading and impact line', () => {
+
+  const model = buildOverviewModel(
+    overviewWith({ impactSeverity: 'high', impactCoverage: 'partial' }),
+    { status: 'idle' }
+  );
+
+  assert.equal(model.assessment.title, 'High-impact change');
+  assert.equal(model.assessment.tone, 'danger');
+  assert.equal(model.assessment.impactLine, 'Blast radius impact: high (based on partial context)');
+
+});
+
+
+test('M1: transitive blockers are shown on the heading and blocker tile', () => {
+
+  const model = buildOverviewModel(
+    overviewWith({ impactSeverity: 'medium', impactCoverage: 'complete', transitiveBlockers: 2 }),
+    { status: 'idle' }
+  );
+
+  assert.equal(model.assessment.title, 'Transitive blockers identified');
+  assert.equal(model.assessment.impactLine, 'Blast radius impact: medium');
+  assert.equal(metric(model, 'blockers').description, 'Nothing blocks this change · 2 open transitive');
+
+});
+
+
+test('Without M1 there is no impact line', () => {
+
+  const model = buildOverviewModel(overviewWith({}), { status: 'idle' });
+
+  assert.equal(model.assessment.impactLine, null);
+  assert.equal(metric(model, 'blockers').description, 'Nothing blocks this change');
+
+});

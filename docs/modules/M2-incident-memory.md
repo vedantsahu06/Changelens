@@ -78,7 +78,7 @@ src/modules/incident-memory/
 src/resolvers/incident-memory.resolver.js      Forge wiring, registers 'analyzeIncidentMemory'
 src/rovo/actions/incident-memory.action.js     Rovo action wiring (separate commit)
 src/rovo/services/incident-memory-*.js         Rovo action + serializer
-src/orchestration/                             module orchestrator (separate commit)
+src/orchestrator/analysis.orchestrator.js      shared orchestrator, registers M1 and M2
 ```
 
 ## Inputs
@@ -315,15 +315,18 @@ the node.
   graph, knowledge or snapshot identifiers, plus interpretation guidance.
 * The agent prompt now lists M2 and how to present its results.
 
-## Module orchestrator (separate commit, needs the M0 owner's agreement)
+## Module orchestrator
 
-* `src/orchestration/module-orchestrator.js` runs analytical modules in
-  topological order from `MODULE_REGISTRY` and rejects cycles. It
-  validates every result and checks its module and snapshot identity.
-  Modules whose dependencies have no usable result are marked
-  `not_executed`, and modules without a runner are `not_implemented`.
-* `src/orchestration/module-runners.js` registers M2. Teammates add M1,
-  M3 and the rest as they finish them. It is not yet wired to a resolver.
+* M2 is registered in the shared orchestrator
+  `src/orchestrator/analysis.orchestrator.js` (`runAnalysis`), next to
+  M1. The orchestrator runs modules in topological order from
+  `MODULE_REGISTRY`, rejects cycles, validates every result and checks
+  its module and snapshot identity. Modules whose dependencies have no
+  usable result are `not_executed`, modules without an analyzer are
+  `not_implemented`, and workflow modules report their prerequisites.
+* Callers can request a subset with `modules`. The context resolver
+  requests only M1, because the panel loads M2 from the dedicated
+  `analyzeIncidentMemory` resolver (which adds the postmortem search).
 
 ## Changes outside `src/modules/incident-memory/`
 
@@ -333,7 +336,7 @@ the node.
 | `src/resolvers/incident-memory.resolver.js` | new M2 resolver | M2 module | no |
 | `static/hello-world/src/…` | Overview, Graph and Evidence integration | M2 UI | frontend owner review |
 | `manifest.yml`, `src/index.js`, `src/rovo/…`, `resources/rovo/prompts/changelens-agent.txt` | M2 Rovo action and prompt | `feat(rovo)` | **yes, M0/Rovo owner** |
-| `src/orchestration/…` | module orchestrator | `feat(orchestration)` | **yes, M0 owner** |
+| `src/orchestrator/analysis.orchestrator.js` | registers M2 next to M1 | integration merge | M1 owner |
 
 M0 and the shared contracts (`module-registry.js`, `module-result.js`)
 are unchanged. The Rovo and orchestration commits are separate, so they

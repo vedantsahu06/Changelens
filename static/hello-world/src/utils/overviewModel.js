@@ -1,5 +1,7 @@
 /**
- * Builds the Overview tab model from M0 context and the M2 result.
+ * Builds the Overview tab model from M0 context, the M1 Blast Radius
+ * result (already folded into the M0 overview by selectOverview) and the
+ * M2 Incident Memory result.
  *
  * The Overview used to compute its heading and tiles from M0 data only,
  * while the key findings came from M2. On an issue such as PLAT-30 that
@@ -79,9 +81,34 @@ function plural(count, singular, pluralForm = `${singular}s`) {
 
 
 /**
+ * One line stating the M1 blast radius severity, or null without M1.
+ * Partial coverage is stated so missing data is never read as an
+ * absence of risk.
+ */
+function impactLineFor(metrics) {
+
+  if (!metrics.impactSeverity) return null;
+
+  return `Blast radius impact: ${metrics.impactSeverity}` +
+    (metrics.impactCoverage === 'partial' ? ' (based on partial context)' : '');
+
+}
+
+
+/**
  * Change assessment heading.
  */
-function buildAssessment({ overview, incidentMemory, openRecords }) {
+function buildAssessment(params) {
+
+  return {
+    ...assessmentHeading(params),
+    impactLine: impactLineFor(params.overview.metrics)
+  };
+
+}
+
+
+function assessmentHeading({ overview, incidentMemory, openRecords }) {
 
   const { metrics, graphIntegrity, validationStatus } = overview;
 
@@ -130,6 +157,19 @@ function buildAssessment({ overview, incidentMemory, openRecords }) {
 
   }
 
+  // M1: high impact without unresolved direct blockers comes from other
+  // blast radius findings (for example a critical service).
+
+  if (isRisk(metrics.impactSeverity, ['critical', 'high'])) {
+
+    return {
+      title: 'High-impact change',
+      description: 'The blast radius includes high-severity impact. Review the affected services and dependent work.',
+      tone: 'danger'
+    };
+
+  }
+
   if (isRisk(relatedRisk, ['critical', 'high'])) {
 
     return {
@@ -152,6 +192,16 @@ function buildAssessment({ overview, incidentMemory, openRecords }) {
 
   }
 
+  if (metrics.transitiveBlockers > 0) {
+
+    return {
+      title: 'Transitive blockers identified',
+      description: `${plural(metrics.transitiveBlockers, 'upstream work item')} indirectly gate this change.`,
+      tone: 'warning'
+    };
+
+  }
+
   if (
     isRisk(historicalRisk, ['medium']) ||
     isRisk(relatedRisk, ['medium']) ||
@@ -161,6 +211,16 @@ function buildAssessment({ overview, incidentMemory, openRecords }) {
     return {
       title: 'Review recommended',
       description: summary.headline,
+      tone: 'warning'
+    };
+
+  }
+
+  if (metrics.impactSeverity === 'medium') {
+
+    return {
+      title: 'Review recommended',
+      description: 'The blast radius includes medium-severity impact. Review the affected work and services.',
       tone: 'warning'
     };
 
@@ -286,12 +346,17 @@ function buildMetrics({ overview, incidentMemory, openRecords }) {
           : metrics.unknownBlockers > 0
             ? 'warning'
             : 'neutral',
-      description:
+      description: [
         metrics.directBlockers === 0
           ? 'Nothing blocks this change'
           : metrics.unresolvedBlockers > 0
             ? `${metrics.unresolvedBlockers} unresolved`
-            : 'All resolved'
+            : 'All resolved',
+        // Transitive blockers come from M1 (null without it).
+        metrics.transitiveBlockers > 0
+          ? `${metrics.transitiveBlockers} open transitive`
+          : null
+      ].filter(Boolean).join(' · ')
     },
     {
       id: 'services',

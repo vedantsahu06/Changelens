@@ -4,8 +4,9 @@ import React from 'react';
 /**
  * Overview heading. The title, description and tone are computed by
  * buildOverviewModel (utils/overviewModel.js) from both M0 context and the
- * M2 Incident Memory result, so the heading always agrees with the tiles
- * and key findings below it.
+ * M1 Blast Radius and M2 Incident Memory results, so the heading always
+ * agrees with the tiles and key findings below it. impactLine states the
+ * M1 blast radius severity (and whether it rests on partial context).
  */
 export default function ChangeAssessment({
   assessment
@@ -14,6 +15,7 @@ export default function ChangeAssessment({
   const {
     title,
     description,
+    impactLine,
     tone = 'neutral'
   } = assessment || {};
 
@@ -39,6 +41,16 @@ export default function ChangeAssessment({
         <p className="cl-assessment-description">
 
           {description}
+
+        </p>
+
+      )}
+
+      {impactLine && (
+
+        <p className="cl-assessment-description">
+
+          {impactLine}
 
         </p>
 

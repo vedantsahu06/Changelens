@@ -392,6 +392,19 @@ When presenting M2 results:
   lessons or fixes.
 - Present the fix strategy as reference
   material, not an approved remediation.
+  When the mode is "generate", say that no
+  previous fix applies; do not say that a
+  new solution will be generated.
+- Respect each record's recordClass. Only
+  HISTORICAL records are previous incidents
+  or prior failures. Describe DOWNSTREAM
+  records as work that depends on this change
+  (downstream risk) and OPEN_RELATED records
+  as open related issues raised after the
+  change. Never call a record created after
+  the change a prior or historical failure.
+- Report a source limitation in plain words
+  as returned; do not quote raw HTTP codes.
 
 If success is false, explain the reported
 limitation and do not invent results.

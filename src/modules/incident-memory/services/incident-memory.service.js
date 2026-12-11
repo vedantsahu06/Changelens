@@ -41,7 +41,9 @@ import {
 import {
   buildChangeProfile,
   extractHistoricalRecords,
-  RECORD_RELATIONSHIP
+  RECORD_RELATIONSHIP,
+  RECORD_CLASS,
+  RECORD_TIMING
 } from './record-extraction.service.js';
 
 import {
@@ -76,7 +78,8 @@ import {
   buildEvidence,
   buildFindings,
   compareSeverity,
-  recordEvidenceId
+  recordEvidenceId,
+  isHistorical
 } from './finding-builder.service.js';
 
 import {
@@ -86,6 +89,21 @@ import {
 
 
 export const INCIDENT_MEMORY_MODULE_ID = 'M2';
+
+
+// Finding categories that describe current work rather than history.
+const RELATED_WORK_CATEGORIES = new Set([
+  'downstream-risk',
+  'open-related-bug'
+]);
+
+const SEVERITY_LEVELS = new Set([
+  'informational',
+  'low',
+  'medium',
+  'high',
+  'critical'
+]);
 
 
 /**
@@ -103,6 +121,17 @@ function serializeMatch({ record, similarity }) {
     recordType: record.recordType,
 
     relationship: record.relationship,
+
+    // Time and link direction relative to the change. Only HISTORICAL
+    // records existed before the change; DOWNSTREAM and OPEN_RELATED
+    // records are current work.
+    recordClass: record.recordClass || RECORD_CLASS.HISTORICAL,
+
+    timing: record.timing || RECORD_TIMING.UNKNOWN,
+
+    linkRole: record.linkRole || null,
+
+    linkRelationship: record.linkRelationship || null,
 
     explicitlyLinked:
       record.relationship !== RECORD_RELATIONSHIP.INFERRED,
@@ -184,24 +213,67 @@ function buildSummary({
   recurrences
 }) {
 
-  const riskFindings = findings.filter(
-    finding => finding.severity !== 'unknown'
-  );
-
-  const highest = [...riskFindings]
+  const highestOf = list => [...list]
     .map(finding => finding.severity)
+    .filter(severity => severity !== 'unknown')
     .sort(compareSeverity)[0];
 
+
+  // Findings about current work (downstream risks and open related
+  // issues) are kept apart from genuine history, so the historical risk
+  // never rests on a record that was created after the change.
+
+  const relatedFindings = findings.filter(finding =>
+    RELATED_WORK_CATEGORIES.has(finding.category)
+  );
+
+  const historicalFindings = findings.filter(finding =>
+    !RELATED_WORK_CATEGORIES.has(finding.category)
+  );
+
+  const highestHistorical = highestOf(historicalFindings);
+
   const historicalRisk =
-    highest && highest !== 'informational'
-      ? highest
+    highestHistorical && highestHistorical !== 'informational'
+      ? highestHistorical
       : coverage.complete
         ? 'none-detected'
         : 'unknown';
 
+  const highestRelated = highestOf(relatedFindings);
 
-  const previousIncidents = matches.filter(
+  const relatedRisk =
+    highestRelated && highestRelated !== 'informational'
+      ? highestRelated
+      : 'none-detected';
+
+  // Overall risk = the worst of history and current related work.
+
+  const overallRisk =
+    [historicalRisk, relatedRisk]
+      .filter(risk => SEVERITY_LEVELS.has(risk))
+      .sort(compareSeverity)[0] ||
+    historicalRisk;
+
+
+  const historical = matches.filter(({ record }) => isHistorical(record));
+
+  const related = matches.filter(({ record }) => !isHistorical(record));
+
+  const previousIncidents = historical.filter(
     ({ record }) => record.recordType === 'INCIDENT'
+  );
+
+  const priorFailures = historical.filter(
+    ({ record }) => record.recordType === 'PRIOR_FAILURE'
+  );
+
+  const downstream = related.filter(
+    ({ record }) => record.recordClass === RECORD_CLASS.DOWNSTREAM
+  );
+
+  const openRelated = related.filter(
+    ({ record }) => record.recordClass === RECORD_CLASS.OPEN_RELATED
   );
 
   const recurrenceAlerts = findings.filter(
@@ -209,24 +281,50 @@ function buildSummary({
   ).length;
 
 
-  let headline;
+  // Headline: what history says first, then current related work.
+
+  let historyPart;
 
   if (recurrenceAlerts > 0) {
-    headline = `${recurrenceAlerts} recurring failure pattern(s) from past incidents apply to this change.`;
+    historyPart = `${recurrenceAlerts} recurring failure pattern(s) from past incidents apply to this change.`;
   } else if (previousIncidents.length > 0) {
-    headline = `${previousIncidents.length} previous incident(s) are related to this change.`;
-  } else if (matches.length > 0) {
-    headline = `${matches.length} relevant historical record(s) found.`;
+    historyPart = `${previousIncidents.length} previous incident(s) are related to this change.`;
+  } else if (priorFailures.length > 0) {
+    historyPart = `${priorFailures.length} prior failure(s) are connected to this change.`;
+  } else if (historical.length > 0) {
+    historyPart = `${historical.length} relevant historical record(s) found.`;
   } else if (coverage.complete) {
-    headline = 'No relevant historical failures were found in the collected context.';
+    historyPart = 'No past failures were found for this kind of change.';
   } else {
-    headline = 'Historical analysis is incomplete because some sources were unavailable.';
+    historyPart = 'No past failures were found in the sources that could be searched.';
   }
+
+  const relatedParts = [];
+
+  if (downstream.length > 0) {
+    relatedParts.push(
+      `${downstream.length} downstream issue(s) depend on this change (${downstream.slice(0, 3).map(({ record }) => record.key).join(', ')})`
+    );
+  }
+
+  if (openRelated.length > 0) {
+    relatedParts.push(
+      `${openRelated.length} related issue(s) were raised after the change (${openRelated.slice(0, 3).map(({ record }) => record.key).join(', ')})`
+    );
+  }
+
+  const headline = relatedParts.length > 0
+    ? `${historyPart} ${relatedParts.join('; ')}.`
+    : historyPart;
 
 
   return {
 
     historicalRisk,
+
+    relatedRisk,
+
+    overallRisk,
 
     headline,
 
@@ -239,15 +337,24 @@ function buildSummary({
         similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED
     ).length,
 
-    priorFailures: matches.filter(
-      ({ record }) => record.recordType === 'PRIOR_FAILURE'
-    ).length,
+    priorFailures: priorFailures.length,
 
-    similarHistoricalIssues: matches.filter(
+    similarHistoricalIssues: historical.filter(
       ({ record }) => record.recordType === 'HISTORICAL_ISSUE'
     ).length,
 
-    strongMatches: matches.filter(
+    historicalRecords: historical.length,
+
+    downstreamRisks: downstream.length,
+
+    openRelatedIssues: openRelated.length,
+
+    unresolvedRelatedIssues: related.filter(
+      ({ similarity }) =>
+        similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED
+    ).length,
+
+    strongMatches: historical.filter(
       ({ similarity }) => similarity.tier === 'strong'
     ).length,
 
@@ -376,10 +483,19 @@ export function analyzeIncidentMemory({
 
   const matches = relevant.slice(0, LIMITS.maxMatches);
 
+  // Only records that existed before the change are history. Downstream
+  // and newer related records are reported, but they must not feed
+  // recurrence patterns, prevention checks or the historical fix
+  // strategy, which all assume the record is a past failure.
 
-  // 5. Root-cause patterns (computed over every relevant record).
+  const historicalRelevant = relevant.filter(({ record }) => isHistorical(record));
 
-  const patterns = detectRootCausePatterns(change, relevant);
+  const historicalMatches = matches.filter(({ record }) => isHistorical(record));
+
+
+  // 5. Root-cause patterns (computed over every relevant past record).
+
+  const patterns = detectRootCausePatterns(change, historicalRelevant);
 
 
   // 6. Postmortems.
@@ -396,22 +512,22 @@ export function analyzeIncidentMemory({
 
   const prevention = buildPreventionActions({
     change,
-    matches,
+    matches: historicalMatches,
     patterns,
     postmortems
   });
 
-  const recurrences = detectRecurrences(matches);
+  const recurrences = detectRecurrences(historicalMatches);
 
   const strategy = buildResolutionStrategy({
     change,
-    matches,
+    matches: historicalMatches,
     recurrences
   });
 
   const knowledge = buildResolutionKnowledge({
     change,
-    matches,
+    matches: historicalMatches,
     patterns,
     postmortems,
     recurrences,
@@ -520,16 +636,24 @@ export function analyzeIncidentMemory({
 
       historicalMatches: matches.map(serializeMatch),
 
-      previousIncidents: matches
+      previousIncidents: historicalMatches
         .filter(({ record }) => record.recordType === 'INCIDENT')
         .map(({ record }) => record.key),
 
-      priorFailures: matches
+      priorFailures: historicalMatches
         .filter(({ record }) => record.recordType === 'PRIOR_FAILURE')
         .map(({ record }) => record.key),
 
-      similarHistoricalIssues: matches
+      similarHistoricalIssues: historicalMatches
         .filter(({ record }) => record.recordType === 'HISTORICAL_ISSUE')
+        .map(({ record }) => record.key),
+
+      downstreamRisks: matches
+        .filter(({ record }) => record.recordClass === RECORD_CLASS.DOWNSTREAM)
+        .map(({ record }) => record.key),
+
+      openRelatedIssues: matches
+        .filter(({ record }) => record.recordClass === RECORD_CLASS.OPEN_RELATED)
         .map(({ record }) => record.key),
 
       rootCausePatterns: patterns,

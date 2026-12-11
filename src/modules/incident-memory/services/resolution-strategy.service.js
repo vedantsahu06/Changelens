@@ -235,13 +235,15 @@ export function buildResolutionStrategy({
   return {
     mode: 'generate',
     cautions: [],
-    rationale: historicalMechanisms.length === 0
-      ? 'History does not share a failure mechanism with this change, so no historical fix applies.'
-      : 'No effective, compatible historical fix with recorded details was found.',
+    rationale: matches.length === 0
+      ? 'No past failures were found for this kind of change, so there is no previous fix to reuse.'
+      : historicalMechanisms.length === 0
+        ? 'Past records do not share a failure mechanism with this change, so no previous fix applies.'
+        : 'No effective, compatible previous fix with recorded details was found.',
     references: [],
     uncoveredMechanisms: historicalMechanisms,
     excludedCandidates: excluded,
-    note: 'A new solution is required. Solution generation is the responsibility of M4 Remediation Intelligence.'
+    note: 'No previous fix applies. Any remediation needs to be designed for this change (M4 Remediation Intelligence).'
   };
 
 }

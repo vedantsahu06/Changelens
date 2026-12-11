@@ -81,6 +81,13 @@ export function serializeIncidentMemoryForRovo(result) {
         key: match.key,
         type: match.recordType,
         relationship: match.relationship,
+        // HISTORICAL = existed before the change. DOWNSTREAM = the change
+        // blocks or causes it. OPEN_RELATED = raised after the change.
+        recordClass: match.recordClass || 'HISTORICAL',
+        timing: match.timing || 'unknown',
+        jiraLink: match.linkRelationship || null,
+        createdAt: match.createdAt || null,
+        ageDays: match.ageDays ?? null,
         summary: clip(match.summary),
         status: match.status,
         resolution: match.resolution,
@@ -121,6 +128,11 @@ export function serializeIncidentMemoryForRovo(result) {
     historicalFixStrategy: data.resolutionStrategy
       ? {
           mode: data.resolutionStrategy.mode,
+          meaning: {
+            reuse: 'A previous fix can be reused.',
+            adapt: 'Previous fixes can be adapted and combined.',
+            generate: 'No previous fix applies; there is nothing to reuse from history.'
+          }[data.resolutionStrategy.mode] || null,
           rationale: clip(data.resolutionStrategy.rationale),
           references: data.resolutionStrategy.references.map(reference => ({
             key: reference.key,
@@ -135,6 +147,9 @@ export function serializeIncidentMemoryForRovo(result) {
     limitations: (result?.limitations || []).map(clip),
 
     interpretationGuidance: [
+      'Only records with recordClass HISTORICAL existed before the change; call only those previous incidents or prior failures.',
+      'DOWNSTREAM records are work this change blocks or causes; describe them as downstream risk, never as past failures.',
+      'OPEN_RELATED records were raised after the change; describe them as open related issues, never as history.',
       'Relevance scores rank historical records; they are not probabilities.',
       'INFERRED records are not linked in Jira; similarity does not prove causality.',
       'Failure mechanisms and recurrences are inferred from recorded text and dates.',

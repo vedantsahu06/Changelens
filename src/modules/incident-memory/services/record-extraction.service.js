@@ -68,6 +68,105 @@ export const RECORD_RELATIONSHIP = Object.freeze({
 });
 
 
+/**
+ * Where a record sits relative to the change in time.
+ *
+ * A record created after the change was opened cannot be a *past*
+ * failure of that change: it is current or downstream work.
+ */
+export const RECORD_TIMING = Object.freeze({
+  BEFORE_CHANGE: 'before-change',
+  AFTER_CHANGE: 'after-change',
+  UNKNOWN: 'unknown'
+});
+
+
+/**
+ * What the direct Jira link between the change and a record means, read
+ * from the change's side of the link.
+ *
+ *   DOWNSTREAM        – the change blocks the record ("PLAT-30 blocks X"),
+ *                       so the record waits on the change.
+ *   CAUSED_BY_CHANGE  – the change is recorded as causing the record.
+ *   UPSTREAM          – the record blocks the change or is a prerequisite.
+ *   RELATED           – any other link ("relates to", "duplicates", ...).
+ *   null              – no direct link (traversed or inferred records).
+ */
+export const LINK_ROLE = Object.freeze({
+  DOWNSTREAM: 'DOWNSTREAM',
+  CAUSED_BY_CHANGE: 'CAUSED_BY_CHANGE',
+  UPSTREAM: 'UPSTREAM',
+  RELATED: 'RELATED'
+});
+
+
+/**
+ * How M2 treats a record once time and link direction are known.
+ *
+ *   HISTORICAL    – existed before the change: a genuine past record.
+ *   DOWNSTREAM    – work the change blocks or causes: a downstream risk.
+ *   OPEN_RELATED  – created after the change and not downstream: current
+ *                   related work (for example an open related bug).
+ */
+export const RECORD_CLASS = Object.freeze({
+  HISTORICAL: 'HISTORICAL',
+  DOWNSTREAM: 'DOWNSTREAM',
+  OPEN_RELATED: 'OPEN_RELATED'
+});
+
+
+/**
+ * Classifies a Jira link name, as seen from the change, into a LINK_ROLE.
+ * Jira link names are configurable, so matching uses common wording.
+ */
+export function classifyLinkRole(relationship) {
+
+  const text = String(relationship || '').trim().toLowerCase();
+
+  if (!text) return null;
+
+  if (/^(is )?caused by\b|^is (a )?result of\b/.test(text)) {
+    return LINK_ROLE.RELATED;
+  }
+
+  if (/^causes\b|^introduced\b|^created\b/.test(text)) {
+    return LINK_ROLE.CAUSED_BY_CHANGE;
+  }
+
+  if (/^blocks\b|^is depended on by\b|^is required by\b|^is prerequisite (for|of)\b/.test(text)) {
+    return LINK_ROLE.DOWNSTREAM;
+  }
+
+  if (/^is blocked by\b|^depends on\b|^requires\b|^has prerequisite\b/.test(text)) {
+    return LINK_ROLE.UPSTREAM;
+  }
+
+  return LINK_ROLE.RELATED;
+
+}
+
+
+/**
+ * Decides the record class from timing and link role.
+ */
+export function classifyRecord({ timing, linkRole }) {
+
+  if (
+    linkRole === LINK_ROLE.DOWNSTREAM ||
+    linkRole === LINK_ROLE.CAUSED_BY_CHANGE
+  ) {
+    return RECORD_CLASS.DOWNSTREAM;
+  }
+
+  if (timing === RECORD_TIMING.AFTER_CHANGE) {
+    return RECORD_CLASS.OPEN_RELATED;
+  }
+
+  return RECORD_CLASS.HISTORICAL;
+
+}
+
+
 const RELATIONSHIP_STRENGTH = {
   [RECORD_RELATIONSHIP.EXPLICIT_LINK]: 3,
   [RECORD_RELATIONSHIP.TRAVERSED]: 2,
@@ -165,6 +264,44 @@ export function buildChangeProfile(snapshot) {
   );
 
 
+  // How each directly linked issue relates to the change, read from the
+  // change's side of the link. When an issue has several links to the
+  // change, a downstream or causal link wins over a plain relation,
+  // because it says the most about risk.
+
+  const ROLE_PRIORITY = {
+    [LINK_ROLE.CAUSED_BY_CHANGE]: 4,
+    [LINK_ROLE.DOWNSTREAM]: 3,
+    [LINK_ROLE.UPSTREAM]: 2,
+    [LINK_ROLE.RELATED]: 1
+  };
+
+  const directLinks = new Map();
+
+  for (const link of jira.relationships?.linkedIssues || []) {
+
+    const key = link?.target?.key;
+
+    if (!key) continue;
+
+    const role = classifyLinkRole(link.relationship);
+
+    const existing = directLinks.get(key);
+
+    if (
+      !existing ||
+      (ROLE_PRIORITY[role] || 0) > (ROLE_PRIORITY[existing.role] || 0)
+    ) {
+      directLinks.set(key, {
+        relationship: link.relationship || null,
+        direction: link.direction || null,
+        role
+      });
+    }
+
+  }
+
+
   // Keys of every issue present in the explicit dependency context.
 
   const connectedKeys = new Set([
@@ -256,6 +393,10 @@ export function buildChangeProfile(snapshot) {
 
     directlyLinkedKeys,
 
+    directLinks,
+
+    createdAt: parseTime(issue.createdAt),
+
     connectedKeys,
 
     serviceIds,
@@ -319,6 +460,7 @@ function createRecord({
   origin,
   relationship,
   pullRequestIndex,
+  changeProfile,
   extra = {}
 }) {
 
@@ -346,6 +488,23 @@ function createRecord({
       : Math.max(0, Math.floor((Date.now() - createdAt) / DAY_MS));
 
   const severity = normalizeSeverity(item.severity);
+
+
+  // Timing relative to the change. Records created after the change was
+  // opened are current or downstream work, never past failures.
+
+  const changeCreatedAt = changeProfile?.createdAt ?? null;
+
+  const timing =
+    createdAt === null || changeCreatedAt === null
+      ? RECORD_TIMING.UNKNOWN
+      : createdAt > changeCreatedAt
+        ? RECORD_TIMING.AFTER_CHANGE
+        : RECORD_TIMING.BEFORE_CHANGE;
+
+  const directLink = changeProfile?.directLinks?.get(item.key) || null;
+
+  const linkRole = directLink?.role || null;
 
 
   return {
@@ -377,6 +536,14 @@ function createRecord({
     origins: [origin],
 
     relationship,
+
+    timing,
+
+    linkRole,
+
+    linkRelationship: directLink?.relationship || null,
+
+    recordClass: classifyRecord({ timing, linkRole }),
 
     summary: item.summary || '',
 
@@ -549,6 +716,7 @@ export function extractHistoricalRecords(snapshot, changeProfile) {
         incidentRelationship[incident.discovery?.relationship] ||
         RECORD_RELATIONSHIP.INFERRED,
       pullRequestIndex,
+      changeProfile,
       extra: {
         // SLA breach information from native JSM enrichment, when
         // available. null means unknown, not "no breach".
@@ -584,6 +752,7 @@ export function extractHistoricalRecords(snapshot, changeProfile) {
           ? RECORD_RELATIONSHIP.EXPLICIT_LINK
           : RECORD_RELATIONSHIP.TRAVERSED,
       pullRequestIndex,
+      changeProfile,
       extra: {
         depth: issue.depth ?? null
       }
@@ -604,6 +773,7 @@ export function extractHistoricalRecords(snapshot, changeProfile) {
       origin: 'historicalKnowledge',
       relationship: RECORD_RELATIONSHIP.INFERRED,
       pullRequestIndex,
+      changeProfile,
       extra: {
         retrievalEvidence: candidate.retrievalEvidence || null
       }

@@ -106,13 +106,21 @@ export function buildGraphOverlay({
 
       kind: recurrence
         ? 'recurrence'
-        : record.recordType === 'INCIDENT'
-          ? 'previous-incident'
-          : 'historical-match',
+        : record.recordClass === 'DOWNSTREAM'
+          ? 'downstream-risk'
+          : record.recordClass === 'OPEN_RELATED'
+            ? 'open-related'
+            : record.recordType === 'INCIDENT'
+              ? 'previous-incident'
+              : 'historical-match',
 
       label: recurrence
         ? `Recurring pattern: ${recurrence.join(', ')}`
-        : `${similarity.tier} historical match (${similarity.score})`,
+        : record.recordClass === 'DOWNSTREAM'
+          ? 'Downstream work that depends on this change'
+          : record.recordClass === 'OPEN_RELATED'
+            ? 'Related issue raised after this change'
+            : `${similarity.tier} historical match (${similarity.score})`,
 
       relevanceScore: similarity.score,
 

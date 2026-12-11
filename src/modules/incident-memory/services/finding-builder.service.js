@@ -33,7 +33,23 @@
  *   Strong similar historical issue        -> informational
  *     (low when its recorded fix was ineffective)
  *
+ *   Downstream risk (the change blocks or causes the record)
+ *     unresolved                           -> medium
+ *     caused by the change and unresolved  -> high
+ *     resolved                             -> low
+ *     high-impact or SLA-breaching record  -> raised by one level
+ *
+ *   Open related bug or incident (created after the change)
+ *     unresolved and explicitly connected  -> medium
+ *     otherwise                            -> low
+ *     high-impact or SLA-breaching record  -> raised by one level
+ *
  *   Missing incident source                -> unknown
+ *
+ * Only HISTORICAL records (that existed before the change) are reported
+ * as previous incidents or prior failures. Records created after the
+ * change, or that the change blocks, are current work and are reported
+ * as downstream risks or open related issues instead.
  */
 
 import {
@@ -41,7 +57,10 @@ import {
 } from '../config/incident-memory.config.js';
 
 import {
-  RECORD_RELATIONSHIP
+  RECORD_RELATIONSHIP,
+  RECORD_CLASS,
+  RECORD_TIMING,
+  LINK_ROLE
 } from './record-extraction.service.js';
 
 import {
@@ -118,6 +137,12 @@ export function buildEvidence(matches, postmortems) {
       resolution: record.resolution,
 
       relationship: record.relationship,
+
+      recordClass: record.recordClass || RECORD_CLASS.HISTORICAL,
+
+      timing: record.timing || RECORD_TIMING.UNKNOWN,
+
+      linkRelationship: record.linkRelationship || null,
 
       explicitlyLinked:
         record.relationship !== RECORD_RELATIONSHIP.INFERRED,
@@ -285,6 +310,13 @@ function buildPriorRecordFindings(matches, preventionChecks) {
       continue;
     }
 
+    // Records created after the change, or that the change blocks, are
+    // not past failures; buildRelatedWorkFindings reports them.
+
+    if (!isHistorical(record)) {
+      continue;
+    }
+
     // Inferred records only become findings when strongly similar.
 
     if (
@@ -332,6 +364,218 @@ function buildPriorRecordFindings(matches, preventionChecks) {
       preventionCheckIds: checks.map(check => check.id),
 
       relationship: record.relationship,
+
+      relevanceScore: similarity.score,
+
+      evidenceRefs: [recordEvidenceId(record.key)],
+
+      graphNodeIds: [record.nodeId]
+
+    });
+
+  }
+
+  return findings;
+
+}
+
+
+/**
+ * True when the record existed before the change (or its timing and
+ * direction are unknown), so it can be presented as history.
+ */
+export function isHistorical(record) {
+
+  return (record.recordClass || RECORD_CLASS.HISTORICAL) === RECORD_CLASS.HISTORICAL;
+
+}
+
+
+/**
+ * Human wording for a record's age, e.g. "today" or "12 days ago".
+ */
+export function describeAge(ageDays) {
+
+  if (ageDays === null || ageDays === undefined) return null;
+
+  if (ageDays === 0) return 'today';
+
+  if (ageDays === 1) return 'yesterday';
+
+  return `${ageDays} days ago`;
+
+}
+
+
+function describeRecordKind(record) {
+
+  const type = String(record.issueType || '').trim();
+
+  if (record.recordType === 'INCIDENT') return 'incident';
+
+  return type ? type.toLowerCase() : 'issue';
+
+}
+
+
+function relatedWorkSeverity(entry) {
+
+  const { record, similarity } = entry;
+
+  const unresolved =
+    similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED;
+
+  let severity;
+
+  if (!unresolved) {
+    severity = 'low';
+  } else if (record.linkRole === LINK_ROLE.CAUSED_BY_CHANGE) {
+    severity = 'high';
+  } else if (
+    record.recordClass === RECORD_CLASS.DOWNSTREAM ||
+    record.relationship !== RECORD_RELATIONSHIP.INFERRED
+  ) {
+    severity = 'medium';
+  } else {
+    severity = 'low';
+  }
+
+  if (record.highImpact || record.slaBreached === true) {
+    severity = raiseSeverity(severity);
+  }
+
+  return severity;
+
+}
+
+
+/**
+ * Findings for connected records that are current rather than historical:
+ *
+ *   downstream-risk   – the change blocks (or causes) the record.
+ *   open-related-bug  – the record was created after the change.
+ *
+ * Both keep the explicit-link signal, but they are never described as
+ * past failures, because they cannot have happened before the change.
+ */
+function buildRelatedWorkFindings(matches, changeKey) {
+
+  const findings = [];
+
+  for (const entry of matches) {
+
+    const { record, similarity } = entry;
+
+    if (isHistorical(record)) continue;
+
+    if (
+      record.relationship === RECORD_RELATIONSHIP.INFERRED &&
+      similarity.tier !== 'strong'
+    ) {
+      continue;
+    }
+
+    const kind = describeRecordKind(record);
+
+    const age = describeAge(record.ageDays);
+
+    const unresolved =
+      similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED;
+
+    const state = unresolved
+      ? (record.status ? `still ${record.status}` : 'still open')
+      : describeOutcome(similarity, record);
+
+    const facts = [
+      record.priority ? `${record.priority} priority` : null,
+      state
+    ].filter(Boolean).join(', ');
+
+    const change = changeKey || 'This change';
+
+    const downstream = record.recordClass === RECORD_CLASS.DOWNSTREAM;
+
+    const caused = record.linkRole === LINK_ROLE.CAUSED_BY_CHANGE;
+
+    let title;
+
+    let description;
+
+    let recommendation;
+
+    if (caused) {
+
+      title = `${unresolved ? 'Open ' : ''}${kind} caused by this change: ${record.key} ${record.summary || ''}`.trim();
+
+      description =
+        `${change} is recorded in Jira as causing ${record.key} (${facts}). ` +
+        `This is a regression linked to the change itself, not a past failure.`;
+
+      recommendation = unresolved
+        ? `Resolve or explicitly accept ${record.key} before this change is released further.`
+        : `Confirm the fix for ${record.key} is included in this change.`;
+
+    } else if (downstream) {
+
+      title = `Downstream ${kind} waiting on this change: ${record.key} ${record.summary || ''}`.trim();
+
+      description =
+        `${change} ${record.linkRelationship || 'blocks'} ${record.key} (${facts}).` +
+        (age ? ` It was created ${age}, ` : ' ') +
+        `so it is downstream work that depends on this change, not a past failure.`;
+
+      recommendation = unresolved
+        ? `Coordinate with the owner of ${record.key}: it cannot be completed until this change ships. Include it in the release plan.`
+        : `${record.key} is already resolved; no action is needed for this change.`;
+
+    } else {
+
+      title = `Open related ${kind}: ${record.key} ${record.summary || ''}`.trim();
+
+      const link = record.relationship === RECORD_RELATIONSHIP.INFERRED
+        ? 'is similar to this change (not linked in Jira)'
+        : record.linkRelationship
+          ? `is linked to this change ("${record.linkRelationship}")`
+          : describeRelationship(record);
+
+      description =
+        `${record.key} ${link} and was created after the change` +
+        (age ? ` (${age})` : '') +
+        `, so it is current work rather than a past failure. It is ${facts}.`;
+
+      recommendation = unresolved
+        ? `Check whether ${record.key} is caused by or affects this change before release.`
+        : `Review how ${record.key} was resolved in case it affects this change.`;
+
+    }
+
+    findings.push({
+
+      id: `M2:${downstream ? 'downstream-risk' : 'open-related-bug'}:${record.key}`,
+
+      category: downstream ? 'downstream-risk' : 'open-related-bug',
+
+      title,
+
+      severity: relatedWorkSeverity(entry),
+
+      description,
+
+      explanation: similarity.reasons,
+
+      cautions: similarity.cautions,
+
+      recommendation,
+
+      lesson: null,
+
+      fixStatement: null,
+
+      preventionCheckIds: [],
+
+      relationship: record.relationship,
+
+      recordClass: record.recordClass,
 
       relevanceScore: similarity.score,
 
@@ -483,6 +727,7 @@ function buildSimilarIssueFindings(matches) {
   return matches
     .filter(({ record, similarity }) =>
       record.recordType === 'HISTORICAL_ISSUE' &&
+      isHistorical(record) &&
       similarity.tier === 'strong'
     )
     .slice(0, LIMITS.maxSimilarIssueFindings)
@@ -642,6 +887,7 @@ export function buildFindings({
     ...buildRecurrenceFindings(patterns, reportedKeys, preventionChecks),
     ...buildRecurredAfterFixFindings(recurrences, change),
     ...buildPriorRecordFindings(matches, preventionChecks),
+    ...buildRelatedWorkFindings(matches, change?.key),
     ...buildPostmortemFindings(postmortems),
     ...buildSimilarIssueFindings(matches),
     ...buildCoverageFindings(coverage)

@@ -110,7 +110,44 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
   const patternById = new Map(patterns.map(pattern => [pattern.id, pattern]));
 
 
-  for (const mechanism of change.mechanisms) {
+  const changeMechanisms = new Set(change.mechanisms);
+
+
+  // Mechanisms named in the written root cause or fix of a relevant past
+  // failure. A change to retries rarely says "idempotency", but when a
+  // linked or strongly similar failure says "Root cause: retry was not
+  // idempotent", the idempotency check is the one that matters most. Only
+  // records linked to the change in Jira, or strong matches that share a
+  // mechanism with it, contribute.
+
+  const rootCauseMechanisms = new Set();
+
+  for (const { record, similarity } of matches) {
+
+    const linked = record.relationship !== RECORD_RELATIONSHIP.INFERRED;
+
+    const strongShared =
+      similarity.tier === 'strong' &&
+      record.mechanisms.some(mechanism => changeMechanisms.has(mechanism));
+
+    if (!linked && !strongShared) continue;
+
+    for (const statement of [record.rootCauseStatement, record.resolutionStatement]) {
+      for (const mechanism of statement ? detectMechanisms(statement) : []) {
+        rootCauseMechanisms.add(mechanism);
+      }
+    }
+
+  }
+
+
+  const candidates = [
+    ...change.mechanisms,
+    ...[...rootCauseMechanisms].filter(mechanism => !changeMechanisms.has(mechanism))
+  ];
+
+
+  for (const mechanism of candidates) {
 
     const catalogue = PREVENTION_CATALOGUE[mechanism];
 
@@ -121,7 +158,12 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
     // records with a strong match, that exhibit the same mechanism.
 
     const supporting = matches.filter(({ record, similarity }) =>
-      record.mechanisms.includes(mechanism) &&
+      (
+        record.mechanisms.includes(mechanism) ||
+        [record.rootCauseStatement, record.resolutionStatement].some(statement =>
+          statement && detectMechanisms(statement).includes(mechanism)
+        )
+      ) &&
       (
         record.relationship !== RECORD_RELATIONSHIP.INFERRED ||
         similarity.tier === 'strong'
@@ -152,8 +194,9 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
     const rootCauseSupport =
       matches.filter(({ record }) =>
         keys.includes(record.key) &&
-        record.rootCauseStatement &&
-        detectMechanisms(record.rootCauseStatement).includes(mechanism)
+        [record.rootCauseStatement, record.resolutionStatement].some(statement =>
+          statement && detectMechanisms(statement).includes(mechanism)
+        )
       ).length +
       postmortems.filter(postmortem =>
         postmortem.rootCauseStatement &&
@@ -167,6 +210,13 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
         similarity.effectiveness === FIX_EFFECTIVENESS.INEFFECTIVE
       )
     );
+
+
+    // Named in a past root cause or fix but not mentioned by the change
+    // itself: the hidden risk that history warns about.
+
+    const hiddenRisk =
+      !changeMechanisms.has(mechanism) && rootCauseSupport > 0;
 
 
     checks.push({
@@ -185,15 +235,21 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
 
       expectedEvidence: catalogue.evidence,
 
-      priority: pattern?.presentInChange
-        ? unresolvedOrIneffective || rootCauseSupport > 0 ? 'high' : 'medium'
-        : rootCauseSupport > 0 ? 'medium' : 'low',
+      priority: hiddenRisk
+        ? 'high'
+        : pattern?.presentInChange
+          ? unresolvedOrIneffective || rootCauseSupport > 0 ? 'high' : 'medium'
+          : rootCauseSupport > 0 ? 'medium' : 'low',
 
       rootCauseSupport,
 
-      basis: pattern?.presentInChange
-        ? 'recurring-pattern'
-        : 'related-record',
+      hiddenRisk,
+
+      basis: hiddenRisk
+        ? 'historical-root-cause'
+        : pattern?.presentInChange
+          ? 'recurring-pattern'
+          : 'related-record',
 
       sourceRecordKeys: keys,
 
@@ -211,6 +267,7 @@ function buildCatalogueChecks(change, matches, patterns, postmortems) {
   return checks.sort((a, b) =>
     order[a.priority] - order[b.priority] ||
     b.rootCauseSupport - a.rootCauseSupport ||
+    Number(b.hiddenRisk) - Number(a.hiddenRisk) ||
     b.sourceRecordKeys.length - a.sourceRecordKeys.length ||
     a.mechanism.localeCompare(b.mechanism)
   );

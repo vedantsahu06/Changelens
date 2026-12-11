@@ -25,7 +25,10 @@ export function platSnapshot({
   bugStatus = 'To Do',
   bugStatusCategory = 'new',
   bugPriority = 'Critical',
-  bugDescription = ''
+  bugDescription = '',
+  bugSummary = 'Bug in prod',
+  storySummary = 'Datadog service connector upgrade',
+  storyDescription = 'Upgrade the Datadog connector used by platform services.'
 } = {}) {
 
   const base = createSnapshot();
@@ -38,8 +41,8 @@ export function platSnapshot({
         issue: {
           id: '30',
           key: 'PLAT-30',
-          summary: 'Datadog service connector upgrade',
-          description: 'Upgrade the Datadog connector used by platform services.',
+          summary: storySummary,
+          description: storyDescription,
           issueType: 'Story',
           status: 'In Progress',
           statusCategory: 'indeterminate',
@@ -57,7 +60,7 @@ export function platSnapshot({
               type: 'Blocks',
               relationship,
               direction: 'outward',
-              target: { id: '33511', key: 'PLAT-33511', summary: 'Bug in prod' }
+              target: { id: '33511', key: 'PLAT-33511', summary: bugSummary }
             }
           ]
         }
@@ -70,7 +73,7 @@ export function platSnapshot({
             key: 'PLAT-33511',
             id: '33511',
             depth: 1,
-            summary: 'Bug in prod',
+            summary: bugSummary,
             description: bugDescription,
             issueType: 'Bug',
             status: bugStatus,

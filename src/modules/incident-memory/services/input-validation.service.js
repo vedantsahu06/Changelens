@@ -117,7 +117,7 @@ export function validateIncidentMemoryInput(snapshot) {
 const M2_SOURCES = [
   {
     id: 'jiraServiceManagement',
-    label: 'Jira Service Management incidents',
+    label: 'Jira Service Management',
     capability: 'previous operational incidents'
   },
   {

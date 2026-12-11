@@ -97,6 +97,16 @@ const RELATED_WORK_CATEGORIES = new Set([
   'open-related-bug'
 ]);
 
+/**
+ * "1 previous incident is" / "2 previous incidents are".
+ */
+function count(n, singular, plural = `${singular}s`) {
+
+  return `${n} ${n === 1 ? singular : plural}`;
+
+}
+
+
 const SEVERITY_LEVELS = new Set([
   'informational',
   'low',
@@ -286,13 +296,13 @@ function buildSummary({
   let historyPart;
 
   if (recurrenceAlerts > 0) {
-    historyPart = `${recurrenceAlerts} recurring failure pattern(s) from past incidents apply to this change.`;
+    historyPart = `${count(recurrenceAlerts, 'recurring failure pattern')} from past incidents ${recurrenceAlerts === 1 ? 'applies' : 'apply'} to this change.`;
   } else if (previousIncidents.length > 0) {
-    historyPart = `${previousIncidents.length} previous incident(s) are related to this change.`;
+    historyPart = `${count(previousIncidents.length, 'previous incident')} ${previousIncidents.length === 1 ? 'is' : 'are'} related to this change.`;
   } else if (priorFailures.length > 0) {
-    historyPart = `${priorFailures.length} prior failure(s) are connected to this change.`;
+    historyPart = `${count(priorFailures.length, 'prior failure')} ${priorFailures.length === 1 ? 'is' : 'are'} connected to this change.`;
   } else if (historical.length > 0) {
-    historyPart = `${historical.length} relevant historical record(s) found.`;
+    historyPart = `${count(historical.length, 'relevant past record')} found.`;
   } else if (coverage.complete) {
     historyPart = 'No past failures were found for this kind of change.';
   } else {
@@ -303,13 +313,13 @@ function buildSummary({
 
   if (downstream.length > 0) {
     relatedParts.push(
-      `${downstream.length} downstream issue(s) depend on this change (${downstream.slice(0, 3).map(({ record }) => record.key).join(', ')})`
+      `${count(downstream.length, 'downstream issue')} ${downstream.length === 1 ? 'depends' : 'depend'} on this change (${downstream.slice(0, 3).map(({ record }) => record.key).join(', ')})`
     );
   }
 
   if (openRelated.length > 0) {
     relatedParts.push(
-      `${openRelated.length} related issue(s) were raised after the change (${openRelated.slice(0, 3).map(({ record }) => record.key).join(', ')})`
+      `${count(openRelated.length, 'related issue')} ${openRelated.length === 1 ? 'was' : 'were'} raised after the change (${openRelated.slice(0, 3).map(({ record }) => record.key).join(', ')})`
     );
   }
 

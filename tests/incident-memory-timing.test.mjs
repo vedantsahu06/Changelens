@@ -130,7 +130,7 @@ test('PLAT-30: a new bug the change blocks is downstream risk, not a prior failu
   assert.equal(result.summary.relatedRisk, 'high');
   assert.equal(result.summary.overallRisk, 'high');
   assert.match(result.summary.headline, /No past failures were found/);
-  assert.match(result.summary.headline, /1 downstream issue\(s\) depend on this change \(PLAT-33511\)/);
+  assert.match(result.summary.headline, /1 downstream issue depends on this change \(PLAT-33511\)/);
 
 });
 

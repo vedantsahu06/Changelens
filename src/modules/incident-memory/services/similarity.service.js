@@ -468,7 +468,10 @@ export function scoreRecord(
 
   if (record.highImpact) {
     reasons.push(
-      `High-impact record (priority ${record.priority || 'unknown'}, severity ${record.severity || 'unknown'})`
+      `High-impact record (${[
+        record.priority ? `priority ${record.priority}` : null,
+        record.severity ? `severity ${record.severity}` : null
+      ].filter(Boolean).join(', ') || 'impact recorded'})`
     );
   }
 
@@ -477,7 +480,11 @@ export function scoreRecord(
   }
 
   if (record.recent) {
-    reasons.push(`Recent: created ${record.ageDays} day(s) ago`);
+    reasons.push(
+      record.ageDays === 0
+        ? 'Recent: created today'
+        : `Recent: created ${record.ageDays} ${record.ageDays === 1 ? 'day' : 'days'} ago`
+    );
   }
 
 

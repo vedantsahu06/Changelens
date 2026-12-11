@@ -132,3 +132,44 @@ test('M2 finding descriptions are plain prose', () => {
   assert.doesNotMatch(finding.description, /^Incident Memory/);
 
 });
+
+
+test('graph labels follow the M2 classification (no "past issue" for newer records)', async () => {
+
+  const { applyRecordClasses } = await import('../static/hello-world/src/utils/incidentMemorySelectors.js');
+
+  const graph = {
+    rootId: 'issue:PLAT-33569',
+    nodes: [
+      { id: 'issue:PLAT-33569', type: 'ISSUE' },
+      { id: 'issue:PLAT-33570', type: 'HISTORICAL_ISSUE' },
+      { id: 'issue:PLAT-1', type: 'HISTORICAL_ISSUE' }
+    ],
+    edges: [
+      { id: 'e1', source: 'issue:PLAT-33569', target: 'issue:PLAT-33570', type: 'POTENTIALLY_RELATED_HISTORICAL_ISSUE', label: 'Historical match' },
+      { id: 'e2', source: 'issue:PLAT-33569', target: 'issue:PLAT-1', type: 'POTENTIALLY_RELATED_HISTORICAL_ISSUE', label: 'Historical match' }
+    ]
+  };
+
+  const result = {
+    data: {
+      historicalMatches: [
+        { key: 'PLAT-33570', nodeId: 'issue:PLAT-33570', recordClass: 'OPEN_RELATED', fixEffectiveness: 'effective', statusCategory: 'done', explicitlyLinked: false },
+        { key: 'PLAT-1', nodeId: 'issue:PLAT-1', recordClass: 'HISTORICAL', explicitlyLinked: false }
+      ]
+    }
+  };
+
+  const labelled = applyRecordClasses(graph, result);
+
+  assert.equal(labelled.nodes[1].displayType, 'Recent related issue');
+  assert.equal(labelled.edges[0].displayLabel, 'Similar, raised later');
+
+  // Genuine history keeps its labels.
+  assert.equal(labelled.nodes[2].displayType, undefined);
+  assert.equal(labelled.edges[1].displayLabel, undefined);
+
+  // No M2 result: graph unchanged.
+  assert.equal(applyRecordClasses(graph, null), graph);
+
+});

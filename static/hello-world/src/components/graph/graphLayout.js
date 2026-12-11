@@ -51,7 +51,9 @@ function normalizeRelationship(edge) {
   const result = {
     ...edge,
     original: edge,
-    displayLabel: LABELS[edge.type] || label,
+    // displayLabel may be preset (for example by the Incident Memory
+    // classification) and then wins over the generic label.
+    displayLabel: edge.displayLabel || LABELS[edge.type] || label,
     category: 'structural',
     directional: true
   };

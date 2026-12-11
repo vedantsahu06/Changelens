@@ -3,7 +3,8 @@ import React, { useState, useMemo } from 'react';
 import ContextGraph from './ContextGraph';
 
 import {
-  selectIncidentHistoryGraph
+  selectIncidentHistoryGraph,
+  applyRecordClasses
 } from '../../utils/incidentMemorySelectors';
 
 
@@ -61,7 +62,12 @@ export default function GraphTab({
   const [activeMode, setActiveMode] =
     useState('context');
 
-  const graph = snapshot?.graph;
+  // Both views use M2's classification for labels, so a record raised
+  // after the change is never shown as a "past issue".
+  const graph = useMemo(
+    () => applyRecordClasses(snapshot?.graph, incidentMemory?.result),
+    [snapshot, incidentMemory]
+  );
 
   const selectedMode = GRAPH_MODES.find(
     mode => mode.id === activeMode

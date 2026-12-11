@@ -6,6 +6,8 @@ import {
   useUpdateNodeInternals
 } from '@xyflow/react'; 
 
+import { formatPrimitive } from '../../utils/evidenceFormat';
+
 const TYPE_NAMES = {
   ISSUE: 'Work item',
   PERSON: 'Person',
@@ -105,7 +107,7 @@ function EntityNode({ id, data, selected }) {
         <span className="cl-node-type">
           {data.role === 'root'
             ? 'Current change'
-            : TYPE_NAMES[data.type] || data.type}
+            : data.displayType || TYPE_NAMES[data.type] || data.type}
         </span>
 
         {data.role === 'blocker' && (
@@ -141,11 +143,7 @@ function EntityNode({ id, data, selected }) {
         {!status && (
 <span className="cl-node-source">
   {(data.sources || []).map(source =>
-    ({
-      jira: 'Jira',
-      teamworkGraph: 'Teamwork Graph',
-      confluence: 'Confluence'
-    })[source] || source
+    formatPrimitive(source) || source
   ).join(' · ')}
 </span>
         )}

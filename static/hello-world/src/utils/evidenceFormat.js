@@ -25,7 +25,10 @@ const HIDDEN_KEYS = new Set([
   'accountId',
   'cursor',
   'pageInfo',
-  'searchableText'
+  'searchableText',
+  'repositoryId',
+  'objectType',
+  'evidence'
 ]);
 
 
@@ -55,6 +58,40 @@ const LABEL_OVERRIDES = {
 
 // Upper-case words that should stay upper-case in labels.
 const ACRONYMS = new Set(['id', 'url', 'sla', 'jsm', 'pr', 'cql', 'jql', 'api', 'http', 'ari']);
+
+
+// Source identifiers shown as product names.
+const SOURCE_LABELS = {
+  jira: 'Jira',
+  jiraServiceManagement: 'Jira Service Management',
+  teamworkGraph: 'Teamwork Graph',
+  issueGraph: 'Issue graph',
+  confluence: 'Confluence',
+  dependencyTraversal: 'Linked Jira work',
+  historicalKnowledge: 'Historical Jira search',
+  developmentContext: 'Development tools',
+  assets: 'Assets'
+};
+
+
+// Lower-case status words returned by collectors, shown capitalised.
+const STATUS_WORDS = {
+  collected: 'Collected',
+  partial: 'Partial',
+  failed: 'Failed',
+  unavailable: 'Unavailable',
+  skipped: 'Skipped',
+  passed: 'Passed',
+  valid: 'Valid',
+  invalid: 'Invalid',
+  'valid-with-limitations': 'Valid with limitations',
+  'not-required': 'Not needed',
+  persisted: 'Saved',
+  done: 'Done',
+  new: 'To do',
+  indeterminate: 'In progress',
+  unknown: 'Unknown'
+};
 
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
@@ -134,6 +171,8 @@ export function formatPrimitive(value) {
 
   if (typeof value === 'string') {
     if (isIsoDate(value)) return formatDate(value);
+    if (SOURCE_LABELS[value]) return SOURCE_LABELS[value];
+    if (STATUS_WORDS[value]) return STATUS_WORDS[value];
     // Upper-case enum values ("EXPLICIT_LINK") read better as words.
     if (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(value)) {
       return humanizeKey(value.toLowerCase());
@@ -157,7 +196,8 @@ export function itemTitle(item) {
 
   const name =
     item.summary || item.title || item.name || item.displayName ||
-    item.label || item.message || item.text;
+    item.label || item.message || item.text ||
+    (typeof item.value === 'string' ? item.value : null);
 
   if (key && name) return `${key} — ${name}`;
 
@@ -169,7 +209,12 @@ export function itemTitle(item) {
     return `${item.relationship} ${item.target?.key || item.targetKey}`;
   }
 
-  if (item.source && item.code) return `${humanizeKey(item.source)}: ${humanizeKey(item.code.toLowerCase())}`;
+  if (item.source && item.code) return `${SOURCE_LABELS[item.source] || humanizeKey(item.source)}: ${humanizeKey(item.code.toLowerCase())}`;
+
+  // Fall back to the first readable field, e.g. "Status: Collected".
+  const [first] = visibleEntries(item).filter(([, value]) => formatPrimitive(value) !== null);
+
+  if (first) return `${humanizeKey(first[0])}: ${formatPrimitive(first[1])}`;
 
   return null;
 
@@ -190,6 +235,13 @@ export function itemStatus(item) {
 }
 
 
+function isAri(value) {
+
+  return typeof value === 'string' && value.startsWith('ari:');
+
+}
+
+
 /**
  * Entries of an object that are worth showing, in a stable order:
  * primitives first, then nested values. Hidden and empty fields are
@@ -203,6 +255,10 @@ export function visibleEntries(object, exclude = []) {
 
   const entries = Object.entries(object).filter(([key, value]) => {
     if (skip.has(key)) return false;
+    // Raw millisecond durations duplicate the minutes shown next to them.
+    if (/Millis$/.test(key)) return false;
+    // Atlassian resource identifiers (ari:...) are not meaningful to read.
+    if (isAri(value) || (Array.isArray(value) && value.length > 0 && value.every(isAri))) return false;
     if (value === null || value === undefined || value === '') return false;
     if (Array.isArray(value) && value.length === 0) return false;
     if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) return false;

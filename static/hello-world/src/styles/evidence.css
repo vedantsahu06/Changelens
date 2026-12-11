@@ -576,3 +576,8 @@
   color: var(--cl-text);
   font-weight: 600;
 }
+
+.cl-sd-field-block {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}

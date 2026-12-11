@@ -4,6 +4,7 @@ import EvidenceCard from './EvidenceCard';
 import EvidenceField from './EvidenceField';
 import EvidenceDetails from './EvidenceDetails';
 import EvidenceEmpty from './EvidenceEmpty';
+import { humanizeKey } from '../../utils/evidenceFormat';
 
 
 const RELATIONSHIP_LABELS = {
@@ -308,7 +309,7 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
           ))}
 
           {strategy.uncoveredMechanisms?.length > 0 && (
-            <EvidenceField label="Not covered by history" value={strategy.uncoveredMechanisms} />
+            <EvidenceField label="Not covered by history" value={strategy.uncoveredMechanisms.map(humanizeKey)} />
           )}
 
           {strategy.cautions?.length > 0 && (
@@ -453,17 +454,30 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
 
           <EvidenceField label="Resolution" value={match.resolution} fallback="Not resolved" />
 
-          <EvidenceField label="Fix" value={EFFECTIVENESS_LABELS[match.fixEffectiveness] || match.fixEffectiveness} />
+          <EvidenceField label="Fix status" value={EFFECTIVENESS_LABELS[match.fixEffectiveness] || match.fixEffectiveness} />
 
-          <EvidenceField label="Root cause" value={match.rootCauseStatement} fallback="Not recorded" />
+          {(match.recordClass || 'HISTORICAL') === 'HISTORICAL' ? (
+            <>
+              <EvidenceField label="Root cause" value={match.rootCauseStatement} fallback="Not recorded" />
 
-          <EvidenceField label="Recorded fix" value={match.fixStatement} fallback="Not recorded" />
+              <EvidenceField label="Recorded fix" value={match.fixStatement} fallback="Not recorded" />
+            </>
+          ) : (
+            <>
+              {match.rootCauseStatement && (
+                <EvidenceField label="Root cause" value={match.rootCauseStatement} />
+              )}
+            </>
+          )}
 
           {match.lessons?.length > 0 && (
             <EvidenceField label="Lessons" value={match.lessons} />
           )}
 
-          <EvidenceField label="Why it matches" value={match.reasons} />
+          <EvidenceField
+            label={(match.recordClass || 'HISTORICAL') === 'HISTORICAL' ? 'Why it matches' : 'Why it is relevant'}
+            value={match.reasons}
+          />
 
           {match.cautions.length > 0 && (
             <EvidenceField label="Cautions" value={match.cautions} />

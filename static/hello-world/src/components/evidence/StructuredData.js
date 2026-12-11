@@ -11,7 +11,7 @@ import {
 
 
 // Nested objects deeper than this are summarised instead of expanded.
-const MAX_DEPTH = 3;
+const MAX_DEPTH = 2;
 
 // Long lists are cut to keep the panel responsive.
 const MAX_ITEMS = 25;
@@ -154,6 +154,12 @@ function Value({ value, depth }) {
     return <span className="cl-sd-muted">No details</span>;
   }
 
+  // A single readable field (for example { value: "Sev 1" }) reads best
+  // inline.
+  if (entries.length === 1 && formatPrimitive(entries[0][1]) !== null) {
+    return <span className="cl-sd-text">{formatPrimitive(entries[0][1])}</span>;
+  }
+
   if (depth >= MAX_DEPTH) {
     const title = itemTitle(value);
     return (
@@ -180,7 +186,16 @@ function Fields({ entries, depth }) {
 
       {entries.map(([key, value]) => (
 
-        <div key={key} className="cl-sd-field">
+        // Nested objects and lists take the full width under their label,
+        // so deep data never squeezes into a narrow column.
+        <div
+          key={key}
+          className={
+            value !== null && typeof value === 'object' && !isPrimitiveList(value)
+              ? 'cl-sd-field cl-sd-field-block'
+              : 'cl-sd-field'
+          }
+        >
 
           <dt>{humanizeKey(key)}</dt>
 
@@ -203,7 +218,7 @@ function Fields({ entries, depth }) {
  * Readable view of an evidence object or list: labelled fields, item rows
  * with status lozenges and nested sections, instead of raw JSON.
  */
-export default function StructuredData({ data }) {
+export default function StructuredData({ data, exclude = [] }) {
 
   if (Array.isArray(data)) {
 
@@ -219,7 +234,7 @@ export default function StructuredData({ data }) {
 
   if (data && typeof data === 'object') {
 
-    const entries = visibleEntries(data);
+    const entries = visibleEntries(data, exclude);
 
     if (entries.length === 0) {
       return <p className="cl-sd-muted">No details recorded.</p>;

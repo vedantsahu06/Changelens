@@ -24,7 +24,7 @@ export default function GraphInspector({
 
   const properties = [
     ['Issue key', details.key],
-    ['Type', item.type],
+    ['Type', item.type && String(item.type).replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())],
     ['Status', details.status],
     ['Priority', details.priority],
     ['Name', details.displayName || details.name]

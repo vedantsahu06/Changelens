@@ -11,6 +11,7 @@ export default function EvidenceDetails({
   title,
   text,
   data,
+  exclude,
   raw,
   children
 }) {
@@ -35,7 +36,7 @@ export default function EvidenceDetails({
 
         {data !== undefined && (
 
-          <StructuredData data={data} />
+          <StructuredData data={data} exclude={exclude} />
 
         )}
 

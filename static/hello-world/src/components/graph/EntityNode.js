@@ -16,7 +16,12 @@ const TYPE_NAMES = {
   DOCUMENT: 'Document',
   INCIDENT: 'Incident',
   PULL_REQUEST: 'Pull request',
-  DEPLOYMENT: 'Deployment'
+  DEPLOYMENT: 'Deployment',
+  HISTORICAL_ISSUE: 'Past issue',
+  SERVICE: 'Service',
+  GOAL: 'Goal',
+  DESIGN: 'Design',
+  REPOSITORY: 'Repository'
 };
 
 const SIDES = [

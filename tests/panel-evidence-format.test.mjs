@@ -61,7 +61,9 @@ test('itemTitle and itemStatus pick a readable title and status', () => {
     itemTitle({ relationship: 'blocks', target: { id: '1' }, targetKey: 'PLAT-2' }),
     'blocks PLAT-2'
   );
-  assert.equal(itemTitle({ foo: 1 }), null);
+  assert.equal(itemTitle({ foo: 1 }), 'Foo: 1');
+  assert.equal(itemTitle({ value: 'Sev 1' }), 'Sev 1');
+  assert.equal(itemTitle({ nested: { a: 1 } }), null);
 
   assert.equal(itemStatus({ status: 'To Do' }), 'To Do');
   assert.equal(itemStatus({ target: { status: 'Done' } }), 'Done');
@@ -117,5 +119,23 @@ test('describeIssueLink explains the link from the change side', () => {
     describeIssueLink('relates to', 'PLAT-30', 'PLAT-2'),
     'PLAT-30 relates to PLAT-2.'
   );
+
+});
+
+
+test('source names, status words and ARIs are made readable', () => {
+
+  assert.equal(formatPrimitive('jiraServiceManagement'), 'Jira Service Management');
+  assert.equal(formatPrimitive('collected'), 'Collected');
+  assert.equal(formatPrimitive('indeterminate'), 'In progress');
+
+  const keys = visibleEntries({
+    serviceId: 'ari:cloud:graph::service/1',
+    serviceIds: ['ari:cloud:graph::service/1'],
+    resolutionDurationMillis: 3600000,
+    resolutionDurationMinutes: 60
+  }).map(([key]) => key);
+
+  assert.deepEqual(keys, ['resolutionDurationMinutes']);
 
 });

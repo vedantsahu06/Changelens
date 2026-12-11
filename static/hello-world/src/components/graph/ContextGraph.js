@@ -239,7 +239,7 @@ export default function ContextGraph({ graph }) {
           <strong>{graph.edges.length}</strong>
         </div>
 
-        <div className="cl-stat cl-stat--danger">
+        <div className={blockerCount > 0 ? 'cl-stat cl-stat--danger' : 'cl-stat'}>
           <span>Blocking work items</span>
           <strong>{blockerCount}</strong>
         </div>

@@ -33,27 +33,73 @@ function formatCount(count, singular, plural) {
 }
 
 
+const RISK_WORDS = {
+  critical: 'critical',
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+  informational: 'low',
+  'none-detected': 'none found',
+  unknown: 'unknown'
+};
+
+
 function describeIncidentMemory(incidentMemory) {
 
   if (incidentMemory?.status === 'ready') {
 
     const summary = incidentMemory.result?.summary || {};
 
-    return `Historical risk: ${summary.historicalRisk || 'unknown'} · ${
-      formatCount(
-        summary.recurrenceAlerts,
-        'recurrence alert',
-        'recurrence alerts'
-      )
-    }`;
+    const risk = summary.overallRisk || summary.historicalRisk || 'unknown';
+
+    const parts = [`Risk: ${RISK_WORDS[risk] || risk}`];
+
+    const past = summary.historicalRecords ?? summary.priorFailures;
+
+    if (past !== undefined) {
+      parts.push(formatCount(past, 'past failure', 'past failures'));
+    }
+
+    if (summary.downstreamRisks) {
+      parts.push(formatCount(summary.downstreamRisks, 'downstream issue', 'downstream issues'));
+    }
+
+    if (summary.openRelatedIssues) {
+      parts.push(formatCount(summary.openRelatedIssues, 'open related issue', 'open related issues'));
+    }
+
+    return parts.join(' · ');
 
   }
 
-  if (incidentMemory?.status === 'loading') {
-    return 'Analysing';
+  if (incidentMemory?.status === 'loading' || incidentMemory?.status === 'idle') {
+    return 'Analysing incident history…';
   }
 
   return 'Unavailable';
+
+}
+
+
+/**
+ * Documentation subtitle: says when Confluence could not be searched
+ * instead of reporting "0 documents".
+ */
+function describeDocumentation(documentation, source) {
+
+  if (documentation?.access?.code === 'CONFLUENCE_ACCESS_DENIED') {
+    return 'Confluence not connected';
+  }
+
+  if (!documentation && source?.status === 'failed') {
+    return 'Confluence unavailable';
+  }
+
+  return formatCount(
+    documentation?.documents?.length,
+    'document',
+    'documents'
+  );
 
 }
 
@@ -190,10 +236,9 @@ function createCategories(snapshot, incidentMemory) {
 
       title: 'Documentation',
 
-      subtitle: formatCount(
-        documentation?.documents?.length,
-        'document',
-        'documents'
+      subtitle: describeDocumentation(
+        documentation,
+        snapshot?.sources?.confluence
       ),
 
       component: DocumentationEvidence,

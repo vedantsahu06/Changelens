@@ -8,7 +8,8 @@ import { StatusLozenge } from './StructuredData';
 
 import {
   describeIssueLink,
-  formatDate
+  formatDate,
+  humanizeKey
 } from '../../utils/evidenceFormat';
 
 
@@ -186,7 +187,7 @@ export default function EngineeringEvidence({ snapshot }) {
         {(jira.relationships?.subtasks || []).length > 0 && (
 
           <EvidenceDetails
-            title={`${jira.relationships.subtasks.length} subtasks`}
+            title={`${jira.relationships.subtasks.length} ${jira.relationships.subtasks.length === 1 ? 'subtask' : 'subtasks'}`}
             data={jira.relationships.subtasks}
           />
 
@@ -332,33 +333,37 @@ export default function EngineeringEvidence({ snapshot }) {
         <EvidenceCard title="Connected engineering resources">
 
           {Object.entries(issueGraph.relationships || {})
-            .map(([name, result]) => (
+            .map(([name, result]) => {
 
-              <EvidenceDetails
-                key={name}
-                title={`${name} — ${
-                  result.items?.length ?? 'Unavailable'
-                }`}
-              >
+              const items = result.items || [];
 
-                <EvidenceField
-                  label="Collection"
-                  value={result.status}
-                />
+              const label = humanizeKey(name);
 
-                <EvidenceField
-                  label="Complete"
-                  value={result.complete}
-                />
+              // Unavailable or empty resource types are one line each, so
+              // the card is not a stack of empty sections.
+              if (items.length === 0) {
+                return (
+                  <EvidenceField
+                    key={name}
+                    label={label}
+                    value={
+                      result.items === null || result.status === 'failed'
+                        ? 'Could not be collected'
+                        : 'None linked'
+                    }
+                  />
+                );
+              }
 
+              return (
                 <EvidenceDetails
-                  title="Resources"
-                  data={result.items || []}
+                  key={name}
+                  title={`${label} (${items.length})`}
+                  data={items}
                 />
+              );
 
-              </EvidenceDetails>
-
-            ))}
+            })}
 
         </EvidenceCard>
 

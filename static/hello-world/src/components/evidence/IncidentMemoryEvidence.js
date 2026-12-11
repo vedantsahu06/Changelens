@@ -34,6 +34,62 @@ const RECORD_TYPE_LABELS = {
 };
 
 
+// Records that are not history get a label that says what they are.
+const RECORD_CLASS_LABELS = {
+  DOWNSTREAM: 'Downstream work (depends on this change)',
+  OPEN_RELATED: 'Open related issue (raised after this change)'
+};
+
+
+const RISK_LABELS = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  informational: 'Informational',
+  'none-detected': 'None found',
+  unknown: 'Unknown (sources missing)'
+};
+
+
+const EFFECTIVENESS_LABELS = {
+  unresolved: 'Not fixed yet',
+  effective: 'Fixed',
+  ineffective: 'Closed without an effective fix',
+  duplicate: 'Closed as duplicate',
+  unknown: 'Not recorded'
+};
+
+
+const POSTMORTEM_RELEVANCE = {
+  'mentions-historical-record': 'Documents a related past record',
+  'mentions-change': 'Mentions this change',
+  'shared-failure-mechanism': 'Shares a failure mechanism'
+};
+
+
+function matchLabel(match) {
+
+  return RECORD_CLASS_LABELS[match.recordClass] ||
+    RECORD_TYPE_LABELS[match.recordType] ||
+    match.recordType;
+
+}
+
+
+function ageText(days) {
+
+  if (days === null || days === undefined) return null;
+
+  if (days === 0) return 'today';
+
+  if (days === 1) return 'yesterday';
+
+  return `${days} days ago`;
+
+}
+
+
 /**
  * Evidence view for M2 — Incident Memory.
  *
@@ -94,28 +150,38 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
     <>
 
       <EvidenceCard
-        title="Historical analysis summary"
-        subtitle={`Module M2 · ${result.status}`}
+        title="Incident history summary"
+        subtitle={result.status === 'completed' ? 'All sources checked' : 'Some sources could not be checked'}
       >
 
-        <EvidenceField label="Historical risk" value={summary.historicalRisk} />
+        <p className="cl-evidence-text">{summary.headline}</p>
 
-        <EvidenceField label="Assessment" value={summary.headline} />
+        <EvidenceField label="Overall risk" value={RISK_LABELS[summary.overallRisk] || summary.overallRisk} />
 
-        <EvidenceField label="Recurrence alerts" value={summary.recurrenceAlerts} />
+        <EvidenceField label="Risk from past failures" value={RISK_LABELS[summary.historicalRisk] || summary.historicalRisk} />
 
-        <EvidenceField label="Previous incidents" value={summary.previousIncidents} />
+        {summary.relatedRisk !== undefined && (
+          <EvidenceField label="Risk from open related work" value={RISK_LABELS[summary.relatedRisk] || summary.relatedRisk} />
+        )}
 
-        <EvidenceField label="Prior failures" value={summary.priorFailures} />
+        <EvidenceField label="Previous incidents" value={summary.previousIncidents ?? 0} />
 
-        <EvidenceField label="Similar historical issues" value={summary.similarHistoricalIssues} />
+        <EvidenceField label="Prior failures" value={summary.priorFailures ?? 0} />
 
-        <EvidenceField label="Relevant postmortems" value={summary.relevantPostmortems} />
+        <EvidenceField label="Similar past issues" value={summary.similarHistoricalIssues ?? 0} />
 
-        <p className="cl-evidence-text">
+        <EvidenceField label="Downstream work" value={summary.downstreamRisks ?? 0} />
 
-          Relevance scores rank historical records. They are not
-          probabilities and a contextual match does not prove causality.
+        <EvidenceField label="Open related issues" value={summary.openRelatedIssues ?? 0} />
+
+        <EvidenceField label="Recurring patterns" value={summary.recurrenceAlerts ?? 0} />
+
+        <EvidenceField label="Relevant postmortems" value={summary.relevantPostmortems ?? 0} />
+
+        <p className="cl-evidence-text cl-evidence-muted">
+
+          Relevance scores rank records. They are not probabilities, and a
+          match does not prove causality.
 
         </p>
 
@@ -124,7 +190,7 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
 
       {(result.limitations || []).length > 0 && (
 
-        <EvidenceCard title="Analysis limitations" tone="neutral">
+        <EvidenceCard title="What could not be checked" tone="neutral">
 
           <ul className="cl-evidence-list">
 
@@ -220,8 +286,8 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
       {strategy && (
 
         <EvidenceCard
-          title={`Historical fix strategy: ${STRATEGY_LABELS[strategy.mode] || strategy.mode}`}
-          subtitle="Reference input for Remediation Intelligence (M4)"
+          title={`Previous fixes: ${STRATEGY_LABELS[strategy.mode] || strategy.mode}`}
+          subtitle="Reference material for remediation planning"
           tone="neutral"
         >
 
@@ -241,7 +307,9 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
 
           ))}
 
-          <EvidenceField label="Not covered by history" value={strategy.uncoveredMechanisms} />
+          {strategy.uncoveredMechanisms?.length > 0 && (
+            <EvidenceField label="Not covered by history" value={strategy.uncoveredMechanisms} />
+          )}
 
           {strategy.cautions?.length > 0 && (
             <EvidenceField label="Cautions" value={strategy.cautions} />
@@ -307,7 +375,7 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
           tone="historical"
         >
 
-          <EvidenceField label="Relevance" value={postmortem.relevance} />
+          <EvidenceField label="Relevance" value={POSTMORTEM_RELEVANCE[postmortem.relevance] || postmortem.relevance} />
 
           <EvidenceField label="Documents" value={postmortem.mentionedRecordKeys} />
 
@@ -337,11 +405,11 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
       {matches.length === 0 && (
 
         <EvidenceEmpty
-          title="No relevant historical records"
+          title="No past failures found"
           description={
             result.status === 'completed'
-              ? 'No relevant records were found in the collected context.'
-              : 'Some sources were unavailable, so history may be incomplete.'
+              ? 'No relevant records were found for this change.'
+              : 'Some sources could not be checked, so history may be incomplete. See "What could not be checked" above.'
           }
         />
 
@@ -353,24 +421,43 @@ export default function IncidentMemoryEvidence({ incidentMemory }) {
         <EvidenceCard
           key={`match-${match.key}`}
           title={`${match.key} — ${match.summary}`}
-          subtitle={`${RECORD_TYPE_LABELS[match.recordType] || match.recordType} · ${match.relevanceTier} match (${match.relevanceScore})`}
-          tone="historical"
+          subtitle={
+            match.recordClass && match.recordClass !== 'HISTORICAL'
+              ? matchLabel(match)
+              : `${matchLabel(match)} · ${match.relevanceTier} match (score ${match.relevanceScore})`
+          }
+          tone={match.recordClass && match.recordClass !== 'HISTORICAL' ? 'warning' : 'historical'}
         >
 
           <EvidenceField
             label="Relationship"
-            value={RELATIONSHIP_LABELS[match.relationship] || match.relationship}
+            value={
+              match.linkRelationship
+                ? `${match.linkRelationship} (linked in Jira)`
+                : RELATIONSHIP_LABELS[match.relationship] || match.relationship
+            }
           />
 
           <EvidenceField label="Status" value={match.status} />
 
-          <EvidenceField label="Resolution" value={match.resolution} />
+          {match.priority && (
+            <EvidenceField label="Priority" value={match.priority} />
+          )}
 
-          <EvidenceField label="Fix effectiveness" value={match.fixEffectiveness} />
+          {match.createdAt && (
+            <EvidenceField
+              label="Created"
+              value={`${ageText(match.ageDays) || ''}${match.timing === 'after-change' ? ' (after this change)' : match.timing === 'before-change' ? ' (before this change)' : ''}`.trim()}
+            />
+          )}
 
-          <EvidenceField label="Root cause" value={match.rootCauseStatement} />
+          <EvidenceField label="Resolution" value={match.resolution} fallback="Not resolved" />
 
-          <EvidenceField label="Recorded fix" value={match.fixStatement} />
+          <EvidenceField label="Fix" value={EFFECTIVENESS_LABELS[match.fixEffectiveness] || match.fixEffectiveness} />
+
+          <EvidenceField label="Root cause" value={match.rootCauseStatement} fallback="Not recorded" />
+
+          <EvidenceField label="Recorded fix" value={match.fixStatement} fallback="Not recorded" />
 
           {match.lessons?.length > 0 && (
             <EvidenceField label="Lessons" value={match.lessons} />

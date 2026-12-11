@@ -4,6 +4,57 @@ import EvidenceCard from './EvidenceCard';
 import EvidenceField from './EvidenceField';
 import EvidenceDetails from './EvidenceDetails';
 import EvidenceEmpty from './EvidenceEmpty';
+import { StatusLozenge } from './StructuredData';
+
+import {
+  describeIssueLink,
+  formatDate
+} from '../../utils/evidenceFormat';
+
+
+/**
+ * One linked issue as a readable card: the link in words, the target's
+ * status, type and priority.
+ */
+function LinkedIssue({ link, changeKey }) {
+
+  const target = link.target || {};
+
+  const facts = [
+    target.issueType,
+    target.priority ? `${target.priority} priority` : null
+  ].filter(Boolean).join(' · ');
+
+  return (
+
+    <div className="cl-link-card">
+
+      <div className="cl-link-card-head">
+
+        <span className="cl-link-relationship">
+          {link.relationship || 'relates to'}
+        </span>
+
+        <span className="cl-link-key">{target.key}</span>
+
+        <StatusLozenge status={target.status} />
+
+      </div>
+
+      <p className="cl-link-summary">
+        {target.summary || 'Untitled issue'}
+      </p>
+
+      <p className="cl-link-explanation">
+        {describeIssueLink(link.relationship, changeKey, target.key)}
+        {facts ? ` ${facts}.` : ''}
+      </p>
+
+    </div>
+
+  );
+
+}
 
 
 export default function EngineeringEvidence({ snapshot }) {
@@ -96,40 +147,50 @@ export default function EngineeringEvidence({ snapshot }) {
       <EvidenceCard title="Issue relationships">
 
         <EvidenceField
-          label="Parent"
-          value={jira.relationships?.parent?.key}
-          fallback="None"
+          label="Linked issues"
+          value={jira.relationships?.linkedIssues?.length ?? 0}
         />
 
         <EvidenceField
           label="Subtasks"
-          value={jira.relationships?.subtasks?.length}
+          value={jira.relationships?.subtasks?.length ?? 0}
         />
 
-        <EvidenceField
-          label="Linked issues"
-          value={jira.relationships?.linkedIssues?.length}
-        />
+        {(jira.relationships?.linkedIssues || []).length === 0 && (
 
-        {(jira.relationships?.linkedIssues || [])
-          .map(link => (
+          <p className="cl-evidence-text cl-evidence-muted">
+            This change has no linked issues.
+          </p>
 
-            <EvidenceDetails
-              key={link.id}
-              title={
-                `${link.relationship} ${link.target?.key} — ${
-                  link.target?.summary || ''
-                }`
-              }
-              data={link}
-            />
+        )}
 
-          ))}
+        {(jira.relationships?.linkedIssues || []).map(link => (
 
-        <EvidenceDetails
-          title="Structural relationship evidence"
-          data={jira.relationships}
-        />
+          <LinkedIssue
+            key={link.id || `${link.relationship}-${link.target?.key}`}
+            link={link}
+            changeKey={jira.issue.key}
+          />
+
+        ))}
+
+        {jira.relationships?.parent && (
+
+          <EvidenceField
+            label="Parent issue"
+            value={`${jira.relationships.parent.key} — ${jira.relationships.parent.summary || ''}`}
+          />
+
+        )}
+
+        {(jira.relationships?.subtasks || []).length > 0 && (
+
+          <EvidenceDetails
+            title={`${jira.relationships.subtasks.length} subtasks`}
+            data={jira.relationships.subtasks}
+          />
+
+        )}
 
       </EvidenceCard>
 
@@ -203,8 +264,16 @@ export default function EngineeringEvidence({ snapshot }) {
                 />
 
                 <EvidenceDetails
-                  title="Issue evidence"
-                  data={issue}
+                  title="More issue details"
+                  data={{
+                    issueType: issue.issueType,
+                    priority: issue.priority,
+                    resolution: issue.resolution,
+                    createdAt: issue.createdAt,
+                    resolvedAt: issue.resolvedAt,
+                    labels: issue.labels,
+                    components: (issue.components || []).map(component => component?.name || component)
+                  }}
                 />
 
               </EvidenceDetails>
@@ -283,8 +352,8 @@ export default function EngineeringEvidence({ snapshot }) {
                 />
 
                 <EvidenceDetails
-                  title="Resource evidence"
-                  data={result}
+                  title="Resources"
+                  data={result.items || []}
                 />
 
               </EvidenceDetails>
@@ -315,10 +384,37 @@ export default function EngineeringEvidence({ snapshot }) {
           value={jira.comments?.status}
         />
 
-        <EvidenceDetails
-          title="Discussion evidence"
-          data={jira.comments?.items || []}
-        />
+        {(jira.comments?.items || []).length > 0 && (
+
+          <EvidenceDetails
+            title={`Read ${jira.comments.items.length} comments`}
+          >
+
+            {jira.comments.items.map((comment, index) => (
+
+              <div
+                key={comment.id || index}
+                className="cl-comment"
+              >
+
+                <div className="cl-comment-meta">
+                  <strong>{comment.author?.displayName || comment.author || 'Unknown author'}</strong>
+                  {comment.createdAt && (
+                    <span>{formatDate(comment.createdAt)}</span>
+                  )}
+                </div>
+
+                <p className="cl-evidence-text">
+                  {comment.body || comment.text || 'No text.'}
+                </p>
+
+              </div>
+
+            ))}
+
+          </EvidenceDetails>
+
+        )}
 
       </EvidenceCard>
 

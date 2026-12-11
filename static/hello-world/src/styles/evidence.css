@@ -378,3 +378,201 @@
   line-height: 1.5;
   color: var(--cl-text-secondary);
 }
+
+
+/* =========================================
+   Readable structured evidence (replaces raw JSON)
+========================================= */
+
+.cl-lozenge {
+  display: inline-block;
+  flex-shrink: 0;
+  max-width: 160px;
+  padding: 1px 6px;
+
+  border-radius: 3px;
+
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  background: var(--ds-background-neutral, #091e420f);
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.cl-lozenge-success {
+  background: var(--ds-background-success, #dcfff1);
+  color: var(--ds-text-success, #216e4e);
+}
+
+.cl-lozenge-info {
+  background: var(--ds-background-information, #e9f2ff);
+  color: var(--ds-text-information, #0055cc);
+}
+
+.cl-lozenge-danger {
+  background: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.cl-sd-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.cl-sd-field {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.9fr) minmax(0, 1.4fr);
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+.cl-sd-field + .cl-sd-field {
+  border-top: 1px dashed var(--cl-border);
+}
+
+.cl-sd-field dt {
+  color: var(--cl-text-secondary);
+}
+
+.cl-sd-field dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--cl-text);
+  overflow-wrap: anywhere;
+}
+
+.cl-sd-nested {
+  padding-left: 8px;
+  border-left: 2px solid var(--cl-border);
+}
+
+.cl-sd-muted,
+.cl-evidence-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cl-text-muted);
+}
+
+.cl-sd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cl-sd-item {
+  min-width: 0;
+  border: 1px solid var(--cl-border);
+  border-radius: 5px;
+  background: var(--cl-surface);
+}
+
+.cl-sd-item > summary,
+.cl-sd-item-flat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.cl-sd-item > summary {
+  cursor: pointer;
+}
+
+.cl-sd-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--cl-text);
+}
+
+.cl-sd-item-body {
+  padding: 6px 10px 10px;
+  border-top: 1px solid var(--cl-border);
+}
+
+.cl-sd-more {
+  font-size: 12px;
+  color: var(--cl-text-muted);
+}
+
+
+/* Linked issue cards */
+
+.cl-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-surface);
+}
+
+.cl-link-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cl-link-relationship {
+  color: var(--cl-text-secondary);
+  text-transform: capitalize;
+}
+
+.cl-link-key {
+  font-weight: 650;
+  color: var(--cl-primary);
+}
+
+.cl-link-summary {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cl-link-explanation {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+
+/* Comments */
+
+.cl-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+}
+
+.cl-comment + .cl-comment {
+  border-top: 1px solid var(--cl-border);
+}
+
+.cl-comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-comment-meta strong {
+  color: var(--cl-text);
+  font-weight: 600;
+}

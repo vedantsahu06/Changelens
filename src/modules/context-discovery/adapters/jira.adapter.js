@@ -26,14 +26,27 @@ export class JiraContextAdapter {
       'resolutiondate'
     ].join(',');
 
-    const response = await api.asUser().requestJira(
-      route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
-      {
-        headers: {
-          Accept: 'application/json'
+    // The issue and its comments are independent requests, so fetch them
+    // concurrently. A comment failure degrades the context; it never blocks
+    // the issue itself.
+    const [response, comments] = await Promise.all([
+      api.asUser().requestJira(
+        route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
+        {
+          headers: {
+            Accept: 'application/json'
+          }
         }
-      }
-    );
+      ),
+
+      this.getComments(issueKey).catch(error => ({
+        status: 'failed',
+        items: [],
+        total: null,
+        complete: false,
+        error: error.message
+      }))
+    ]);
 
     if (!response.ok) {
       throw new Error(
@@ -43,20 +56,6 @@ export class JiraContextAdapter {
 
     const issue = await response.json();
     const f = issue.fields;
-
-    let comments;
-
-    try {
-      comments = await this.getComments(issueKey);
-    } catch (error) {
-      comments = {
-        status: 'failed',
-        items: [],
-        total: null,
-        complete: false,
-        error: error.message
-      };
-    }
 
     return {
       source: 'jira',

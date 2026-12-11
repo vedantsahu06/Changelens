@@ -79,3 +79,60 @@ test('historical knowledge returns resolved look-alike issues', async () => {
     ['CL-90']
   );
 });
+
+function withLatency(routes, ms, tracker) {
+  return routes.map(([matcher, responder]) => [
+    matcher,
+    async request => {
+      tracker.inFlight += 1;
+      tracker.max = Math.max(tracker.max, tracker.inFlight);
+      await new Promise(resolve => setTimeout(resolve, ms));
+      tracker.inFlight -= 1;
+      return typeof responder === 'function' ? responder(request) : responder;
+    }
+  ]);
+}
+
+test('independent sources are collected concurrently', async () => {
+  const site = createSite();
+  const tracker = { inFlight: 0, max: 0 };
+
+  installForge(withLatency(site.routes(), 15, tracker));
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.equal(snapshot.validation.graphIntegrity, 'passed');
+  // Teamwork Graph, four issue-graph relationships, traversal and
+  // Confluence all start together, plus issue and comments in parallel.
+  assert.ok(tracker.max >= 6, `max in-flight was ${tracker.max}`);
+});
+
+test('a failing source degrades the snapshot without aborting discovery', async () => {
+  const site = createSite();
+  const routes = site.routes();
+  routes.unshift(['/wiki/rest/api/search', () => { throw new Error('Confluence down'); }]);
+
+  installForge(routes);
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.equal(snapshot.sources.confluence.status, 'failed');
+  assert.equal(snapshot.context.confluence, null);
+  assert.ok(snapshot.warnings.some(w =>
+    w.source === 'confluence' && w.code === 'COLLECTION_FAILED' && w.message === 'Confluence down'
+  ));
+  assert.equal(snapshot.sources.jiraServiceManagement.status !== 'failed', true);
+  assert.equal(snapshot.context.dependencyTraversal.issues.length, 4);
+});
+
+test('comment retrieval failure does not block issue collection', async () => {
+  const site = createSite();
+  const routes = site.routes();
+  routes.unshift([/\/comment/, { ok: false, status: 500, json: async () => ({}), text: async () => '' }]);
+
+  installForge(routes);
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.equal(snapshot.context.jira.issue.key, 'CL-1');
+  assert.equal(snapshot.context.jira.comments.status, 'failed');
+  assert.ok(snapshot.warnings.some(w => w.source === 'jira.comments'));
+});

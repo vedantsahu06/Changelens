@@ -530,7 +530,13 @@ function buildRelatedWorkFindings(matches, changeKey) {
 
     } else {
 
-      title = `Open related ${kind}: ${record.key} ${record.summary || ''}`.trim();
+      const inferred = record.relationship === RECORD_RELATIONSHIP.INFERRED;
+
+      // Only an unresolved record is "open"; a resolved one is a recent
+      // related record (often useful for its recorded fix).
+      title = unresolved
+        ? `Open related ${kind}: ${record.key} ${record.summary || ''}`.trim()
+        : `${inferred ? 'Similar' : 'Related'} ${kind} raised after this change: ${record.key} ${record.summary || ''}`.trim();
 
       const link = record.relationship === RECORD_RELATIONSHIP.INFERRED
         ? 'is similar to this change (not linked in Jira)'
@@ -541,11 +547,12 @@ function buildRelatedWorkFindings(matches, changeKey) {
       description =
         `${record.key} ${link} and was created after the change` +
         (age ? ` (${age})` : '') +
-        `, so it is current work rather than a past failure. It is ${facts}.`;
+        `, so it is ${unresolved ? 'current' : 'recent'} work rather than a past failure. It is ${facts}.` +
+        (record.resolutionStatement ? ` Recorded fix: ${record.resolutionStatement}.` : '');
 
       recommendation = unresolved
         ? `Check whether ${record.key} is caused by or affects this change before release.`
-        : `Review how ${record.key} was resolved in case it affects this change.`;
+        : `Check that this change keeps the fix for ${record.key} in place${record.lessons?.[0] ? ` (lesson: ${record.lessons[0].replace(/[.]+$/, '')})` : ''}.`;
 
     }
 
@@ -567,9 +574,11 @@ function buildRelatedWorkFindings(matches, changeKey) {
 
       recommendation,
 
-      lesson: null,
+      lesson: record.lessons?.[0] || null,
 
-      fixStatement: null,
+      fixStatement: record.resolutionStatement || null,
+
+      rootCauseStatement: record.rootCauseStatement || null,
 
       preventionCheckIds: [],
 

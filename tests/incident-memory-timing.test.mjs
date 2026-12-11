@@ -281,3 +281,33 @@ test('Rovo summary uses plain risk wording, never internal risk values', () => {
   assert.equal(unknown.summary.relatedRisk, 'None found');
 
 });
+
+
+test('a resolved bug raised after the change is not called open, and keeps its fix', () => {
+
+  const result = analyze(platSnapshot({
+    relationship: 'relates to',
+    bugCreatedOffset: -1,
+    bugStatus: 'Done',
+    bugStatusCategory: 'done',
+    bugDescription: [
+      'Customers were charged twice.',
+      'Root cause: The retry handler resent the charge without an idempotency key.',
+      'Fix: Added idempotency keys to payment retries.',
+      'Lessons learned: Always use idempotency keys for payment retries.'
+    ].join('\n')
+  }));
+
+  const finding = result.findings.find(item => item.category === 'open-related-bug');
+
+  assert.match(finding.title, /^Related bug raised after this change: PLAT-33511/);
+  assert.doesNotMatch(finding.title, /^Open/);
+  assert.match(finding.description, /recent work rather than a past failure/);
+  assert.match(finding.description, /resolved as Fixed/);
+  assert.match(finding.description, /Recorded fix: Added idempotency keys to payment retries\./);
+  assert.equal(finding.fixStatement, 'Added idempotency keys to payment retries');
+  assert.equal(finding.rootCauseStatement, 'The retry handler resent the charge without an idempotency key');
+  assert.equal(finding.lesson, 'Always use idempotency keys for payment retries.');
+  assert.match(finding.recommendation, /keeps the fix for PLAT-33511 in place \(lesson: Always use idempotency keys for payment retries\)\.$/);
+
+});

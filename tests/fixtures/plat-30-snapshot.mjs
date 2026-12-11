@@ -24,7 +24,8 @@ export function platSnapshot({
   bugCreatedOffset = 0,
   bugStatus = 'To Do',
   bugStatusCategory = 'new',
-  bugPriority = 'Critical'
+  bugPriority = 'Critical',
+  bugDescription = ''
 } = {}) {
 
   const base = createSnapshot();
@@ -70,7 +71,7 @@ export function platSnapshot({
             id: '33511',
             depth: 1,
             summary: 'Bug in prod',
-            description: '',
+            description: bugDescription,
             issueType: 'Bug',
             status: bugStatus,
             statusCategory: bugStatusCategory,

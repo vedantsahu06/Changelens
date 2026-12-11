@@ -28,12 +28,58 @@ const STOP_WORDS = new Set([
 ]);
 
 
-function tokenize(value = '') {
+/**
+ * Common English and boilerplate words that carry no meaning on their own.
+ * They are kept separate from the domain-specific list above so it is
+ * clear which words were chosen for engineering reasons.
+ */
+const COMMON_WORDS = [
+  'about', 'above', 'again', 'all', 'also', 'any', 'because', 'below',
+  'between', 'both', 'but', 'can', 'cannot', 'currently', 'did', 'does',
+  'done', 'each', 'etc', 'even', 'every', 'get', 'gets', 'got', 'had',
+  'has', 'here', 'how', 'its', 'just', 'like', 'made', 'make', 'many',
+  'may', 'might', 'more', 'most', 'much', 'need', 'needed', 'needs',
+  'new', 'now', 'one', 'only', 'other', 'our', 'out', 'over', 'per',
+  'please', 'same', 'see', 'some', 'still', 'such', 'than', 'then',
+  'there', 'they', 'their', 'them', 'thing', 'things', 'two', 'use',
+  'used', 'uses', 'very', 'via', 'what', 'while', 'who', 'why', 'within',
+  'without', 'yet', 'you', 'your',
 
-  return String(value)
-    .toLowerCase()
-    .match(/[a-z][a-z0-9-]{2,39}/g) || [];
+  // Ticket template boilerplate.
+  'steps', 'reproduce', 'expected', 'actual', 'description', 'summary',
+  'acceptance', 'criteria',
+
+  // Fragments of URLs pasted into descriptions.
+  'http', 'https', 'www', 'com', 'org', 'net', 'html', 'atlassian',
+  'browse', 'wiki'
+];
+
+for (const word of COMMON_WORDS) {
+  STOP_WORDS.add(word);
 }
+
+/**
+ * Lower-cases `value` and splits it into candidate terms: a letter followed
+ * by letters, digits or hyphens (3 to 40 characters). Hyphens left at the
+ * end of a token ("timeout-" from "timeout- related") are trimmed.
+ */
+export function tokenize(value = '') {
+
+  return (
+    String(value)
+      .toLowerCase()
+      .match(/[a-z][a-z0-9-]{2,39}/g) || []
+  )
+    .map(term => term.replace(/-+$/, ''))
+    .filter(term => term.length >= 3);
+}
+
+/**
+ * How many times one term may count from a single field. Without a cap a
+ * long description that repeats a word drowns out the summary, labels and
+ * components, which describe the change far better.
+ */
+const MAX_OCCURRENCES_PER_FIELD = 2;
 
 
 export class KeywordExtractionService {
@@ -44,11 +90,21 @@ export class KeywordExtractionService {
 
     const addTerms = (value, weight, source) => {
 
+      const occurrences = new Map();
+
       for (const term of tokenize(value)) {
 
         if (STOP_WORDS.has(term)) {
           continue;
         }
+
+        const seen = occurrences.get(term) || 0;
+
+        if (seen >= MAX_OCCURRENCES_PER_FIELD) {
+          continue;
+        }
+
+        occurrences.set(term, seen + 1);
 
         const existing = terms.get(term) || {
           term,

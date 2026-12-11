@@ -22,3 +22,7 @@ export {
 export {
   INCIDENT_MEMORY_VERSION
 } from './config/incident-memory.config.js';
+
+export {
+  ResolutionKnowledgeRepository
+} from './repositories/resolution-knowledge.repository.js';

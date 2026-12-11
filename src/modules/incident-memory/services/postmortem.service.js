@@ -59,15 +59,44 @@ export function detectPostmortemMarker(document) {
  * @param snapshot       The M0 context snapshot.
  * @param change         The change profile.
  * @param relevantKeys   Keys of relevant historical records.
+ * @param supplementalDocuments  Postmortem pages found by M2's own
+ *        targeted search (see adapters/postmortem-search.adapter.js).
  */
-export function identifyPostmortems(snapshot, change, relevantKeys) {
+export function identifyPostmortems(
+  snapshot,
+  change,
+  relevantKeys,
+  supplementalDocuments = []
+) {
 
-  const documents = snapshot?.context?.confluence?.documents || [];
+  const documents = [];
+
+  const seenIds = new Set();
+
+  for (const document of snapshot?.context?.confluence?.documents || []) {
+
+    if (!document?.id || seenIds.has(String(document.id))) continue;
+
+    seenIds.add(String(document.id));
+
+    documents.push({ document, source: 'context-snapshot' });
+
+  }
+
+  for (const document of supplementalDocuments || []) {
+
+    if (!document?.id || seenIds.has(String(document.id))) continue;
+
+    seenIds.add(String(document.id));
+
+    documents.push({ document, source: 'incident-memory-search' });
+
+  }
 
   const postmortems = [];
 
 
-  for (const document of documents) {
+  for (const { document, source } of documents) {
 
     if (!document?.id) continue;
 
@@ -116,6 +145,11 @@ export function identifyPostmortems(snapshot, change, relevantKeys) {
       id: String(document.id),
 
       nodeId: `document:confluence:${document.id}`,
+
+      // Pages found by M2's own search are not part of the M0 graph.
+      source,
+
+      inContextGraph: source === 'context-snapshot',
 
       title: document.title || 'Untitled document',
 

@@ -268,3 +268,145 @@ export const STOP_WORDS = new Set([
   'after', 'before', 'during', 'following', 'caused', 'cause',
   'description', 'summary', 'none', 'null', 'undefined'
 ]);
+
+
+/**
+ * Patterns identifying an explicitly written fix / resolution statement.
+ */
+export const RESOLUTION_STATEMENT =
+  /\b(?:fix(?:ed)?|resolution|resolved by|solution|mitigation|mitigated by|workaround|remediation)\b\s*(?:was|is|:|-|–|—)\s*([^.\n]{10,240})/i;
+
+
+/**
+ * Words that indicate a connected work item is a verification activity
+ * (a test, safeguard or validation) rather than ordinary work.
+ */
+export const VERIFICATION_MARKERS =
+  /\b(tests?|testing|regression|verify|verification|validate|validation|safeguards?|guard|monitoring|alerting|chaos|load test)\b/i;
+
+
+/**
+ * Priorities and severities that represent a high-impact incident.
+ */
+export const HIGH_IMPACT_LEVELS = new Set([
+  'highest',
+  'critical',
+  'blocker',
+  'sev-1',
+  'sev1',
+  'sev 1',
+  'p1',
+  'p0',
+  '1'
+]);
+
+
+/**
+ * Records newer than this many days are labelled "recent".
+ */
+export const RECENT_DAYS = 180;
+
+
+/**
+ * Synonym groups. Words in the same group are compared as one concept so
+ * that "double charge" and "duplicate payment" are recognised as related
+ * wording. Each group maps to its first entry.
+ */
+export const SYNONYM_GROUPS = [
+  ['duplicate', 'double', 'twice', 'duplicated', 'repeated'],
+  ['retry', 'reattempt', 'resend', 'resubmit', 'retrying'],
+  ['timeout', 'time-out', 'timed-out', 'deadline'],
+  ['payment', 'charge', 'billing', 'checkout'],
+  ['outage', 'downtime', 'unavailable', 'unavailability'],
+  ['customer', 'user', 'client', 'shopper'],
+  ['overload', 'saturation', 'throttling', 'congestion'],
+  ['database', 'db', 'datastore'],
+  ['idempotency', 'idempotent', 'idempotence'],
+  ['lock', 'locking', 'mutex'],
+  ['latency', 'slow', 'slowness', 'delay']
+];
+
+
+/**
+ * Concrete prevention checks for each failure mechanism.
+ *
+ * When a mechanism recurs in history and also appears in the change, M2
+ * proposes the matching check. Each check describes what to verify and
+ * what passing evidence looks like, so M3 (governance) can turn it into
+ * an obligation and S2 (verification) can confirm it.
+ */
+export const PREVENTION_CATALOGUE = Object.freeze({
+
+  timeout: {
+    title: 'Timeout handling test',
+    check: 'Simulate slow and timed-out downstream calls and confirm the change uses bounded timeouts and returns a defined error instead of hanging.',
+    evidence: 'Passing automated test that injects downstream timeouts.'
+  },
+
+  retry: {
+    title: 'Retry policy test',
+    check: 'Verify retries are bounded (maximum attempts), use exponential backoff with jitter, and are never applied to non-retryable errors.',
+    evidence: 'Passing test or reviewed configuration showing retry limits and backoff.'
+  },
+
+  'duplicate-processing': {
+    title: 'Idempotency regression test',
+    check: 'Replay the same request several times, including after a timeout, and assert that exactly one side effect (for example one charge or one record) is produced.',
+    evidence: 'Passing idempotency regression test covering repeated and timed-out requests.'
+  },
+
+  concurrency: {
+    title: 'Concurrent request test',
+    check: 'Send identical requests in parallel and assert that only one result is committed and no race condition corrupts state.',
+    evidence: 'Passing concurrency test with parallel identical requests.'
+  },
+
+  locking: {
+    title: 'Transaction locking test',
+    check: 'Exercise the change under lock contention and confirm correct isolation, no deadlocks, and handled lock timeouts.',
+    evidence: 'Passing test under contention or reviewed transaction design.'
+  },
+
+  overload: {
+    title: 'Load and backpressure test',
+    check: 'Run the change at expected peak load including retry traffic and confirm rate limiting, backpressure or circuit breaking prevents overload.',
+    evidence: 'Load test results at or above expected peak.'
+  },
+
+  network: {
+    title: 'Network fault injection test',
+    check: 'Inject packet loss, latency and connection resets and confirm the change recovers without data loss.',
+    evidence: 'Fault-injection test results.'
+  },
+
+  'external-dependency': {
+    title: 'Dependency failure test',
+    check: 'Simulate the external dependency being unavailable or erroring and confirm fallback behaviour, circuit breaking and alerting.',
+    evidence: 'Passing test with the dependency stubbed to fail, plus an alert definition.'
+  },
+
+  'resource-exhaustion': {
+    title: 'Resource limit soak test',
+    check: 'Run a sustained soak test and monitor memory, connections and pool usage for leaks or exhaustion.',
+    evidence: 'Soak test results with resource metrics.'
+  },
+
+  configuration: {
+    title: 'Configuration validation check',
+    check: 'Validate configuration changes automatically before deployment and roll them out progressively.',
+    evidence: 'CI configuration validation and a staged rollout plan.'
+  },
+
+  'data-consistency': {
+    title: 'Data reconciliation check',
+    check: 'After failure scenarios, reconcile affected records and confirm no inconsistent or lost updates remain.',
+    evidence: 'Reconciliation query or job results.'
+  },
+
+  deployment: {
+    title: 'Rollback readiness check',
+    check: 'Confirm a tested rollback path or feature flag exists for this change.',
+    evidence: 'Documented and rehearsed rollback or feature flag.'
+  }
+
+});

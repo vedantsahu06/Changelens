@@ -46,8 +46,22 @@ import {
 
 import {
   rankRecords,
+  resolveWeights,
   FIX_EFFECTIVENESS
 } from './similarity.service.js';
+
+import {
+  buildPreventionActions
+} from './prevention.service.js';
+
+import {
+  buildResolutionKnowledge,
+  detectRecurrences
+} from './resolution-knowledge.service.js';
+
+import {
+  buildResolutionStrategy
+} from './resolution-strategy.service.js';
 
 import {
   detectRootCausePatterns,
@@ -62,17 +76,13 @@ import {
   buildEvidence,
   buildFindings,
   compareSeverity,
-  recordEvidenceId,
-  documentEvidenceId
+  recordEvidenceId
 } from './finding-builder.service.js';
 
 import {
   buildGraphOverlay
 } from './graph-overlay.service.js';
 
-import {
-  detectMechanisms
-} from './text-analysis.service.js';
 
 
 export const INCIDENT_MEMORY_MODULE_ID = 'M2';
@@ -127,6 +137,16 @@ function serializeMatch({ record, similarity }) {
 
     rootCauseStatement: record.rootCauseStatement,
 
+    fixStatement: record.resolutionStatement,
+
+    lessons: record.lessons,
+
+    highImpact: record.highImpact,
+
+    ageDays: record.ageDays,
+
+    recent: record.recent,
+
     pullRequests: record.pullRequests,
 
     relevanceScore: similarity.score,
@@ -151,109 +171,6 @@ function serializeMatch({ record, similarity }) {
 
 
 /**
- * Builds the logical Resolution Knowledge Graph relationships that M2 can
- * support from the snapshot. They are returned in module data only and
- * are not persisted or merged into the M0 graph.
- */
-function buildResolutionRelationships({
-  change,
-  matches,
-  patterns,
-  postmortems
-}) {
-
-  const relationships = [];
-
-
-  for (const { record, similarity } of matches) {
-
-    if (record.relationship === RECORD_RELATIONSHIP.INFERRED) {
-
-      relationships.push({
-        type: 'SIMILAR_TO',
-        source: change.nodeId,
-        target: record.nodeId,
-        basis: 'inferred',
-        relevanceScore: similarity.score,
-        evidenceRefs: [recordEvidenceId(record.key)]
-      });
-
-    }
-
-
-    if (similarity.effectiveness === FIX_EFFECTIVENESS.EFFECTIVE) {
-
-      for (const pr of record.pullRequests) {
-
-        relationships.push({
-          type: 'IMPLEMENTED_IN',
-          source: record.nodeId,
-          target: pr.nodeId,
-          basis: 'explicit',
-          evidenceRefs: [recordEvidenceId(record.key)]
-        });
-
-      }
-
-    }
-
-  }
-
-
-  // CAUSED_BY is only emitted when the record contains a written
-  // root-cause statement that names the mechanism. A mechanism that is
-  // merely mentioned somewhere in the text is not treated as a cause.
-
-  const patternIds = new Set(patterns.map(pattern => pattern.id));
-
-  for (const { record } of matches) {
-
-    if (!record.rootCauseStatement) continue;
-
-    for (const mechanism of detectMechanisms(record.rootCauseStatement)) {
-
-      if (!patternIds.has(mechanism)) continue;
-
-      relationships.push({
-        type: 'CAUSED_BY',
-        source: record.nodeId,
-        target: `mechanism:${mechanism}`,
-        basis: 'root-cause-statement',
-        statement: record.rootCauseStatement,
-        evidenceRefs: [recordEvidenceId(record.key)]
-      });
-
-    }
-
-  }
-
-
-  for (const postmortem of postmortems) {
-
-    for (const key of postmortem.mentionedRecordKeys) {
-
-      relationships.push({
-        type: 'DOCUMENTED_IN',
-        source: `issue:${key}`,
-        target: postmortem.nodeId,
-        basis: 'explicit-text-mention',
-        evidenceRefs: [
-          recordEvidenceId(key),
-          documentEvidenceId(postmortem.id)
-        ]
-      });
-
-    }
-
-  }
-
-
-  return relationships;
-
-}
-
-
-/**
  * Builds the compact Overview summary.
  */
 function buildSummary({
@@ -261,7 +178,10 @@ function buildSummary({
   matches,
   patterns,
   postmortems,
-  coverage
+  coverage,
+  prevention,
+  strategy,
+  recurrences
 }) {
 
   const riskFindings = findings.filter(
@@ -335,6 +255,23 @@ function buildSummary({
 
     relevantPostmortems: postmortems.length,
 
+    recurrencesAfterFix: recurrences.length,
+
+    preventionChecks: prevention.checks.length,
+
+    preventionChecksWithoutEvidence: prevention.checks.filter(
+      check => check.coverage.status === 'no-evidence-found'
+    ).length,
+
+    topPreventionCheck: prevention.checks[0]?.title || null,
+
+    topLesson:
+      prevention.documentedActions.find(action => action.appliesToChange)?.text ||
+      prevention.documentedActions[0]?.text ||
+      null,
+
+    resolutionStrategy: strategy.mode,
+
     findingCount: findings.length
 
   };
@@ -379,10 +316,21 @@ function failedResult(snapshotId, errors, startedAt) {
  * @param {object} params
  * @param {object} params.snapshot    Validated M0 context snapshot.
  * @param {string} params.snapshotId  Identity of the persisted snapshot.
+ * @param {Array}  [params.supplementalDocuments]  Postmortem pages found
+ *        by M2's targeted search (optional).
+ * @param {object} [params.supplementalSearch]  Status of that search.
+ * @param {object} [params.weights]   Optional similarity weights, for
+ *        calibration. Invalid weights fall back to the defaults.
  * @returns A module result following the shared contract.
  * @throws IncidentMemoryInputError when the snapshot identity is invalid.
  */
-export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
+export function analyzeIncidentMemory({
+  snapshot,
+  snapshotId,
+  supplementalDocuments = [],
+  supplementalSearch = null,
+  weights = null
+} = {}) {
 
   const startedAt = Date.now();
 
@@ -420,7 +368,9 @@ export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
 
   // 4. Hybrid similarity ranking.
 
-  const ranked = rankRecords(change, extraction.records);
+  const activeWeights = resolveWeights(weights);
+
+  const ranked = rankRecords(change, extraction.records, activeWeights);
 
   const relevant = ranked.filter(isRelevantMatch);
 
@@ -437,19 +387,50 @@ export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
   const postmortems = identifyPostmortems(
     snapshot,
     change,
-    matches.map(({ record }) => record.key)
+    matches.map(({ record }) => record.key),
+    supplementalDocuments
   );
 
 
-  // 7. Evidence, findings and graph overlay.
+  // 7. Prevention actions, recurrence after fixes and fix strategy.
+
+  const prevention = buildPreventionActions({
+    change,
+    matches,
+    patterns,
+    postmortems
+  });
+
+  const recurrences = detectRecurrences(matches);
+
+  const strategy = buildResolutionStrategy({
+    change,
+    matches,
+    recurrences
+  });
+
+  const knowledge = buildResolutionKnowledge({
+    change,
+    matches,
+    patterns,
+    postmortems,
+    recurrences,
+    strategy
+  });
+
+
+  // 8. Evidence, findings and graph overlay.
 
   const evidence = buildEvidence(matches, postmortems);
 
   const findings = buildFindings({
+    change,
     matches,
     patterns,
     postmortems,
-    coverage
+    coverage,
+    recurrences,
+    preventionChecks: prevention.checks
   });
 
   const { overlay, unresolvedNodeIds } = buildGraphOverlay({
@@ -483,12 +464,18 @@ export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
     );
   }
 
+  if (supplementalSearch && supplementalSearch.status !== 'collected') {
+    limitations.push(
+      `Targeted postmortem search was ${supplementalSearch.status}: postmortems that do not mention the change may be missing.`
+    );
+  }
+
   limitations.push(
-    'Semantic similarity is lexical (shared wording); embedding-based semantic search is not available.'
+    'Semantic similarity uses TF-IDF over words, phrases and synonyms; embedding-based semantic search is not available.'
   );
 
 
-  // 8. Contract-compliant result.
+  // 9. Contract-compliant result.
 
   return createModuleResult({
 
@@ -505,7 +492,10 @@ export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
       matches,
       patterns,
       postmortems,
-      coverage
+      coverage,
+      prevention,
+      strategy,
+      recurrences
     }),
 
     findings,
@@ -546,17 +536,29 @@ export function analyzeIncidentMemory({ snapshot, snapshotId } = {}) {
 
       postmortems,
 
-      resolutionRelationships: buildResolutionRelationships({
-        change,
-        matches,
-        patterns,
-        postmortems
-      }),
+      preventionChecks: prevention.checks,
 
-      sourceCoverage: coverage.sources,
+      documentedPreventionActions: prevention.documentedActions,
+
+      recurrencesAfterFix: recurrences,
+
+      resolutionStrategy: strategy,
+
+      resolutionKnowledge: knowledge,
+
+      // Kept for backward compatibility with earlier consumers.
+      resolutionRelationships: knowledge.relationships,
+
+      sourceCoverage: {
+        ...coverage.sources,
+        ...(supplementalSearch
+          ? { postmortemSearch: supplementalSearch }
+          : {})
+      },
 
       scoring: {
-        weights: SIMILARITY_WEIGHTS,
+        weights: activeWeights,
+        defaultWeights: SIMILARITY_WEIGHTS,
         tiers: RELEVANCE_TIERS,
         note: 'Relevance scores rank historical records; they are not probabilities and do not prove causality.'
       }

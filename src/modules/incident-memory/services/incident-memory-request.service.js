@@ -43,8 +43,63 @@ function failure(code, message) {
 }
 
 
+/**
+ * Runs M2's targeted postmortem search for the relevant records of a
+ * first-pass result. Failures never fail the analysis: they are returned
+ * as a search status and reported as a limitation.
+ */
+async function searchPostmortems(adapter, snapshot, firstPass, logger) {
+
+  const keys = (firstPass.data?.historicalMatches || [])
+    .filter(match =>
+      match.recordType === 'INCIDENT' ||
+      match.explicitlyLinked ||
+      match.relevanceTier === 'strong'
+    )
+    .map(match => match.key);
+
+  const knownPageIds = (snapshot.context?.confluence?.documents || [])
+    .map(document => document?.id)
+    .filter(Boolean);
+
+  try {
+
+    const search = await adapter.search(keys, knownPageIds);
+
+    return {
+      documents: search.documents || [],
+      status: {
+        status: search.status,
+        searchedKeys: search.searchedKeys || [],
+        documentsFound: (search.documents || []).length
+      }
+    };
+
+  } catch (error) {
+
+    logger.warn?.(
+      '[ChangeLens M2] Postmortem search failed.',
+      error?.message
+    );
+
+    return {
+      documents: [],
+      status: {
+        status: 'failed',
+        searchedKeys: keys,
+        documentsFound: 0
+      }
+    };
+
+  }
+
+}
+
+
 export function createIncidentMemoryRequestHandler({
   snapshotRepository,
+  postmortemSearchAdapter = null,
+  knowledgeRepository = null,
   analyze = analyzeIncidentMemory,
   logger = console
 }) {
@@ -137,15 +192,65 @@ export function createIncidentMemoryRequestHandler({
 
     try {
 
-      const result = analyze({
+      let result = analyze({
         snapshot: stored.snapshot,
         snapshotId: stored.snapshotId
       });
 
+
+      // Second pass with postmortems found by M2's targeted search.
+
+      if (postmortemSearchAdapter && result.status !== 'failed') {
+
+        const search = await searchPostmortems(
+          postmortemSearchAdapter,
+          stored.snapshot,
+          result,
+          logger
+        );
+
+        result = analyze({
+          snapshot: stored.snapshot,
+          snapshotId: stored.snapshotId,
+          supplementalDocuments: search.documents,
+          supplementalSearch: search.status
+        });
+
+      }
+
+
+      // Persist the Resolution Knowledge Graph (best effort).
+
+      let knowledgePersistence = { status: 'not-configured' };
+
+      if (knowledgeRepository && result.status !== 'failed') {
+
+        try {
+
+          knowledgePersistence = await knowledgeRepository.save(
+            result,
+            accountId,
+            issueKey
+          );
+
+        } catch (error) {
+
+          logger.warn?.(
+            '[ChangeLens M2] Resolution knowledge was not persisted.',
+            error?.message
+          );
+
+          knowledgePersistence = { status: 'failed' };
+
+        }
+
+      }
+
       return {
         success: true,
         module: 'M2',
-        result
+        result,
+        knowledgePersistence
       };
 
     } catch (error) {

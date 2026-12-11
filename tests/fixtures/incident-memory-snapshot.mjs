@@ -102,6 +102,19 @@ export function createSnapshot(overrides = {}) {
             labels: [],
             components: [],
             linkedIssues: []
+          },
+          {
+            key: 'PAY-13',
+            id: '10013',
+            depth: 1,
+            summary: 'Add payment retry regression tests',
+            description: 'Cover retry limits and backoff.',
+            issueType: 'Task',
+            status: 'In Progress',
+            statusCategory: 'indeterminate',
+            labels: ['payments'],
+            components: [],
+            linkedIssues: []
           }
         ],
         relationships: []
@@ -119,6 +132,8 @@ export function createSnapshot(overrides = {}) {
             status: 'Resolved',
             statusCategory: 'done',
             resolution: 'Done',
+            createdAt: '2026-01-10T10:00:00.000Z',
+            resolvedAt: '2026-01-20T10:00:00.000Z',
             priority: 'High',
             severity: { value: 'Sev-1' },
             labels: ['payments'],
@@ -136,6 +151,7 @@ export function createSnapshot(overrides = {}) {
             status: 'Investigating',
             statusCategory: 'indeterminate',
             resolution: null,
+            createdAt: '2026-05-02T10:00:00.000Z',
             priority: 'Highest',
             labels: ['payments', 'retry'],
             projectKey: 'OPS',
@@ -242,6 +258,7 @@ export function createSnapshot(overrides = {}) {
         node('issue:PAY-10', 'ISSUE'),
         node('issue:PAY-11', 'ISSUE'),
         node('issue:PAY-12', 'ISSUE'),
+        node('issue:PAY-13', 'ISSUE'),
         node('issue:OPS-1', 'INCIDENT'),
         node('issue:OPS-2', 'INCIDENT'),
         node('issue:OPS-3', 'INCIDENT'),

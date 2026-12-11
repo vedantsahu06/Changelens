@@ -18,6 +18,8 @@ import {
 
 import {
   tokenize,
+  termList,
+  termFrequencies,
   detectMechanisms,
   extractRootCauseStatement,
   extractLessons,
@@ -622,6 +624,8 @@ test('Similar wording alone is flagged as insufficient evidence', () => {
     recordType: 'HISTORICAL_ISSUE',
     summary: 'Payment requests page',
     tokens: tokenize('payment requests automatic gateway'),
+    terms: termFrequencies(termList('payment requests automatic gateway')),
+    summaryTerms: termFrequencies(termList('Payment requests page')),
     mechanisms: [],
     technologies: [],
     labels: [],

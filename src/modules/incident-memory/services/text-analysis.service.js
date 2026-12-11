@@ -12,8 +12,23 @@ import {
   STOP_WORDS,
   LESSON_MARKERS,
   ROOT_CAUSE_STATEMENT,
+  RESOLUTION_STATEMENT,
+  SYNONYM_GROUPS,
   LIMITS
 } from '../config/incident-memory.config.js';
+
+
+// Maps every synonym to the canonical (first) word of its group.
+
+const CANONICAL = new Map();
+
+for (const group of SYNONYM_GROUPS) {
+
+  for (const word of group) {
+    CANONICAL.set(word, group[0]);
+  }
+
+}
 
 
 /**
@@ -54,19 +69,20 @@ function normalizeToken(token) {
 
 
 /**
- * Splits text into a set of meaningful lowercase words.
+ * Splits text into an ordered list of meaningful, canonical words.
  *
- * Issue keys (for example "CL-12") are excluded so that two records are
- * not considered similar merely because they mention ticket identifiers.
+ * - Issue keys (for example "CL-12") are excluded so that two records
+ *   are not considered similar merely because they mention tickets.
+ * - Synonyms are mapped to one canonical word ("double" -> "duplicate").
  */
-export function tokenize(text) {
+export function tokenList(text) {
 
   const words =
     toText(text)
       .toLowerCase()
-      .match(/[a-z][a-z0-9-]{2,39}/g) || [];
+      .match(/[a-z][a-z0-9-]{1,39}/g) || [];
 
-  const tokens = new Set();
+  const tokens = [];
 
   for (const word of words) {
 
@@ -78,11 +94,129 @@ export function tokenize(text) {
       continue;
     }
 
-    tokens.add(normalizeToken(word));
+    const normalized = normalizeToken(word);
+
+    const canonical =
+      CANONICAL.get(word) ||
+      CANONICAL.get(normalized) ||
+      normalized;
+
+    // Keep two-letter words only when they are known synonyms ("db").
+
+    if (canonical.length < 3) {
+      continue;
+    }
+
+    tokens.push(canonical);
 
   }
 
   return tokens;
+
+}
+
+
+/**
+ * Returns the set of meaningful canonical words in a text.
+ */
+export function tokenize(text) {
+
+  return new Set(tokenList(text));
+
+}
+
+
+/**
+ * Returns the weighted terms of a text: canonical words plus adjacent
+ * word pairs ("payment timeout"). Pairs capture short phrases, which
+ * makes matches on the same problem description stronger than matches
+ * on scattered shared words.
+ */
+export function termList(text) {
+
+  const tokens = tokenList(text);
+
+  const terms = [...tokens];
+
+  for (let index = 0; index < tokens.length - 1; index++) {
+
+    if (tokens[index] !== tokens[index + 1]) {
+      terms.push(`${tokens[index]} ${tokens[index + 1]}`);
+    }
+
+  }
+
+  return terms;
+
+}
+
+
+/**
+ * Counts how often each term occurs.
+ */
+export function termFrequencies(terms) {
+
+  const counts = new Map();
+
+  for (const term of terms) {
+    counts.set(term, (counts.get(term) || 0) + 1);
+  }
+
+  return counts;
+
+}
+
+
+/**
+ * Cosine similarity of two TF-IDF weighted term vectors.
+ *
+ * @param left   Map of term -> count
+ * @param right  Map of term -> count
+ * @param idf    Function returning the inverse document frequency of a term
+ */
+export function tfidfCosine(left, right, idf) {
+
+  if (left.size === 0 && right.size === 0) {
+    return null;
+  }
+
+  if (left.size === 0 || right.size === 0) {
+    return 0;
+  }
+
+  let dot = 0;
+
+  let leftNorm = 0;
+
+  let rightNorm = 0;
+
+  for (const [term, count] of left) {
+
+    const weight = (1 + Math.log(count)) * idf(term);
+
+    leftNorm += weight * weight;
+
+    const other = right.get(term);
+
+    if (other) {
+      dot += weight * (1 + Math.log(other)) * idf(term);
+    }
+
+  }
+
+  for (const [term, count] of right) {
+
+    const weight = (1 + Math.log(count)) * idf(term);
+
+    rightNorm += weight * weight;
+
+  }
+
+  if (leftNorm === 0 || rightNorm === 0) {
+    return 0;
+  }
+
+  return dot / Math.sqrt(leftNorm * rightNorm);
 
 }
 
@@ -181,6 +315,23 @@ function truncateSentence(sentence) {
 export function extractRootCauseStatement(text) {
 
   const match = toText(text).match(ROOT_CAUSE_STATEMENT);
+
+  if (!match) {
+    return null;
+  }
+
+  return truncateSentence(match[1].trim());
+
+}
+
+
+/**
+ * Extracts an explicitly written fix or resolution statement, if any
+ * (for example "Fix: added idempotency keys to retries").
+ */
+export function extractResolutionStatement(text) {
+
+  const match = toText(text).match(RESOLUTION_STATEMENT);
 
   if (!match) {
     return null;

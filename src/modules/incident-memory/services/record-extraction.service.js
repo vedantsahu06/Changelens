@@ -15,16 +15,40 @@
 
 import {
   FAILURE_ISSUE_TYPES,
+  HIGH_IMPACT_LEVELS,
+  VERIFICATION_MARKERS,
+  RECENT_DAYS,
   LIMITS
 } from '../config/incident-memory.config.js';
 
 import {
   tokenize,
+  termList,
+  termFrequencies,
   detectMechanisms,
   detectTechnologies,
   extractRootCauseStatement,
+  extractResolutionStatement,
+  extractLessons,
   toText
 } from './text-analysis.service.js';
+
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+
+/**
+ * Parses an ISO timestamp, returning null for missing or invalid values.
+ */
+export function parseTime(value) {
+
+  if (!value) return null;
+
+  const time = Date.parse(value);
+
+  return Number.isFinite(time) ? time : null;
+
+}
 
 
 /**
@@ -174,6 +198,42 @@ export function buildChangeProfile(snapshot) {
   }
 
 
+  // Connected work items that already verify or safeguard a failure
+  // mechanism (for example "Add payment retry regression tests"). They
+  // show whether a proposed prevention check is already planned.
+
+  const verificationWork = [];
+
+  for (const item of traversal?.issues || []) {
+
+    if (!item?.key || item.key === issue.key) continue;
+
+    const issueType = String(item.issueType || '').toLowerCase();
+
+    if (FAILURE_ISSUE_TYPES.has(issueType)) continue;
+
+    const itemText = `${toText(item.summary)}\n${toText(item.description, 4000)}`;
+
+    if (!VERIFICATION_MARKERS.test(itemText) && issueType !== 'test') {
+      continue;
+    }
+
+    const mechanisms = detectMechanisms(itemText);
+
+    if (mechanisms.length === 0) continue;
+
+    verificationWork.push({
+      key: item.key,
+      nodeId: `issue:${item.key}`,
+      summary: item.summary || '',
+      status: item.status || null,
+      statusCategory: item.statusCategory || null,
+      mechanisms
+    });
+
+  }
+
+
   return {
 
     key: issue.key || null,
@@ -181,6 +241,12 @@ export function buildChangeProfile(snapshot) {
     nodeId: issue.key ? `issue:${issue.key}` : null,
 
     summary: issue.summary || '',
+
+    terms: termFrequencies(termList(text)),
+
+    summaryTerms: termFrequencies(termList(issue.summary)),
+
+    verificationWork,
 
     issueType: issue.issueType || null,
 
@@ -272,11 +338,37 @@ function createRecord({
     .join('\n');
 
 
+  const createdAt = parseTime(item.createdAt);
+
+  const ageDays =
+    createdAt === null
+      ? null
+      : Math.max(0, Math.floor((Date.now() - createdAt) / DAY_MS));
+
+  const severity = normalizeSeverity(item.severity);
+
+
   return {
 
     key: item.key,
 
     id: item.id || null,
+
+    terms: termFrequencies(termList(text)),
+
+    summaryTerms: termFrequencies(termList(item.summary)),
+
+    resolutionStatement: extractResolutionStatement(description),
+
+    lessons: extractLessons(description, 2),
+
+    ageDays,
+
+    recent: ageDays !== null && ageDays <= RECENT_DAYS,
+
+    highImpact:
+      HIGH_IMPACT_LEVELS.has(String(item.priority || '').toLowerCase()) ||
+      HIGH_IMPACT_LEVELS.has(String(severity || '').toLowerCase()),
 
     nodeId: `issue:${item.key}`,
 
@@ -302,7 +394,7 @@ function createRecord({
 
     priority: item.priority || null,
 
-    severity: normalizeSeverity(item.severity),
+    severity,
 
     projectKey: item.projectKey || item.project?.key || null,
 

@@ -12,7 +12,8 @@
  */
 
 import {
-  getMechanismLabel
+  getMechanismLabel,
+  detectMechanisms
 } from './text-analysis.service.js';
 
 import {
@@ -104,8 +105,13 @@ export function detectRootCausePatterns(change, rankedRecords) {
 
       ineffectiveFixes: count(FIX_EFFECTIVENESS.INEFFECTIVE),
 
+      // Only written root-cause statements that name this mechanism
+      // count as supporting evidence for it.
       rootCauseStatements: entries
-        .filter(entry => entry.record.rootCauseStatement)
+        .filter(entry =>
+          entry.record.rootCauseStatement &&
+          detectMechanisms(entry.record.rootCauseStatement).includes(mechanism)
+        )
         .slice(0, 3)
         .map(entry => ({
           key: entry.record.key,
@@ -119,10 +125,12 @@ export function detectRootCausePatterns(change, rankedRecords) {
   }
 
 
-  // Recurrence alerts first, then the most frequent patterns.
+  // Recurrence alerts first, then patterns backed by written root causes,
+  // then the most frequent patterns.
 
   return patterns.sort((a, b) =>
     Number(b.presentInChange) - Number(a.presentInChange) ||
+    b.rootCauseStatements.length - a.rootCauseStatements.length ||
     b.occurrences - a.occurrences ||
     a.id.localeCompare(b.id)
   );

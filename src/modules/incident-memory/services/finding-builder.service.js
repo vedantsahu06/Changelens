@@ -14,9 +14,16 @@
  *     resolved and explicitly linked       -> medium
  *     resolved otherwise                   -> low
  *     recorded fix was ineffective         -> raised by one level
+ *     high-impact or SLA-breaching record  -> raised by one level
+ *     (never above high)
+ *
+ *   Recurrence after fix (problem came back after a recorded fix)
+ *     shares a mechanism with the change   -> high
+ *     otherwise                            -> medium
  *
  *   Recurrence alert (pattern also present in the change)
- *     unresolved or ineffective prior fix  -> high
+ *     unresolved or ineffective prior fix,
+ *     or a written root cause names it     -> high
  *     otherwise                            -> medium
  *
  *   Relevant postmortem
@@ -179,6 +186,10 @@ function priorRecordSeverity(entry) {
     severity = raiseSeverity(severity);
   }
 
+  if (record.highImpact || record.slaBreached === true) {
+    severity = raiseSeverity(severity);
+  }
+
   return severity;
 
 }
@@ -227,9 +238,39 @@ function describeOutcome(similarity, record) {
 
 
 /**
+ * Prevention checks whose supporting records include the given key.
+ */
+function checksForRecord(preventionChecks, key) {
+
+  return preventionChecks.filter(check =>
+    check.sourceRecordKeys.includes(key)
+  );
+
+}
+
+
+function describeCoverage(check) {
+
+  switch (check.coverage.status) {
+
+    case 'implemented':
+      return ` Existing work appears to cover this: ${check.coverage.workItems.map(item => item.key).join(', ')} (done).`;
+
+    case 'planned':
+      return ` Planned in ${check.coverage.workItems.map(item => item.key).join(', ')}; confirm it covers this scenario.`;
+
+    default:
+      return ' No connected work covering this check was found.';
+
+  }
+
+}
+
+
+/**
  * Findings for previous incidents and prior failures.
  */
-function buildPriorRecordFindings(matches) {
+function buildPriorRecordFindings(matches, preventionChecks) {
 
   const findings = [];
 
@@ -255,6 +296,13 @@ function buildPriorRecordFindings(matches) {
 
     const isIncident = record.recordType === 'INCIDENT';
 
+    const checks = checksForRecord(preventionChecks, record.key);
+
+    const baseRecommendation =
+      similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED
+        ? `Confirm whether ${record.key} must be resolved before this change proceeds.`
+        : `Review how ${record.key} was resolved and confirm the fix still holds for this change.`;
+
     findings.push({
 
       id: `M2:${isIncident ? 'previous-incident' : 'prior-failure'}:${record.key}`,
@@ -273,9 +321,15 @@ function buildPriorRecordFindings(matches) {
       cautions: similarity.cautions,
 
       recommendation:
-        similarity.effectiveness === FIX_EFFECTIVENESS.UNRESOLVED
-          ? `Confirm whether ${record.key} must be resolved before this change proceeds.`
-          : `Review how ${record.key} was resolved and confirm the fix still holds for this change.`,
+        checks.length > 0
+          ? `${baseRecommendation} Prevention: ${checks.map(check => check.title).join('; ')}.`
+          : baseRecommendation,
+
+      lesson: record.lessons?.[0] || null,
+
+      fixStatement: record.resolutionStatement || null,
+
+      preventionCheckIds: checks.map(check => check.id),
 
       relationship: record.relationship,
 
@@ -297,7 +351,7 @@ function buildPriorRecordFindings(matches) {
 /**
  * Findings for recurring root-cause patterns present in the change.
  */
-function buildRecurrenceFindings(patterns, reportedKeys) {
+function buildRecurrenceFindings(patterns, reportedKeys, preventionChecks) {
 
   const findings = [];
 
@@ -313,6 +367,10 @@ function buildRecurrenceFindings(patterns, reportedKeys) {
       continue;
     }
 
+    const check = preventionChecks.find(
+      item => item.mechanism === pattern.id
+    );
+
     findings.push({
 
       id: `M2:recurrence:${pattern.id}`,
@@ -322,9 +380,13 @@ function buildRecurrenceFindings(patterns, reportedKeys) {
       title: `Recurring failure pattern: ${pattern.label}`,
 
       severity:
-        pattern.unresolvedRecords > 0 || pattern.ineffectiveFixes > 0
+        pattern.unresolvedRecords > 0 ||
+        pattern.ineffectiveFixes > 0 ||
+        pattern.rootCauseStatements.length > 0
           ? 'high'
           : 'medium',
+
+      documentedRootCauses: pattern.rootCauseStatements.length,
 
       description:
         `This change involves ${pattern.label.toLowerCase()}, which appears in ${pattern.occurrences} relevant historical records (${keys.slice(0, 5).join(', ')}).`,
@@ -337,8 +399,11 @@ function buildRecurrenceFindings(patterns, reportedKeys) {
         'Failure mechanisms are detected from recorded wording and should be confirmed by an engineer.'
       ],
 
-      recommendation:
-        `Add verification that this change handles ${pattern.label.toLowerCase()} safely, and review the referenced records before release.`,
+      recommendation: check
+        ? `${check.title}: ${check.check}${describeCoverage(check)}`
+        : `Add verification that this change handles ${pattern.label.toLowerCase()} safely, and review the referenced records before release.`,
+
+      preventionCheckIds: check ? [check.id] : [],
 
       relationship: 'INFERRED',
 
@@ -374,11 +439,18 @@ function buildPostmortemFindings(postmortems) {
         : 'medium',
 
     description:
-      postmortem.mentionedRecordKeys.length > 0
-        ? `Documents ${postmortem.mentionedRecordKeys.join(', ')}.`
-        : postmortem.mentionsChange
-          ? 'Mentions this change.'
-          : `Shares failure mechanisms with this change: ${postmortem.sharedMechanisms.join(', ')}.`,
+      (
+        postmortem.mentionedRecordKeys.length > 0
+          ? `Documents ${postmortem.mentionedRecordKeys.join(', ')}.`
+          : postmortem.mentionsChange
+            ? 'Mentions this change.'
+            : `Shares failure mechanisms with this change: ${postmortem.sharedMechanisms.join(', ')}.`
+      ) +
+      (postmortem.lessons.length > 0
+        ? ` Lesson: ${postmortem.lessons[0]}`
+        : ''),
+
+    lesson: postmortem.lessons[0] || null,
 
     explanation: postmortem.lessons,
 
@@ -495,20 +567,81 @@ function buildCoverageFindings(coverage) {
 
 
 /**
+ * Findings for problems that came back after a recorded fix.
+ */
+function buildRecurredAfterFixFindings(recurrences, change) {
+
+  const changeMechanisms = new Set(change.mechanisms);
+
+  return recurrences.map(recurrence => {
+
+    const sharedWithChange = recurrence.sharedMechanisms.some(
+      mechanism => changeMechanisms.has(mechanism)
+    );
+
+    return {
+
+      id: `M2:recurred-after-fix:${recurrence.laterKey}:${recurrence.earlierKey}`,
+
+      category: 'recurrence-after-fix',
+
+      title: `${recurrence.laterKey} recurred after the fix for ${recurrence.earlierKey}`,
+
+      severity: sharedWithChange ? 'high' : 'medium',
+
+      description:
+        `${recurrence.earlierKey} was resolved, but ${recurrence.laterKey} was raised later with the same failure mechanism (${recurrence.sharedMechanisms.join(', ')}) on connected components or services.`,
+
+      explanation: [
+        `${recurrence.earlierKey} resolved ${recurrence.earlierResolvedAt}`,
+        `${recurrence.laterKey} created ${recurrence.laterCreatedAt}`
+      ],
+
+      cautions: [
+        'Recurrence is inferred from dates, shared mechanisms and shared components or services.'
+      ],
+
+      recommendation:
+        `Do not rely on the fix for ${recurrence.earlierKey} alone; review why the problem returned in ${recurrence.laterKey}.`,
+
+      relationship: 'INFERRED',
+
+      evidenceRefs: [
+        recordEvidenceId(recurrence.laterKey),
+        recordEvidenceId(recurrence.earlierKey)
+      ],
+
+      graphNodeIds: [
+        `issue:${recurrence.laterKey}`,
+        `issue:${recurrence.earlierKey}`
+      ]
+
+    };
+
+  });
+
+}
+
+
+/**
  * Builds the complete, de-duplicated and ordered finding list.
  */
 export function buildFindings({
+  change,
   matches,
   patterns,
   postmortems,
-  coverage
+  coverage,
+  recurrences = [],
+  preventionChecks = []
 }) {
 
   const reportedKeys = new Set(matches.map(({ record }) => record.key));
 
   const all = [
-    ...buildRecurrenceFindings(patterns, reportedKeys),
-    ...buildPriorRecordFindings(matches),
+    ...buildRecurrenceFindings(patterns, reportedKeys, preventionChecks),
+    ...buildRecurredAfterFixFindings(recurrences, change),
+    ...buildPriorRecordFindings(matches, preventionChecks),
     ...buildPostmortemFindings(postmortems),
     ...buildSimilarIssueFindings(matches),
     ...buildCoverageFindings(coverage)

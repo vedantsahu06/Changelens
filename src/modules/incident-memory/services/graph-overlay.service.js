@@ -139,6 +139,10 @@ export function buildGraphOverlay({
 
   for (const postmortem of postmortems) {
 
+    // Supplemental pages are not in the M0 graph and are not highlighted.
+
+    if (postmortem.inContextGraph === false) continue;
+
     highlight(postmortem.nodeId, {
       kind: 'postmortem',
       label: 'Relevant postmortem'

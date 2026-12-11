@@ -6,8 +6,10 @@
  * Each historical record is therefore compared with the change on several
  * independent dimensions:
  *
- *   semantic    – shared wording (lexical comparison; embedding-based
- *                 semantic search is not available in the current stack)
+ *   semantic    – TF-IDF cosine similarity over canonical words and word
+ *                 pairs, with synonym normalisation. This is lexical
+ *                 similarity; embedding-based semantic search is not
+ *                 available in the current stack.
  *   graph       – structural proximity in the M0 context graph
  *   rootCause   – shared failure mechanisms
  *   technology  – shared technologies
@@ -27,8 +29,8 @@ import {
 } from '../config/incident-memory.config.js';
 
 import {
-  tokenize,
   setSimilarity,
+  tfidfCosine,
   intersect,
   getMechanismLabel
 } from './text-analysis.service.js';
@@ -201,16 +203,50 @@ function graphSimilarity(change, record, reasons) {
 
 
 /**
- * Wording similarity. The best of whole-text and summary-only overlap is
- * used so that long descriptions do not dilute a near-identical summary.
+ * Builds an inverse-document-frequency function over the change and all
+ * historical records. Words that appear in almost every record (such as
+ * the product name) count less than distinctive words.
  */
-function semanticSimilarity(change, record, reasons) {
+export function buildIdf(documents) {
 
-  const whole = setSimilarity(change.tokens, record.tokens);
+  const documentFrequency = new Map();
 
-  const summary = setSimilarity(
-    tokenize(change.summary),
-    tokenize(record.summary)
+  for (const terms of documents) {
+
+    for (const term of terms.keys()) {
+      documentFrequency.set(term, (documentFrequency.get(term) || 0) + 1);
+    }
+
+  }
+
+  const total = documents.length;
+
+  return term =>
+    Math.log((total + 1) / ((documentFrequency.get(term) || 0) + 1)) + 1;
+
+}
+
+
+const UNIFORM_IDF = () => 1;
+
+
+/**
+ * Wording similarity. The best of whole-text and summary-only TF-IDF
+ * cosine is used so that long descriptions do not dilute a near-identical
+ * summary.
+ */
+function semanticSimilarity(change, record, reasons, idf) {
+
+  const whole = tfidfCosine(
+    change.terms || new Map(),
+    record.terms || new Map(),
+    idf
+  );
+
+  const summary = tfidfCosine(
+    change.summaryTerms || new Map(),
+    record.summaryTerms || new Map(),
+    idf
   );
 
   const score = Math.max(whole ?? 0, summary ?? 0);
@@ -250,6 +286,16 @@ function rootCauseSimilarity(change, record, reasons) {
 
 
 function technologySimilarity(change, record, reasons) {
+
+  // Technologies are rarely written down. When either side mentions
+  // none, compatibility is unknown (null), not a mismatch (0).
+
+  if (
+    change.technologies.length === 0 ||
+    record.technologies.length === 0
+  ) {
+    return null;
+  }
 
   const score = setSimilarity(change.technologies, record.technologies);
 
@@ -318,6 +364,39 @@ export function combineDimensions(dimensions, weights = SIMILARITY_WEIGHTS) {
 }
 
 
+/**
+ * Validates caller-supplied weights (used for calibration). Returns the
+ * default weights when the input is not a valid weight set.
+ */
+export function resolveWeights(weights) {
+
+  if (!weights || typeof weights !== 'object') {
+    return SIMILARITY_WEIGHTS;
+  }
+
+  const resolved = {};
+
+  let total = 0;
+
+  for (const dimension of Object.keys(SIMILARITY_WEIGHTS)) {
+
+    const value = weights[dimension];
+
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return SIMILARITY_WEIGHTS;
+    }
+
+    resolved[dimension] = value;
+
+    total += value;
+
+  }
+
+  return total > 0 ? Object.freeze(resolved) : SIMILARITY_WEIGHTS;
+
+}
+
+
 export function getRelevanceTier(score) {
 
   if (score >= RELEVANCE_TIERS.strong) return 'strong';
@@ -332,13 +411,18 @@ export function getRelevanceTier(score) {
 /**
  * Scores one historical record against the change profile.
  */
-export function scoreRecord(change, record) {
+export function scoreRecord(
+  change,
+  record,
+  idf = UNIFORM_IDF,
+  weights = SIMILARITY_WEIGHTS
+) {
 
   const reasons = [];
 
   const dimensions = {
 
-    semantic: semanticSimilarity(change, record, reasons),
+    semantic: semanticSimilarity(change, record, reasons, idf),
 
     graph: graphSimilarity(change, record, reasons),
 
@@ -350,7 +434,7 @@ export function scoreRecord(change, record) {
 
   };
 
-  const score = combineDimensions(dimensions);
+  const score = combineDimensions(dimensions, weights);
 
   const cautions = [];
 
@@ -377,6 +461,23 @@ export function scoreRecord(change, record) {
       'Not linked in Jira: relevance is inferred and does not prove causality.'
     );
 
+  }
+
+
+  // Context that matters to engineers but is not part of the score.
+
+  if (record.highImpact) {
+    reasons.push(
+      `High-impact record (priority ${record.priority || 'unknown'}, severity ${record.severity || 'unknown'})`
+    );
+  }
+
+  if (record.slaBreached === true) {
+    reasons.push('Breached its service-level agreement');
+  }
+
+  if (record.recent) {
+    reasons.push(`Recent: created ${record.ageDays} day(s) ago`);
   }
 
 
@@ -409,12 +510,21 @@ export function scoreRecord(change, record) {
  * Ordering: relevance score, then documented fix effectiveness, then
  * relationship strength, then key (for deterministic output).
  */
-export function rankRecords(change, records) {
+export function rankRecords(
+  change,
+  records,
+  weights = SIMILARITY_WEIGHTS
+) {
+
+  const idf = buildIdf([
+    change.terms || new Map(),
+    ...records.map(record => record.terms || new Map())
+  ]);
 
   return records
     .map(record => ({
       record,
-      similarity: scoreRecord(change, record)
+      similarity: scoreRecord(change, record, idf, weights)
     }))
     .sort((a, b) =>
       b.similarity.score - a.similarity.score ||

@@ -1,17 +1,17 @@
 import api, { route } from "@forge/api";
 
-import { extractText } from "../../../shared/utils/adf";
+import { extractText } from "../../../shared/utils/adf.js";
 
-import { ServiceRegistryAdapter } from "./service-registry.adapter";
-import { AssetsAdapter } from "./assets.adapter";
+import { ServiceRegistryAdapter } from "./service-registry.adapter.js";
+import { AssetsAdapter } from "./assets.adapter.js";
 
-import { ServiceDependencyService } from "../services/service-dependency.service";
+import { ServiceDependencyService } from "../services/service-dependency.service.js";
 
-import { JsmRequestAdapter } from "./jsm-request.adapter";
+import { JsmRequestAdapter } from "./jsm-request.adapter.js";
 
 import {
   IncidentEnrichmentService
-} from '../services/incident-enrichment.service';
+} from '../services/incident-enrichment.service.js';
 
 const INCIDENT_FIELDS = [
   "summary",

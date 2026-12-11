@@ -1,6 +1,6 @@
 
 import api, { route } from '@forge/api';
-import { extractText } from '../../../shared/utils/adf';
+import { extractText } from '../../../shared/utils/adf.js';
 
 export class ConfluenceContextAdapter {
   async collect(jiraContext) {

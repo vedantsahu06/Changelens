@@ -1,20 +1,20 @@
 
 import {
   createContextSnapshot
-} from '../models/context-snapshot';
-import { buildContextGraph } from '../graph/graph-builder';
+} from '../models/context-snapshot.js';
+import { buildContextGraph } from '../graph/graph-builder.js';
 
 import {
   HistoricalSearchAdapter
-} from '../adapters/historical-search.adapter';
+} from '../adapters/historical-search.adapter.js';
 
 import {
   HistoricalKnowledgeService
-} from './historical-knowledge.service';
+} from './historical-knowledge.service.js';
 
 import {
   ContextValidationService
-} from './context-validation.service';
+} from './context-validation.service.js';
 
 export class ContextDiscoveryService {
 

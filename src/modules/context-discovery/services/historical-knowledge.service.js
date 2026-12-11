@@ -1,6 +1,6 @@
 import {
   KeywordExtractionService
-} from './keyword-extraction.service';
+} from './keyword-extraction.service.js';
 
 
 function normalizeWords(text = '') {

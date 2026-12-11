@@ -320,7 +320,7 @@ export function createSite() {
           return jsonResponse({ results: site.confluenceSearchResults, _links: {} });
         }],
         [/^\/wiki\/api\/v2\/pages\//, ({ path }) => {
-          const id = path.split('/')[4].split('?')[0];
+          const id = path.split('/')[5].split('?')[0];
           const page = site.pages[id];
           if (!page) return jsonResponse({}, 404);
           return jsonResponse({

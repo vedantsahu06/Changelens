@@ -199,3 +199,69 @@ test('targeted incident JQL skips traversed issues that failed to load', async (
       'ORDER BY updated DESC'
   );
 });
+
+test('Confluence search uses exact phrases and page labels', async () => {
+  const { snapshot, site } = await discover();
+  const cql = snapshot.context.confluence.search.cql;
+
+  assert.equal(
+    cql,
+    'type = page AND (text ~ "\\"CL-1\\"" OR text ~ "\\"payments\\"" OR ' +
+      'text ~ "\\"timeout\\"" OR label in ("payments", "timeout"))'
+  );
+  assert.ok(site.confluenceQueries[0].includes('text ~ "\\"CL-1\\""'));
+});
+
+test('pages linked from the Jira issue are collected as explicit evidence', async () => {
+  const { snapshot } = await discover();
+  const documents = snapshot.context.confluence.documents;
+  const runbook = documents.find(doc => doc.id === '777');
+
+  assert.ok(runbook, 'remote-linked page collected even though search missed it');
+  assert.equal(runbook.explicitlyLinked, true);
+  assert.equal(runbook.explicitIssueMention, true);
+  assert.equal(runbook.relationship, 'DOCUMENT_MENTIONS_ISSUE');
+  assert.equal(runbook.evidence.discoveryMethod, 'jira_remote_link');
+  assert.equal(documents[0].id, '777', 'linked page ranks first');
+  assert.equal(snapshot.context.confluence.search.linkedPages, 1);
+
+  const edge = snapshot.graph.edges.find(e => e.target === 'document:confluence:777');
+  assert.equal(edge.label, 'Mentioned in document');
+});
+
+test('Confluence term matching is whole-word', async () => {
+  const site = createSite();
+  site.issues['CL-1'].fields.labels = ['api'];
+  site.pages['701'].text = 'A rapid guide. See CL-12 for details.';
+
+  const { snapshot } = await discover(site);
+  const rapid = snapshot.context.confluence.documents.find(doc => doc.id === '701');
+
+  assert.deepEqual(rapid.matchedTerms, []);
+  assert.equal(rapid.explicitIssueMention, false);
+  assert.equal(rapid.relationship, 'POTENTIALLY_RELATED_DOCUMENT');
+});
+
+test('a remote link failure only adds a warning', async () => {
+  const site = createSite();
+  const routes = site.routes();
+  routes.unshift([/\/remotelink/, { ok: false, status: 403, json: async () => ({}), text: async () => '' }]);
+
+  installForge(routes);
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.equal(snapshot.context.confluence.status, 'partial');
+  assert.ok(snapshot.context.confluence.documents.some(doc => doc.id === '700'));
+  assert.ok(snapshot.warnings.some(w => w.code === 'REMOTE_LINK_COLLECTION_FAILED'));
+});
+
+test('confluencePageIdFromUrl understands classic and modern page URLs', async () => {
+  const { confluencePageIdFromUrl } = await import(
+    '../src/modules/context-discovery/adapters/confluence.adapter.js'
+  );
+
+  assert.equal(confluencePageIdFromUrl('https://x.atlassian.net/wiki/pages/viewpage.action?pageId=123'), '123');
+  assert.equal(confluencePageIdFromUrl('https://x.atlassian.net/wiki/spaces/ENG/pages/456/Runbook'), '456');
+  assert.equal(confluencePageIdFromUrl('https://example.com/page'), null);
+  assert.equal(confluencePageIdFromUrl(undefined), null);
+});

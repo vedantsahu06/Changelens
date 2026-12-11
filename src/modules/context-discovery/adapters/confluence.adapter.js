@@ -3,17 +3,73 @@ import api, { route } from '@forge/api';
 import { extractText } from '../../../shared/utils/adf.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 
+const SAFE_TERM = /^[a-zA-Z0-9_-]+$/;
+
+/**
+ * Builds the CQL used to find pages for an issue.
+ *
+ * Every term is searched as an exact phrase (`text ~ "\"CL-1\""`). A bare
+ * `text ~ "CL-1"` is tokenised by Confluence into `CL` and `1`, which matches
+ * almost any page in a busy space. Labels are additionally matched against
+ * Confluence page labels, which are always lower case.
+ */
+export function buildConfluenceCql(terms, labels = []) {
+  const clauses = terms.map(term => `text ~ "\\"${term}\\""`);
+
+  const pageLabels = [
+    ...new Set(labels.map(label => label.toLowerCase()))
+  ];
+
+  if (pageLabels.length > 0) {
+    clauses.push(
+      `label in (${pageLabels.map(label => `"${label}"`).join(', ')})`
+    );
+  }
+
+  return `type = page AND (${clauses.join(' OR ')})`;
+}
+
+/**
+ * True when `term` appears in `text` as a whole word. Hyphens and
+ * underscores count as part of a word, so the label `api` does not match
+ * "rapid" and `CL-1` does not match "CL-12".
+ */
+export function containsWholeTerm(text, term) {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  return new RegExp(
+    `(^|[^a-z0-9_-])${escaped}($|[^a-z0-9_-])`,
+    'i'
+  ).test(text);
+}
+
+/**
+ * Extracts a Confluence page ID from a Jira remote link URL. Supports the
+ * classic `viewpage.action?pageId=123` form and the modern `/pages/123/...`
+ * form.
+ */
+export function confluencePageIdFromUrl(url) {
+  if (typeof url !== 'string') return null;
+
+  const match =
+    url.match(/[?&]pageId=(\d+)/) ||
+    url.match(/\/pages\/(\d+)(?:[/?#]|$)/);
+
+  return match ? match[1] : null;
+}
+
 export class ConfluenceContextAdapter {
   async collect(jiraContext) {
     const issueKey = jiraContext.issue.key;
 
-    const terms = [
-      issueKey,
-      ...(jiraContext.labels || [])
-    ]
+    const labels = (jiraContext.labels || [])
+      .filter(label =>
+        typeof label === 'string' && SAFE_TERM.test(label)
+      );
+
+    const terms = [issueKey, ...labels]
       .filter(term =>
-        typeof term === 'string' &&
-        /^[a-zA-Z0-9_-]+$/.test(term)
+        typeof term === 'string' && SAFE_TERM.test(term)
       )
       .slice(0, 5);
 
@@ -27,23 +83,27 @@ export class ConfluenceContextAdapter {
       };
     }
 
-    const expression = uniqueTerms
-      .map(term => `text ~ "${term}"`)
-      .join(' OR ');
+    const cql = buildConfluenceCql(
+      uniqueTerms,
+      uniqueTerms.filter(term => term !== issueKey)
+    );
 
-    const cql =
-      `type = page AND (${expression})`;
-
-    const response = await api
-      .asUser()
-      .requestConfluence(
-        route`/wiki/rest/api/search?cql=${cql}&limit=10`,
-        {
-          headers: {
-            Accept: 'application/json'
+    // Pages Jira already knows about ("mentioned in" remote links) and the
+    // CQL search are independent, so run them together.
+    const [response, linked] = await Promise.all([
+      api
+        .asUser()
+        .requestConfluence(
+          route`/wiki/rest/api/search?cql=${cql}&limit=10`,
+          {
+            headers: {
+              Accept: 'application/json'
+            }
           }
-        }
-      );
+        ),
+
+      this.fetchLinkedPages(issueKey)
+    ]);
 
     if (!response.ok) {
       throw new Error(
@@ -53,19 +113,25 @@ export class ConfluenceContextAdapter {
 
     const search = await response.json();
 
-    const candidates = [
-      ...new Map(
-        (search.results || [])
-          .filter(result => result.content?.id)
-          .map(result => [
-            result.content.id,
-            result
-          ])
-      ).values()
-    ];
+    // Explicitly linked pages come first so they survive de-duplication
+    // with their stronger evidence.
+    const candidates = [];
+    const seenPageIds = new Set();
+
+    for (const result of [
+      ...linked.candidates,
+      ...(search.results || [])
+    ]) {
+      const pageId = result.content?.id;
+
+      if (!pageId || seenPageIds.has(String(pageId))) continue;
+
+      seenPageIds.add(String(pageId));
+      candidates.push(result);
+    }
 
     const documents = [];
-    const warnings = [];
+    const warnings = [...linked.warnings];
 
     // Fetch page bodies through a bounded worker pool.
     const results = await mapWithConcurrency(
@@ -110,12 +176,67 @@ export class ConfluenceContextAdapter {
       search: {
         cql,
         terms: uniqueTerms,
-        truncated
+        truncated,
+        linkedPages: linked.candidates.length
       },
 
       documents,
       warnings
     };
+  }
+
+  /**
+   * Reads the issue's Jira remote links and returns the Confluence pages
+   * among them as search-result-shaped candidates. Failure here only adds a
+   * warning: the CQL search still runs.
+   */
+  async fetchLinkedPages(issueKey) {
+    try {
+      const response = await api
+        .asUser()
+        .requestJira(
+          route`/rest/api/3/issue/${issueKey}/remotelink`,
+          {
+            headers: {
+              Accept: 'application/json'
+            }
+          }
+        );
+
+      if (!response.ok) {
+        throw new Error(
+          `Remote link retrieval failed: ${response.status}`
+        );
+      }
+
+      const links = await response.json();
+
+      const candidates = (Array.isArray(links) ? links : [])
+        .filter(link =>
+          link.application?.type === 'com.atlassian.confluence' ||
+          /\/wiki\//.test(link.object?.url || '')
+        )
+        .map(link => ({
+          content: {
+            id: confluencePageIdFromUrl(link.object?.url)
+          },
+          url: link.object?.url ?? null,
+          explicitlyLinked: true
+        }))
+        .filter(candidate => candidate.content.id);
+
+      return { candidates, warnings: [] };
+
+    } catch (error) {
+      return {
+        candidates: [],
+        warnings: [{
+          source: 'confluence',
+          code: 'REMOTE_LINK_COLLECTION_FAILED',
+          message: error.message
+        }]
+      };
+    }
   }
 
   async fetchPage(candidate, issueKey, terms) {
@@ -158,18 +279,22 @@ export class ConfluenceContextAdapter {
       `${page.title} ${fullText}`.toLowerCase();
 
     const matchedTerms = terms.filter(term =>
-      searchableText.includes(term.toLowerCase())
+      containsWholeTerm(searchableText, term)
     );
 
+    // Jira only creates a "mentioned in" remote link when the page mentions
+    // the issue, so a linked page counts as an explicit mention even if the
+    // key is inside a macro the text extraction cannot see.
+    const explicitlyLinked = candidate.explicitlyLinked === true;
+
     const explicitIssueMention =
-      new RegExp(
-        `\\b${issueKey}\\b`,
-        'i'
-      ).test(searchableText);
+      explicitlyLinked ||
+      containsWholeTerm(searchableText, issueKey);
 
     const relevanceScore =
       matchedTerms.length * 10 +
-      (explicitIssueMention ? 50 : 0);
+      (explicitIssueMention ? 50 : 0) +
+      (explicitlyLinked ? 50 : 0);
 
     return {
       id: page.id,
@@ -199,6 +324,7 @@ export class ConfluenceContextAdapter {
 
       matchedTerms,
       explicitIssueMention,
+      explicitlyLinked,
       relevanceScore,
 
       relationship: explicitIssueMention
@@ -208,7 +334,9 @@ export class ConfluenceContextAdapter {
       evidence: {
         source: 'confluence',
         pageId: page.id,
-        discoveryMethod: 'cql_search'
+        discoveryMethod: explicitlyLinked
+          ? 'jira_remote_link'
+          : 'cql_search'
       }
     };
   }

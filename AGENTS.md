@@ -12,7 +12,8 @@ You should use verbose commentary in the code. Your comments should be such that
 # Imports & Libraries
 
 You may import packages from reputable npm libraries when needed.
-You MUST only use UI Kit components available in @forge/react. Forge ONLY supports components from @forge/react. You MUST NOT import React components from the standard react package or any other third-party packages that export React components. Importing components from sources other than @forge/react will break the app.
+For UI Kit modules: you MUST only use UI Kit components available in @forge/react. UI Kit ONLY supports components from @forge/react. You MUST NOT import React components from the standard react package or any other third-party packages that export React components into a UI Kit module. Doing so will break the app.
+For Custom UI modules (see "Custom UI" below): standard React, HTML elements and reputable third-party React libraries (e.g. `@xyflow/react`) are permitted.
 The @forge/ui package is deprecated and MUST NOT be used. Importing from this package will break the app.
 
 You must install packages using the project's package manager after creating the app and every time you add or update a dependency.
@@ -38,15 +39,28 @@ Before creating a new app, ALWAYS check whether a directory with that name alrea
 When creating a new app, ALWAYS use the command `forge create -t <template-name> <app-name>`.
 Always use one of the following templates when creating apps: action-rovo,confluence-content-action-ui-kit,confluence-content-byline-ui-kit,confluence-context-menu-ui-kit,confluence-global-page-ui-kit,confluence-global-settings-ui-kit,confluence-homepage-feed-ui-kit,confluence-macro-ui-kit,confluence-macro-with-custom-configuration-ui-kit,confluence-space-page-ui-kit,confluence-space-settings-ui-kit,jira-admin-page-ui-kit,jira-backlog-action-ui-kit,jira-board-action-ui-kit,jira-command-ui-kit,jira-custom-field-type-ui-kit,jira-custom-field-ui-kit,jira-dashboard-background-script-ui-kit,jira-dashboard-gadget-ui-kit,jira-entity-property,jira-global-page-ui-kit,jira-global-permission,jira-issue-action-ui-kit,jira-issue-activity-ui-kit,jira-issue-context-ui-kit,jira-issue-glance-ui-kit,jira-issue-navigator-action-ui-kit,jira-issue-panel-ui-kit,jira-issue-view-background-script-ui-kit,jira-jql-function,jira-personal-settings-page-ui-kit,jira-project-page-ui-kit,jira-project-permission,jira-project-settings-page-ui-kit,jira-service-management-assets-import-type-ui-kit,jira-service-management-organization-panel-ui-kit,jira-service-management-portal-footer-ui-kit,jira-service-management-portal-header-ui-kit,jira-service-management-portal-profile-panel-ui-kit,jira-service-management-portal-request-create-property-panel-ui-kit,jira-service-management-portal-request-detail-panel-ui-kit,jira-service-management-portal-request-detail-ui-kit,jira-service-management-portal-request-view-action-ui-kit,jira-service-management-portal-subheader-ui-kit,jira-service-management-portal-user-menu-action-ui-kit,jira-service-management-queue-page-ui-kit,jira-sprint-action-ui-kit,jira-time-tracking-provider,jira-workflow-condition,jira-workflow-postfunction,jira-workflow-validator,product-trigger,rovo-agent-rovo,scheduled-trigger,webtrigger
 Never use an empty template, always use one of the templates listed above.
-You are not authorised to use to custom-ui for creating apps, only ui-kit.
+Prefer ui-kit templates when creating new apps. Custom UI is permitted when a requirement cannot be met with UI Kit (see "Custom UI" below).
 If you don't think there is a suitable template, check the list again, and choose the closest one. You can modify it after creation.
 
 After creating the app ALWAYS review the contents of the app directory before editing or creating files. DO NOT assume particular files were automatically created before you have reviewed the directory content.
 
 # UI Development
 
-The front-end of you app is built on Atlassian UI Kit, which has some similarities to React, but does not support all React features.
-You MUST NOT use common React components such as <div>, <strong>, etc. This will cause the app not to render.
+## Custom UI
+
+Custom UI is permitted in this project. The ChangeLens Jira issue panel is a Custom UI app (React 18, built with react-scripts from `static/hello-world`) because its interactive context graph (React Flow / `@xyflow/react`) cannot be built with UI Kit.
+In Custom UI modules:
+- Standard React, HTML elements (<div>, <button>, etc.), CSS files and reputable third-party React libraries may be used.
+- Communicate with the backend using `invoke` from `@forge/bridge`; call product APIs via `requestJira` etc. from `@forge/bridge` or via resolvers.
+- Rebuild the frontend (`npm run build` in `static/hello-world`) before deploying; Forge serves the `build` directory declared in `manifest.yml` resources.
+- Respect Forge Custom UI Content Security Policy: do not load external scripts, styles, fonts or images unless declared under `permissions` in `manifest.yml`.
+- Prefer Atlassian design tokens/colours so the UI feels native to Jira.
+
+## UI Kit
+
+The rules below apply ONLY to UI Kit modules.
+UI Kit has some similarities to React, but does not support all React features.
+In UI Kit modules you MUST NOT use common React components such as <div>, <strong>, etc. This will cause the app not to render.
 Instead, you MUST ONLY use components exported by UI Kit, which are: Badge, BarChart, Box, Button, ButtonGroup, Calendar, Checkbox, Code, CodeBlock, DatePicker, EmptyState, ErrorMessage, Form, FormFooter, FormHeader, FormSection, Heading, HelperMessage, HorizontalBarChart, HorizontalStackBarChart, Icon, Inline, Label, LineChart, LinkButton, List, ListItem, LoadingButton, Lozenge, Modal, ModalBody, ModalFooter, ModalHeader, ModalTitle, ModalTransition, PieChart, ProgressBar, ProgressTracker, Radio, RadioGroup, Range, Select, SectionMessage, SectionMessageAction, SingleValueChart, Spinner, Stack, StackBarChart, Tab, TabList, TabPanel, Tabs, Tag, TagGroup, TextArea, Textfield, TimePicker, Toggle, Tooltip, Text, ValidMessage, RequiredAsterisk, Image, Link, UserPicker, User, UserGroup, Em, Strike, Strong, Frame, DynamicTable, InlineEdit, Popup, AdfRenderer
 If your resolver no longer contains any definitions, you may delete it and remove it from the manifest.
 

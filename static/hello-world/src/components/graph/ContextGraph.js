@@ -43,11 +43,49 @@ const NODE_COLORS = {
   additional: '#008DA6'
 };
 
-export default function ContextGraph({ graph }) {
+/**
+ * Interactive context graph.
+ *
+ * @param {object} props
+ * @param {object} props.graph   M0 context graph.
+ * @param {object} [props.overlay] Optional module graph overlay
+ *   ({ highlightedNodeIds, highlightedEdgeIds, annotations }). When set,
+ *   highlighted entities and relationships are emphasised, everything
+ *   else is dimmed, and nodes show their annotation (e.g. M1 impact).
+ * @param {string} [props.eyebrow]
+ * @param {string} [props.title]
+ * @param {string} [props.description]
+ * @param {string} [props.canvasLabel]
+ */
+export default function ContextGraph({
+  graph,
+  overlay = null,
+  eyebrow = 'Connected engineering context',
+  title = 'Change impact map',
+  description = 'Explore relationships surrounding the current change.',
+  canvasLabel = 'READ-ONLY CONTEXT MAP'
+}) {
   const layout = useMemo(
     () => buildGraphLayout(graph),
     [graph]
   );
+
+  // Lookup structures for the optional overlay. Overlay IDs reference
+  // the backend (M0) node and edge identifiers.
+  const overlayIndex = useMemo(() => {
+    if (!overlay) return null;
+
+    return {
+      nodeIds: new Set(overlay.highlightedNodeIds || []),
+      edgeIds: new Set(overlay.highlightedEdgeIds || []),
+      annotations: new Map(
+        (overlay.annotations || []).map(annotation => [
+          annotation.nodeId,
+          annotation
+        ])
+      )
+    };
+  }, [overlay]);
 
   const [nodes, setNodes, onNodesChange] =
     useNodesState(layout.nodes);
@@ -140,17 +178,33 @@ export default function ContextGraph({ graph }) {
     return connected;
   }, [selection, edges]);
 
-  const displayNodes = nodes.map(node => ({
-    ...node,
-    hidden: !visibleIds.has(node.id),
-    style: {
-      ...node.style,
-      opacity:
-        connectedIds && !connectedIds.has(node.id)
+  const displayNodes = nodes.map(node => {
+    // Without an overlay every node is "in" the view.
+    const inOverlay =
+      !overlayIndex || overlayIndex.nodeIds.has(node.id);
+
+    const dimmedBySelection =
+      connectedIds && !connectedIds.has(node.id);
+
+    return {
+      ...node,
+      hidden: !visibleIds.has(node.id),
+      data: overlayIndex
+        ? {
+            ...node.data,
+            impact: overlayIndex.annotations.get(node.id) || null
+          }
+        : node.data,
+      style: {
+        ...node.style,
+        opacity: dimmedBySelection
           ? 0.2
-          : 1
-    }
-  }));
+          : inOverlay
+            ? 1
+            : 0.25
+      }
+    };
+  });
 
   const displayEdges = edges.map(edge => {
     const visible =
@@ -164,12 +218,30 @@ export default function ContextGraph({ graph }) {
         connectedIds.has(edge.target)
       );
 
+    // A consolidated layout edge is part of the overlay when any of the
+    // backend relationships it represents is highlighted.
+    const inOverlay =
+      !overlayIndex ||
+      (edge.data?.relationships || []).some(relationship =>
+        overlayIndex.edgeIds.has(relationship.id)
+      );
+
+    const baseWidth = edge.style?.strokeWidth || 1.5;
+
     return {
       ...edge,
       hidden: !visible,
       style: {
         ...edge.style,
-        opacity: highlighted ? 1 : 0.12
+        strokeWidth:
+          overlayIndex && inOverlay
+            ? baseWidth + 1.5
+            : baseWidth,
+        opacity: !highlighted
+          ? 0.12
+          : inOverlay
+            ? 1
+            : 0.1
       }
     };
   });
@@ -211,13 +283,13 @@ console.log('React Flow nodes:', displayNodes);
       <header className="cl-graph-header">
         <div>
           <span className="cl-eyebrow">
-            Connected engineering context
+            {eyebrow}
           </span>
 
-          <h2>Change impact map</h2>
+          <h2>{title}</h2>
 
           <p>
-            Explore relationships surrounding the current change.
+            {description}
           </p>
         </div>
 
@@ -320,7 +392,7 @@ console.log('React Flow nodes:', displayNodes);
 
           <Panel position="top-left">
             <div className="cl-canvas-label">
-              READ-ONLY CONTEXT MAP
+              {canvasLabel}
             </div>
           </Panel>
 

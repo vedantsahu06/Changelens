@@ -72,6 +72,12 @@ function exploreFinding(finding) {
 
           value={metrics.directBlockers}
 
+          description={
+            metrics.transitiveBlockers != null
+              ? `${metrics.transitiveBlockers} open transitive`
+              : undefined
+          }
+
           tone={
             metrics.unresolvedBlockers > 0
               ? 'danger'

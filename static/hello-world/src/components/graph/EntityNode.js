@@ -51,11 +51,21 @@ function EntityNode({ id, data, selected }) {
     ?.toLowerCase()
     .replace(/\s+/g, '-');
 
+  // Optional analysis annotation supplied by a graph overlay (e.g. M1).
+  // The root change keeps its own styling, so it gets no impact badge.
+  const impact =
+    data.impact && data.role !== 'root'
+      ? data.impact
+      : null;
+
+  const impactTone = impact?.severity || 'path';
+
   return (
     <div
       className={[
         'cl-node',
         `cl-node--${data.role}`,
+        impact ? `cl-node--impact cl-node--impact-${impactTone}` : '',
         selected ? 'cl-node--selected' : ''
       ].join(' ')}
     >
@@ -109,6 +119,18 @@ function EntityNode({ id, data, selected }) {
           </span>
         )}
       </div>
+
+      {impact && (
+        <div
+          className={`cl-impact-badge cl-impact-badge--${impactTone}`}
+          title={`Severity: ${impact.severity || 'n/a'}`}
+        >
+          {impact.label}
+          {impact.severity && impact.severity !== 'informational'
+            ? ` · ${impact.severity}`
+            : ''}
+        </div>
+      )}
 
       {details.key && (
         <div className="cl-node-key">

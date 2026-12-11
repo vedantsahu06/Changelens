@@ -633,3 +633,108 @@
     height: 75px !important;
   }
 }
+
+
+/* Blast radius overlay (M1)
+   Node rings and badges are coloured by finding severity. "unknown" uses
+   a dashed ring so incomplete evidence is visually distinct from low risk. */
+
+.cl-node--impact {
+  --impact-ring: #dcdfe4;
+  --impact-color: #44546f;
+  --impact-bg: #f1f2f4;
+
+  box-shadow: 0 0 0 3px var(--impact-ring);
+}
+
+.cl-node--impact-critical,
+.cl-node--impact-high {
+  --impact-ring: #ffd5d2;
+  --impact-color: #ae2e24;
+  --impact-bg: #ffeceb;
+}
+
+.cl-node--impact-medium {
+  --impact-ring: #f8e6a0;
+  --impact-color: #a54800;
+  --impact-bg: #fff7d6;
+}
+
+.cl-node--impact-low {
+  --impact-ring: #cce0ff;
+  --impact-color: #0055cc;
+  --impact-bg: #e9f2ff;
+}
+
+.cl-node--impact-unknown {
+  --impact-color: #44546f;
+  --impact-bg: #f1f2f4;
+
+  box-shadow: none;
+  outline: 2px dashed #8590a2;
+  outline-offset: 2px;
+}
+
+.cl-impact-badge {
+  display: inline-block;
+  margin: 2px 0 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+
+  background: var(--impact-bg);
+  color: var(--impact-color);
+
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+
+/* Blast radius view */
+
+.cl-br-summary {
+  margin-bottom: 12px;
+}
+
+.cl-br-severity--critical strong,
+.cl-br-severity--high strong {
+  color: #ae2e24;
+}
+
+.cl-br-severity--medium strong {
+  color: #a54800;
+}
+
+.cl-br-severity--unknown strong {
+  color: #44546f;
+}
+
+.cl-br-note {
+  margin: 8px 0 12px;
+  font-size: 12px;
+  color: var(--cl-muted);
+}
+
+.cl-br-limitations {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #f8e6a0;
+  border-radius: 6px;
+  background: #fffbeb;
+  font-size: 12px;
+}
+
+.cl-br-limitations summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.cl-br-limitations ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.cl-br-limitations li + li {
+  margin-top: 4px;
+}

@@ -2,6 +2,16 @@ import React, { useState } from 'react';
 
 import ContextGraph from './ContextGraph';
 
+import BlastRadiusView from './BlastRadiusView';
+
+
+// Analytical views backed by an implemented module. Other views remain
+// placeholders until their module is integrated.
+const AVAILABLE_MODES = new Set([
+  'context',
+  'blast-radius'
+]);
+
 
 const GRAPH_MODES = [
   {
@@ -101,9 +111,9 @@ export default function GraphTab({ snapshot }) {
 
               {mode.label}
 
-              {mode.id !== 'context'
-                ? ' — Coming soon'
-                : ''}
+              {AVAILABLE_MODES.has(mode.id)
+                ? ''
+                : ' — Coming soon'}
 
             </option>
 
@@ -114,7 +124,11 @@ export default function GraphTab({ snapshot }) {
       </div>
 
 
-      {activeMode === 'context' ? (
+      {activeMode === 'blast-radius' ? (
+
+        <BlastRadiusView snapshot={snapshot} />
+
+      ) : activeMode === 'context' ? (
 
         graph ? (
 

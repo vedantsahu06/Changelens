@@ -39,12 +39,36 @@ export default function ChangeAssessment({
 
     tone = 'danger';
 
+  } else if (
+    metrics.impactSeverity === 'high' ||
+    metrics.impactSeverity === 'critical'
+  ) {
+
+    // Reached without unresolved direct blockers, so the high impact
+    // comes from other blast radius findings (e.g. a critical service).
+
+    title = 'High-impact change';
+
+    description =
+      'The blast radius includes high-severity impact. Review the affected services and dependent work.';
+
+    tone = 'danger';
+
   } else if (metrics.unknownBlockers > 0) {
 
     title = 'Blocker status unverified';
 
     description =
       'Some blocking dependencies have incomplete status information.';
+
+    tone = 'warning';
+
+  } else if (metrics.transitiveBlockers > 0) {
+
+    title = 'Transitive blockers identified';
+
+    description =
+      `${metrics.transitiveBlockers} upstream work item(s) indirectly gate this change.`;
 
     tone = 'warning';
 
@@ -65,6 +89,17 @@ export default function ChangeAssessment({
       'No unresolved direct blockers identified in the available context. Further analysis is required.';
 
   }
+
+
+  // Blast radius line from M1. Partial coverage is stated explicitly so
+  // missing data is never read as an absence of risk.
+
+  const impactLine = metrics.impactSeverity
+    ? `Blast radius impact: ${metrics.impactSeverity}` +
+      (metrics.impactCoverage === 'partial'
+        ? ' (based on partial context)'
+        : '')
+    : null;
 
 
   return (
@@ -88,6 +123,16 @@ export default function ChangeAssessment({
         {description}
 
       </p>
+
+      {impactLine && (
+
+        <p className="cl-assessment-description">
+
+          {impactLine}
+
+        </p>
+
+      )}
 
     </section>
 

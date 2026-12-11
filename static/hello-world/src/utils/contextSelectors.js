@@ -1,6 +1,94 @@
+// Module result statuses that carry usable analysis output.
+const USABLE_MODULE_STATUSES = new Set([
+  'completed',
+  'partial'
+]);
+
+
+/**
+ * Returns the M1 (Blast Radius) module result when it is usable,
+ * otherwise null. Callers fall back to M0-only behaviour when null.
+ */
+export function selectBlastRadius(snapshot) {
+
+  const result = snapshot?.analysis?.modules?.M1;
+
+  return result && USABLE_MODULE_STATUSES.has(result.status)
+    ? result
+    : null;
+
+}
+
+
+// M1 finding severities -> Overview tones.
+const SEVERITY_TONES = {
+  critical: 'danger',
+  high: 'danger',
+  medium: 'warning',
+  unknown: 'warning'
+};
+
+
+// M1 finding categories -> Evidence tab categories.
+const FINDING_EVIDENCE_CATEGORY = {
+  'direct-blocker': 'engineering',
+  'transitive-blocker': 'engineering',
+  'direct-dependent': 'engineering',
+  'transitive-dependent': 'engineering',
+  'service': 'infrastructure',
+  'dependent-service': 'infrastructure'
+};
+
+
+/**
+ * Converts decision-relevant M1 findings (high, medium, unknown) into
+ * Overview findings. Low and informational findings stay in the Graph
+ * and Evidence views to keep the Overview focused.
+ */
+function blastRadiusFindings(m1) {
+
+  return (m1.findings || [])
+    .filter(finding =>
+      Object.prototype.hasOwnProperty.call(
+        SEVERITY_TONES,
+        finding.severity
+      ) &&
+      Object.prototype.hasOwnProperty.call(
+        FINDING_EVIDENCE_CATEGORY,
+        finding.category
+      )
+    )
+    .map(finding => ({
+
+      id: finding.id,
+
+      type: finding.category.includes('blocker')
+        ? 'blocker'
+        : 'impact',
+
+      severity: SEVERITY_TONES[finding.severity],
+
+      title: finding.title,
+
+      description: finding.description,
+
+      evidence: finding.evidenceRefs || [],
+
+      destination: 'evidence',
+
+      evidenceCategory:
+        FINDING_EVIDENCE_CATEGORY[finding.category]
+
+    }));
+
+}
+
+
 export function selectOverview(snapshot) {
 
   const context = snapshot?.context || {};
+
+  const blastRadius = selectBlastRadius(snapshot);
 
   const jira = context.jira;
 
@@ -25,10 +113,24 @@ export function selectOverview(snapshot) {
   );
 
 
-  // Direct blockers from explicit Jira relationships.
-  // Transitive blockers will be supplied by M1.
+  // Direct blockers come from M1 when available (it interprets link
+  // direction and verifies status through the traversal). Otherwise
+  // fall back to the explicit "is blocked by" links in M0.
 
-  const directBlockers = linkedIssues
+  const directBlockers = blastRadius
+    ? blastRadius.data.blockers
+      .filter(blocker => blocker.direct)
+      .map(blocker => ({
+        key: blocker.key,
+        summary: blocker.summary || 'Blocking work item',
+        status: blocker.status || 'Unknown',
+        statusCategory:
+          blocker.state === 'unknown'
+            ? null
+            : blocker.statusCategory,
+        resolved: blocker.state === 'resolved'
+      }))
+    : linkedIssues
     .filter(link =>
       String(link.relationship || '')
         .trim()
@@ -101,53 +203,63 @@ export function selectOverview(snapshot) {
   const findings = [];
 
 
-  for (const blocker of unresolvedBlockers) {
+  if (blastRadius) {
 
-    findings.push({
+    // M1 supplies direct and transitive blockers, dependent work and
+    // affected services, each with its own severity and evidence.
+    findings.push(...blastRadiusFindings(blastRadius));
 
-      id: `blocker:${blocker.key}`,
+  } else {
 
-      type: 'blocker',
+    for (const blocker of unresolvedBlockers) {
 
-      severity: 'danger',
+      findings.push({
 
-      title: blocker.summary,
+        id: `blocker:${blocker.key}`,
 
-      description:
-        `${blocker.key} · Blocking dependency · ${blocker.status}`,
+        type: 'blocker',
 
-      evidence: [blocker.key],
-destination: 'evidence',
+        severity: 'danger',
 
-evidenceCategory: 'engineering'
+        title: blocker.summary,
 
-    });
+        description:
+          `${blocker.key} · Blocking dependency · ${blocker.status}`,
 
-  }
-
-
-  for (const blocker of unknownBlockers) {
-
-    findings.push({
-
-      id: `unknown-blocker:${blocker.key}`,
-
-      type: 'blocker',
-
-      severity: 'warning',
-
-      title: blocker.summary,
-
-      description:
-        `${blocker.key} · Blocker status unverified`,
-
-      evidence: [blocker.key],
-
+        evidence: [blocker.key],
   destination: 'evidence',
 
-evidenceCategory: 'engineering'
+  evidenceCategory: 'engineering'
 
-    });
+      });
+
+    }
+
+
+    for (const blocker of unknownBlockers) {
+
+      findings.push({
+
+        id: `unknown-blocker:${blocker.key}`,
+
+        type: 'blocker',
+
+        severity: 'warning',
+
+        title: blocker.summary,
+
+        description:
+          `${blocker.key} · Blocker status unverified`,
+
+        evidence: [blocker.key],
+
+    destination: 'evidence',
+
+  evidenceCategory: 'engineering'
+
+      });
+
+    }
 
   }
 
@@ -238,7 +350,23 @@ evidenceCategory: 'historical'
 
     totalSources:
       validation?.statistics?.totalSources ??
-      null
+      null,
+
+    // M1 metrics; null when M1 is unavailable so the UI shows "—"
+    // rather than a misleading zero.
+
+    transitiveBlockers: blastRadius
+      ? blastRadius.summary.blockers.transitive.unresolved +
+        blastRadius.summary.blockers.transitive.unknown
+      : null,
+
+    impactSeverity: blastRadius
+      ? blastRadius.summary.impactSeverity
+      : null,
+
+    impactCoverage: blastRadius
+      ? blastRadius.summary.coverage
+      : null
 
   };
 
@@ -262,6 +390,8 @@ evidenceCategory: 'historical'
     historicalCandidates,
 
     findings,
+
+    blastRadiusAvailable: Boolean(blastRadius),
 
     graphIntegrity:
       validation?.graphIntegrity || 'unknown',

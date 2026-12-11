@@ -27,7 +27,7 @@ const GRAPH_MODES = [
     label: 'Incident History',
     module: 'M2',
     description:
-      'Explore historical incidents and recurring failure patterns.'
+      'Explore past incidents, related bugs and recurring failure patterns around this change.'
   },
   {
     id: 'governance',

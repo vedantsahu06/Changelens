@@ -21,19 +21,18 @@ import '@xyflow/react/dist/style.css';
 import EntityNode from './EntityNode';
 import GraphInspector from './GraphInspector';
 import { buildGraphLayout } from './graphLayout';
+import {
+  FILTERS,
+  matchesFilter,
+  countByFilter,
+  emptyStateFor
+} from './graphFilters';
 
 import './graph.css';
 
 const nodeTypes = {
   entity: EntityNode
 };
-
-const FILTERS = [
-  ['all', 'All context'],
-  ['blocker', 'Blockers'],
-  ['related', 'Related work'],
-  ['ownership', 'Ownership']
-];
 
 const NODE_COLORS = {
   root: '#0C66E4',
@@ -113,15 +112,7 @@ export default function ContextGraph({ graph }) {
   const visibleIds = useMemo(() => {
     return new Set(
       nodes
-        .filter(node =>
-          filter === 'all' ||
-          node.data.role === 'root' ||
-          node.data.role === filter ||
-          (
-            filter === 'related' &&
-            node.data.role === 'additional'
-          )
-        )
+        .filter(node => matchesFilter(node.data.role, filter))
         .map(node => node.id)
     );
   }, [nodes, filter]);
@@ -174,17 +165,25 @@ export default function ContextGraph({ graph }) {
     };
   });
 
-console.log('Graph backend edges:', graph.edges);
-console.log('React Flow edges:', displayEdges);
-console.log('React Flow nodes:', displayNodes);
+  const filterCounts = useMemo(
+    () => countByFilter(nodes),
+    [nodes]
+  );
 
-  const blockerCount = nodes.filter(
-    node => node.data.role === 'blocker'
-  ).length;
+  const blockerCount = filterCounts.blocker;
 
-  const relatedCount = nodes.filter(
-    node => node.data.role === 'related'
-  ).length;
+  const relatedCount = filterCounts.related;
+
+  // Shown over the canvas when the active filter matches only the root.
+  const rootLabel =
+    graph.nodes.find(node => node.id === graph.rootId)?.label ||
+    'this change';
+
+  const emptyState = emptyStateFor(
+    filter,
+    filterCounts[filter],
+    rootLabel
+  );
 
   function changeFilter(value) {
     setFilter(value);
@@ -252,17 +251,22 @@ console.log('React Flow nodes:', displayNodes);
       </div>
 
       <div className="cl-filter-bar">
-        {FILTERS.map(([value, label]) => (
+        {FILTERS.map(({ id, label }) => (
           <button
-            key={value}
+            key={id}
+            type="button"
             className={
-              filter === value
+              filter === id
                 ? 'cl-filter cl-filter--active'
                 : 'cl-filter'
             }
-            onClick={() => changeFilter(value)}
+            aria-pressed={filter === id}
+            onClick={() => changeFilter(id)}
           >
             {label}
+            <span className="cl-filter-count">
+              {filterCounts[id]}
+            </span>
           </button>
         ))}
       </div>
@@ -272,6 +276,22 @@ console.log('React Flow nodes:', displayNodes);
         className="cl-flow-canvas"
         style={{ height: expanded ? 850 : 540 }}
       >
+        {emptyState && (
+          <div className="cl-graph-filter-empty" role="status">
+            <strong>{emptyState.title}</strong>
+            <span>{emptyState.description}</span>
+            {filter !== 'all' && (
+              <button
+                type="button"
+                className="cl-button"
+                onClick={() => changeFilter('all')}
+              >
+                Show all context
+              </button>
+            )}
+          </div>
+        )}
+
         <ReactFlow
           nodes={displayNodes}
           edges={displayEdges}

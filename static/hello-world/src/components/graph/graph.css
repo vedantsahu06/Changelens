@@ -633,3 +633,48 @@
     height: 75px !important;
   }
 }
+
+
+/* Filter counts and empty filter state */
+
+.cl-filter-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(9, 30, 66, 0.08);
+}
+
+.cl-graph-filter-empty {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+
+  width: min(360px, calc(100% - 32px));
+  padding: 14px 16px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 12px rgba(9, 30, 66, 0.12);
+
+  text-align: center;
+}
+
+.cl-graph-filter-empty strong {
+  font-size: 14px;
+  color: #172b4d;
+}
+
+.cl-graph-filter-empty span {
+  font-size: 12px;
+  color: #44546f;
+}

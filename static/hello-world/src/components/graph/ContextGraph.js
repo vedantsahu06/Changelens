@@ -271,27 +271,29 @@ export default function ContextGraph({ graph }) {
         ))}
       </div>
 
+      {/* Empty filter message. Rendered above the canvas, not inside it,
+          so it is visible without scrolling the issue panel. */}
+      {emptyState && (
+        <div className="cl-graph-filter-empty" role="status">
+          <strong>{emptyState.title}</strong>
+          <span>{emptyState.description}</span>
+          {filter !== 'all' && (
+            <button
+              type="button"
+              className="cl-button"
+              onClick={() => changeFilter('all')}
+            >
+              Show all context
+            </button>
+          )}
+        </div>
+      )}
+
       <div
         ref={canvasRef}
         className="cl-flow-canvas"
         style={{ height: expanded ? 850 : 540 }}
       >
-        {emptyState && (
-          <div className="cl-graph-filter-empty" role="status">
-            <strong>{emptyState.title}</strong>
-            <span>{emptyState.description}</span>
-            {filter !== 'all' && (
-              <button
-                type="button"
-                className="cl-button"
-                onClick={() => changeFilter('all')}
-              >
-                Show all context
-              </button>
-            )}
-          </div>
-        )}
-
         <ReactFlow
           nodes={displayNodes}
           edges={displayEdges}

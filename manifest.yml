@@ -15,6 +15,9 @@ modules:
     - key: rovo-context-handler
       handler: index.discoverEngineeringContext
 
+    - key: rovo-incident-memory-handler
+      handler: index.analyzeIncidentMemoryForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -30,6 +33,7 @@ modules:
         - Have similar engineering changes failed before?
       actions:
         - discover-engineering-context
+        - analyze-incident-memory
 
   action:
     - key: discover-engineering-context
@@ -40,6 +44,23 @@ modules:
         Retrieve authorized Jira engineering context,
         dependencies, incidents, services, pull requests,
         documentation and historical evidence using ChangeLens M0.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-incident-memory
+      name: Analyze incident memory
+      function: rovo-incident-memory-handler
+      actionVerb: GET
+      description: >
+        Analyze authorized incident history for a Jira issue using
+        ChangeLens M2 Incident Memory: previous incidents, similar
+        historical issues, recurring root-cause patterns, relevant
+        postmortems and lessons, problems that recurred after fixes,
+        proposed prevention checks and historical fix references.
       inputs:
         issueKey:
           title: Jira Issue Key

@@ -26,3 +26,7 @@ export const handler =
 export {
   discoverEngineeringContext
 } from './rovo/actions/discover-context.action';
+
+export {
+  analyzeIncidentMemoryForRovo
+} from './rovo/actions/incident-memory.action';

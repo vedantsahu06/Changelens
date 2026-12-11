@@ -705,7 +705,7 @@ test('Text analysis detects mechanisms, root causes and lessons', () => {
 
   assert.deepEqual(
     extractLessons('Intro text here. Lessons learned: add backoff to retries. Unrelated sentence here.'),
-    ['Lessons learned: add backoff to retries.']
+    ['add backoff to retries.']
   );
 
   assert.ok(!tokenize('See PAY-11 for details').has('pay-11'));

@@ -304,6 +304,137 @@ function truncateSentence(sentence) {
 }
 
 
+// Section labels used in bug and incident write-ups. A label either sits
+// alone on its own line (a heading) or is followed by ":" or a dash.
+const SECTION_LABELS = [
+  ['rootCause', 'root[\\s-]?causes?'],
+  ['fix', 'fix(?:ed)?|resolution|solution|mitigation|workaround|remediation|how (?:it was|we) fixed(?: it)?'],
+  ['lessons', 'lessons?(?:[\\s-](?:learned|learnt))?|action items?|follow[\\s-]?ups?|prevention|next steps']
+];
+
+const SECTION_PATTERN = new RegExp(
+  '(^|\\n|[.;!?]\\s+|\\s)(' +
+  SECTION_LABELS.map(([, pattern]) => `(?:${pattern})`).join('|') +
+  ')[ \\t]*(?:[:\\-–—][ \\t]*|(?=\\r?\\n)|$)',
+  'gi'
+);
+
+
+function sectionKind(label) {
+
+  for (const [kind, pattern] of SECTION_LABELS) {
+    if (new RegExp(`^(?:${pattern})$`, 'i').test(label.trim())) {
+      return kind;
+    }
+  }
+
+  return null;
+
+}
+
+
+/**
+ * Splits a write-up into labelled sections such as
+ *
+ *   Root cause: ...      or      Root cause
+ *   Fix: ...                     ...
+ *   Lessons learned: ...         Lessons learned
+ *                                ...
+ *
+ * A label is only accepted at the start of a line with a colon or dash,
+ * mid-line with a colon or dash, or alone on its line (a heading). Text
+ * runs until the next label. Returns { rootCause, fix, lessons } with the
+ * raw section text, or nulls when the text has no labelled sections.
+ */
+export function extractLabelledSections(text) {
+
+  const source = toText(text);
+
+  const markers = [];
+
+  SECTION_PATTERN.lastIndex = 0;
+
+  let match;
+
+  while ((match = SECTION_PATTERN.exec(source)) !== null) {
+
+    const label = match[2];
+
+    const start = match.index + match[1].length;
+
+    const end = match.index + match[0].length;
+
+    // A bare label is only a heading when it is alone on its line.
+    const separated = /[:\-–—][ \t]*$/.test(match[0]);
+
+    const lineStart = start === 0 || source[start - 1] === '\n';
+
+    const lineEnd = end >= source.length || source[end] === '\n' || /^\s*\n/.test(source.slice(end));
+
+    if (!separated && !(lineStart && lineEnd)) continue;
+
+    markers.push({
+      kind: sectionKind(label),
+      start,
+      end,
+      heading: !separated,
+      midLine: !lineStart
+    });
+
+  }
+
+  const sections = { rootCause: null, fix: null, lessons: null };
+
+  markers.forEach((marker, index) => {
+
+    if (!marker.kind || sections[marker.kind] !== null) return;
+
+    const next = markers[index + 1];
+
+    let body = source
+      .slice(marker.end, next ? next.start : source.length)
+      .trim();
+
+    // "Label: text" runs to the end of its line; a label in the middle of
+    // a paragraph covers only the sentence that follows it.
+    if (!marker.heading) {
+      body = body.split('\n')[0].trim();
+    }
+
+    if (marker.midLine) {
+      body = (body.match(/^.*?[.!?](?=\s|$)/) || [body])[0].trim();
+    }
+
+    if (body.length > 0) {
+      sections[marker.kind] = body;
+    }
+
+  });
+
+  return sections;
+
+}
+
+
+/**
+ * First sentence of a section, without its trailing full stop.
+ */
+function firstSentence(body) {
+
+  if (!body) return null;
+
+  const sentence = body
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(part => part.trim())
+    .find(part => part.length > 0);
+
+  const cleaned = sentence ? sentence.replace(/^[-*•]\s*/, '').replace(/[.]+$/, '').trim() : '';
+
+  return cleaned.length >= 10 ? truncateSentence(cleaned) : null;
+
+}
+
+
 /**
  * Extracts an explicitly written root-cause statement, if the text
  * contains one (for example "Root cause: retries were not idempotent").
@@ -313,6 +444,12 @@ function truncateSentence(sentence) {
  * is not recorded in the collected text.
  */
 export function extractRootCauseStatement(text) {
+
+  const section = firstSentence(extractLabelledSections(text).rootCause);
+
+  if (section) {
+    return section;
+  }
 
   const match = toText(text).match(ROOT_CAUSE_STATEMENT);
 
@@ -330,6 +467,12 @@ export function extractRootCauseStatement(text) {
  * (for example "Fix: added idempotency keys to retries").
  */
 export function extractResolutionStatement(text) {
+
+  const section = firstSentence(extractLabelledSections(text).fix);
+
+  if (section) {
+    return section;
+  }
 
   const match = toText(text).match(RESOLUTION_STATEMENT);
 
@@ -354,9 +497,45 @@ export function extractLessons(
 
   const seen = new Set();
 
+  // Lines under a "Lessons learned" / "Action items" section come first.
+
+  const section = extractLabelledSections(text).lessons;
+
+  if (section) {
+
+    for (const line of splitSentences(section)) {
+
+      const cleaned = line.replace(/^[-*•\d.)\s]+/, '').trim();
+
+      const normalized = cleaned.toLowerCase();
+
+      if (cleaned.length < 12 || seen.has(normalized)) continue;
+
+      seen.add(normalized);
+
+      lessons.push(truncateSentence(cleaned));
+
+      if (lessons.length >= maxLessons) {
+        return lessons;
+      }
+
+    }
+
+  }
+
   for (const sentence of splitSentences(text)) {
 
     if (!LESSON_MARKERS.test(sentence)) {
+      continue;
+    }
+
+    // A heading on its own ("Lessons learned") is not a lesson.
+    if (/^[\w\s-]{0,24}:?$/.test(sentence) && !/\s\w+\s\w+\s\w+/.test(sentence)) {
+      continue;
+    }
+
+    // Skip sentences already captured from the lessons section.
+    if ([...seen].some(lesson => sentence.toLowerCase().includes(lesson))) {
       continue;
     }
 

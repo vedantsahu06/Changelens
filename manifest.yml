@@ -15,7 +15,7 @@ modules:
     - key: rovo-context-handler
       handler: index.discoverEngineeringContext
 
-    - key: rovo-incident-memory-handler
+    - key: rovo-memory-handler
       handler: index.analyzeIncidentMemoryForRovo
 
   rovo:agent:
@@ -53,14 +53,13 @@ modules:
 
     - key: analyze-incident-memory
       name: Analyze incident memory
-      function: rovo-incident-memory-handler
+      function: rovo-memory-handler
       actionVerb: GET
       description: >
         Analyze authorized incident history for a Jira issue using
-        ChangeLens M2 Incident Memory: previous incidents, similar
-        historical issues, recurring root-cause patterns, relevant
-        postmortems and lessons, problems that recurred after fixes,
-        proposed prevention checks and historical fix references.
+        ChangeLens M2: similar past incidents, recurring root causes,
+        postmortem lessons, regressions after fixes, prevention checks
+        and historical fix references.
       inputs:
         issueKey:
           title: Jira Issue Key

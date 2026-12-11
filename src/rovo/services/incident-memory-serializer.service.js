@@ -18,6 +18,21 @@ const STRATEGY_WORDING = {
 };
 
 
+// Plain wording for risk levels. Internal values such as "none-detected"
+// were quoted verbatim by Rovo.
+const RISK_WORDING = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  informational: 'Low (informational only)',
+  'none-detected': 'None found',
+  unknown: 'Unknown (some sources could not be checked)'
+};
+
+const RISK_FIELDS = ['historicalRisk', 'relatedRisk', 'overallRisk'];
+
+
 const LIMITS = {
   findings: 12,
   matches: 8,
@@ -53,6 +68,13 @@ export function serializeIncidentMemoryForRovo(result) {
 
     summary: (() => {
       const { resolutionStrategy, ...summary } = result?.summary || {};
+
+      for (const field of RISK_FIELDS) {
+        if (typeof summary[field] === 'string') {
+          summary[field] = RISK_WORDING[summary[field]] || summary[field];
+        }
+      }
+
       return resolutionStrategy
         ? { ...summary, previousFixes: STRATEGY_WORDING[resolutionStrategy] || resolutionStrategy }
         : summary;

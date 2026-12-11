@@ -262,3 +262,22 @@ test('Rovo serializer exposes record class and guidance against calling new reco
   assert.doesNotMatch(JSON.stringify(serialized), /\bgenerate\b/i);
 
 });
+
+
+test('Rovo summary uses plain risk wording, never internal risk values', () => {
+
+  const serialized = serializeIncidentMemoryForRovo(analyze(platSnapshot()));
+
+  assert.equal(serialized.summary.historicalRisk, 'None found');
+  assert.equal(serialized.summary.relatedRisk, 'High');
+  assert.equal(serialized.summary.overallRisk, 'High');
+  assert.doesNotMatch(JSON.stringify(serialized.summary), /none-detected/);
+
+  const unknown = serializeIncidentMemoryForRovo({
+    summary: { historicalRisk: 'unknown', relatedRisk: 'none-detected', overallRisk: 'unknown' }
+  });
+
+  assert.equal(unknown.summary.historicalRisk, 'Unknown (some sources could not be checked)');
+  assert.equal(unknown.summary.relatedRisk, 'None found');
+
+});

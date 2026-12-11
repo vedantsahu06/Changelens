@@ -335,3 +335,21 @@ test('pull requests are not duplicated between issue graph and development conte
   assert.equal(prEdges.length, 1);
   assert.equal(prEdges[0].evidence.length, 1);
 });
+
+test('incident evidence is merged onto the existing Jira link edge', async () => {
+  const { snapshot } = await discover();
+  const between = snapshot.graph.edges.filter(edge =>
+    [edge.source, edge.target].includes('issue:CL-1') &&
+    [edge.source, edge.target].includes('issue:CLOPS-7')
+  );
+
+  assert.equal(between.length, 1, 'no duplicate LINKED_INCIDENT edge');
+  assert.deepEqual(
+    between[0].evidence.map(e => e.source),
+    ['jira', 'jiraServiceManagement']
+  );
+  assert.equal(
+    snapshot.graph.nodes.find(node => node.id === 'issue:CLOPS-7').type,
+    'INCIDENT'
+  );
+});

@@ -222,3 +222,56 @@ test('Rejects missing historical graph entries', () => {
   );
 
 });
+
+test('validation reports a missing service dependency edge', () => {
+
+  const snapshot = createSnapshot();
+
+  snapshot.context.jiraServiceManagement = {
+    serviceDependencies: {
+      relationships: [{
+        sourceServiceId: 'a',
+        targetServiceId: 'b',
+        sourceName: 'A',
+        targetName: 'B'
+      }]
+    }
+  };
+
+  const result = validator.validate(snapshot);
+
+  assert.ok(result.errors.some(error => error.code === 'SERVICE_DEPENDENCY_MISSING'));
+});
+
+
+test('validation stays fast on large graphs', () => {
+
+  const snapshot = createSnapshot();
+  const count = 15000;
+
+  snapshot.graph.nodes = [{ id: 'issue:TEST-1', type: 'ISSUE' }];
+  snapshot.graph.edges = [];
+  snapshot.context.historicalKnowledge = { candidates: [] };
+
+  for (let index = 2; index < count; index++) {
+    snapshot.graph.nodes.push({ id: `issue:TEST-${index}`, type: 'HISTORICAL_ISSUE' });
+    snapshot.graph.edges.push({
+      id: `edge-${index}`,
+      source: 'issue:TEST-1',
+      target: `issue:TEST-${index}`,
+      type: 'POTENTIALLY_RELATED_HISTORICAL_ISSUE'
+    });
+    snapshot.context.historicalKnowledge.candidates.push({ key: `TEST-${index}` });
+  }
+
+  snapshot.graph.statistics = {
+    nodeCount: snapshot.graph.nodes.length,
+    edgeCount: snapshot.graph.edges.length
+  };
+
+  const started = Date.now();
+  const result = validator.validate(snapshot);
+
+  assert.equal(result.graphIntegrity, 'passed');
+  assert.ok(Date.now() - started < 1000, 'validation is not quadratic');
+});

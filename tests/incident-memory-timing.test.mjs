@@ -253,6 +253,12 @@ test('Rovo serializer exposes record class and guidance against calling new reco
     serialized.interpretationGuidance.some(line => /DOWNSTREAM/.test(line))
   );
 
-  assert.match(serialized.historicalFixStrategy.meaning, /No previous fix applies/);
+  assert.equal(serialized.previousFixes.conclusion, 'No previous fix applies');
+  assert.equal(serialized.summary.previousFixes, 'No previous fix applies');
+
+  // The internal mode name never reaches Rovo.
+  assert.equal(serialized.historicalFixStrategy, undefined);
+  assert.equal(serialized.summary.resolutionStrategy, undefined);
+  assert.doesNotMatch(JSON.stringify(serialized), /\bgenerate\b/i);
 
 });

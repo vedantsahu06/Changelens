@@ -377,8 +377,9 @@ The action returns:
 - Relevant postmortems and quoted lessons
 - Proposed prevention checks and whether
   connected work already covers them
-- A historical fix strategy (reuse, adapt
-  or generate) as reference material
+- Whether a previous fix can be reused or
+  adapted, or none applies (previousFixes),
+  as reference material
 - Limitations and interpretation guidance
 
 When presenting M2 results:
@@ -390,11 +391,11 @@ When presenting M2 results:
   probabilities.
 - Quote lessons as written; do not invent
   lessons or fixes.
-- Present the fix strategy as reference
+- Present previousFixes as reference
   material, not an approved remediation.
-  When the mode is "generate", say that no
-  previous fix applies; do not say that a
-  new solution will be generated.
+  Use its conclusion wording, for example
+  "no previous fix applies". Do not use the
+  words reuse, adapt or generate as labels.
 - Respect each record's recordClass. Only
   HISTORICAL records are previous incidents
   or prior failures. Describe DOWNSTREAM

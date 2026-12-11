@@ -8,6 +8,16 @@
  * so the agent does not overstate inferred relationships.
  */
 
+// Plain wording for the fix strategy. The internal mode names (reuse,
+// adapt, generate) are not sent to Rovo, because Rovo quoted "generate"
+// as if ChangeLens would generate a solution.
+const STRATEGY_WORDING = {
+  reuse: 'A previous fix can be reused',
+  adapt: 'Previous fixes can be adapted and combined',
+  generate: 'No previous fix applies'
+};
+
+
 const LIMITS = {
   findings: 12,
   matches: 8,
@@ -41,7 +51,12 @@ export function serializeIncidentMemoryForRovo(result) {
 
     status: result?.status || 'unknown',
 
-    summary: result?.summary || {},
+    summary: (() => {
+      const { resolutionStrategy, ...summary } = result?.summary || {};
+      return resolutionStrategy
+        ? { ...summary, previousFixes: STRATEGY_WORDING[resolutionStrategy] || resolutionStrategy }
+        : summary;
+    })(),
 
     findings: (result?.findings || [])
       .slice(0, LIMITS.findings)
@@ -125,14 +140,11 @@ export function serializeIncidentMemoryForRovo(result) {
         url: postmortem.webUrl || null
       })),
 
-    historicalFixStrategy: data.resolutionStrategy
+    previousFixes: data.resolutionStrategy
       ? {
-          mode: data.resolutionStrategy.mode,
-          meaning: {
-            reuse: 'A previous fix can be reused.',
-            adapt: 'Previous fixes can be adapted and combined.',
-            generate: 'No previous fix applies; there is nothing to reuse from history.'
-          }[data.resolutionStrategy.mode] || null,
+          conclusion:
+            STRATEGY_WORDING[data.resolutionStrategy.mode] ||
+            data.resolutionStrategy.mode,
           rationale: clip(data.resolutionStrategy.rationale),
           references: data.resolutionStrategy.references.map(reference => ({
             key: reference.key,
@@ -154,7 +166,7 @@ export function serializeIncidentMemoryForRovo(result) {
       'INFERRED records are not linked in Jira; similarity does not prove causality.',
       'Failure mechanisms and recurrences are inferred from recorded text and dates.',
       'Missing records or sources are not evidence that no risk exists.',
-      'The historical fix strategy is reference material, not an approved remediation.'
+      'previousFixes is reference material, not an approved remediation. Quote its conclusion in plain words; never describe it as a strategy mode.'
     ]
 
   };

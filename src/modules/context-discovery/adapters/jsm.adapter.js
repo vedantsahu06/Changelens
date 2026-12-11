@@ -40,12 +40,23 @@ const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 const MAX_SEARCH_KEYS = 25;
 
 /**
+ * Keys of the root issue's parent and subtasks. Jira returned them with the
+ * root issue, so they exist and are visible to the user.
+ */
+function hierarchyKeys(jiraContext) {
+  return [
+    jiraContext.relationships?.parent?.key,
+    ...(jiraContext.relationships?.subtasks || []).map((task) => task.key),
+  ].filter(Boolean);
+}
+
+/**
  * Issue keys that are safe to reference in JQL: the root issue plus every
  * traversed issue that was actually retrieved. Issues that failed to load
  * may be invisible to the user, and JQL rejects keys it cannot see.
  */
 export function selectSearchKeys(jiraContext, traversal) {
-  const keys = [jiraContext.issue.key];
+  const keys = [jiraContext.issue.key, ...hierarchyKeys(jiraContext)];
 
   for (const issue of traversal?.issues || []) {
     if (issue.collectionStatus === "collected") {
@@ -117,6 +128,8 @@ export class JsmContextAdapter {
 
     const connectedKeys = new Set([
       jiraContext.issue.key,
+
+      ...hierarchyKeys(jiraContext),
 
       ...(traversal?.issues || []).map((issue) => issue.key).filter(Boolean),
     ]);

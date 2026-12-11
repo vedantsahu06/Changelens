@@ -46,6 +46,12 @@ export class HistoricalKnowledgeService {
 
       jira.issue.key,
 
+      // The parent and subtasks are already part of the context.
+      jira.relationships?.parent?.key,
+
+      ...(jira.relationships?.subtasks || [])
+        .map(subtask => subtask.key),
+
       ...(traversal?.issues || [])
         .map(issue => issue.key),
 

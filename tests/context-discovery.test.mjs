@@ -265,3 +265,40 @@ test('confluencePageIdFromUrl understands classic and modern page URLs', async (
   assert.equal(confluencePageIdFromUrl('https://example.com/page'), null);
   assert.equal(confluencePageIdFromUrl(undefined), null);
 });
+
+test('pull requests on subtasks are part of the development context', async () => {
+  const { snapshot } = await discover();
+  const development = snapshot.context.developmentContext;
+
+  const subtaskPr = development.pullRequests.find(pr => pr.id === 'ari:pr/3');
+  assert.ok(subtaskPr, 'subtask PR collected');
+  assert.deepEqual(subtaskPr.linkedIssues, ['CL-3']);
+
+  assert.ok(snapshot.graph.edges.some(edge =>
+    edge.source === 'issue:CL-3' && edge.target === 'external:ari:pr/3'
+  ));
+});
+
+test('incidents linked to a subtask are discovered', async () => {
+  const site = createSite();
+  site.incidentPool.push({
+    id: '20009',
+    key: 'CLOPS-9',
+    fields: {
+      summary: 'Retry storm',
+      issuetype: { name: '[System] Incident' },
+      status: { name: 'Resolved', statusCategory: { key: 'done' } },
+      project: { key: 'CLOPS' },
+      labels: [],
+      updated: '2026-01-01T00:00:00.000+0000',
+      issuelinks: [{ id: '900', type: { outward: 'causes', inward: 'is caused by' }, outwardIssue: { key: 'CL-3' } }]
+    }
+  });
+
+  const { snapshot } = await discover(site);
+  const incident = snapshot.context.jiraServiceManagement.incidents.find(i => i.key === 'CLOPS-9');
+
+  assert.ok(incident, 'subtask incident found');
+  assert.deepEqual(incident.linkedIssues, ['CL-3']);
+  assert.equal(incident.discovery.relationship, 'EXPLICIT_INCIDENT_LINK');
+});

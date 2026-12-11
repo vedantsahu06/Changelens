@@ -287,6 +287,15 @@ const relationshipLabels = {
   LINKED_DESIGN: 'Linked design'
 };
 
+// Pull requests are normally drawn from the development context, which
+// also covers connected issues. Only skip an issue-graph PR when the
+// development context really contains it; otherwise (for example when
+// development discovery failed) the root issue's PRs would vanish.
+const developmentPullRequestIds = new Set(
+  (snapshot.context.developmentContext?.pullRequests || [])
+    .map(pr => pr.id)
+);
+
 if (issueGraph?.relationships) {
   for (const collection of Object.values(
     issueGraph.relationships
@@ -297,12 +306,13 @@ if (issueGraph?.relationships) {
 
     for (const item of collection.items || []) {
 
-        if (
-  item.type === 'PULL_REQUEST' &&
-  snapshot.context.developmentContext
-) {
-  continue;
-}
+      if (
+        item.type === 'PULL_REQUEST' &&
+        developmentPullRequestIds.has(item.id)
+      ) {
+        continue;
+      }
+
       const entityId = addNode(
         `external:${item.id}`,
         item.type,

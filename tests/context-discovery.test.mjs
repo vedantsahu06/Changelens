@@ -302,3 +302,36 @@ test('incidents linked to a subtask are discovered', async () => {
   assert.deepEqual(incident.linkedIssues, ['CL-3']);
   assert.equal(incident.discovery.relationship, 'EXPLICIT_INCIDENT_LINK');
 });
+
+test('root pull requests stay in the graph when development discovery fails', async () => {
+  const { buildContextGraph } = await import(
+    '../src/modules/context-discovery/graph/graph-builder.js'
+  );
+
+  const { snapshot } = await discover();
+
+  snapshot.context.developmentContext = {
+    status: 'failed',
+    pullRequests: [],
+    repositories: []
+  };
+
+  const graph = buildContextGraph(snapshot);
+
+  assert.ok(graph.nodes.some(node => node.id === 'external:ari:pr/1'));
+  assert.ok(graph.edges.some(edge =>
+    edge.source === 'issue:CL-1' &&
+    edge.target === 'external:ari:pr/1' &&
+    edge.type === 'LINKED_PULL_REQUEST'
+  ));
+});
+
+test('pull requests are not duplicated between issue graph and development context', async () => {
+  const { snapshot } = await discover();
+  const prEdges = snapshot.graph.edges.filter(edge =>
+    edge.source === 'issue:CL-1' && edge.target === 'external:ari:pr/1'
+  );
+
+  assert.equal(prEdges.length, 1);
+  assert.equal(prEdges[0].evidence.length, 1);
+});

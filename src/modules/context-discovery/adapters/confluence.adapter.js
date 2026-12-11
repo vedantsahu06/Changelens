@@ -1,6 +1,7 @@
 
 import api, { route } from '@forge/api';
 import { extractText } from '../../../shared/utils/adf.js';
+import { mapWithConcurrency } from '../utils/concurrency.js';
 
 export class ConfluenceContextAdapter {
   async collect(jiraContext) {
@@ -66,33 +67,29 @@ export class ConfluenceContextAdapter {
     const documents = [];
     const warnings = [];
 
-    // Fetch documents in bounded batches.
-    for (
-      let index = 0;
-      index < candidates.length;
-      index += 3
-    ) {
-      const batch = candidates.slice(index, index + 3);
-
-      const results = await Promise.allSettled(
-        batch.map(candidate =>
-          this.fetchPage(candidate, issueKey, uniqueTerms)
+    // Fetch page bodies through a bounded worker pool.
+    const results = await mapWithConcurrency(
+      candidates,
+      3,
+      candidate =>
+        this.fetchPage(candidate, issueKey, uniqueTerms).then(
+          value => ({ status: 'fulfilled', value }),
+          reason => ({ status: 'rejected', reason })
         )
-      );
+    );
 
-      results.forEach((result, position) => {
-        if (result.status === 'fulfilled') {
-          documents.push(result.value);
-        } else {
-          warnings.push({
-            source: 'confluence',
-            code: 'PAGE_COLLECTION_FAILED',
-            pageId: batch[position].content.id,
-            message: result.reason.message
-          });
-        }
-      });
-    }
+    results.forEach((result, position) => {
+      if (result.status === 'fulfilled') {
+        documents.push(result.value);
+      } else {
+        warnings.push({
+          source: 'confluence',
+          code: 'PAGE_COLLECTION_FAILED',
+          pageId: candidates[position].content.id,
+          message: result.reason.message
+        });
+      }
+    });
 
     documents.sort(
       (a, b) => b.relevanceScore - a.relevanceScore

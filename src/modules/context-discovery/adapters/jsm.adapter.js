@@ -9,6 +9,8 @@ import { ServiceDependencyService } from "../services/service-dependency.service
 
 import { JsmRequestAdapter } from "./jsm-request.adapter.js";
 
+import { mapWithConcurrency } from "../utils/concurrency.js";
+
 import {
   IncidentEnrichmentService
 } from '../services/incident-enrichment.service.js';
@@ -290,53 +292,45 @@ export class JsmContextAdapter {
 
     const discoveredServices = Array.from(services.values());
 
-    const hydrationConcurrency = 3;
+    const results = await mapWithConcurrency(
+      discoveredServices,
+      3,
+      async (service) => ({
+        service,
+        metadata: await registry.fetchService(service.id),
+      }),
+    );
 
-    for (let i = 0; i < discoveredServices.length; i += hydrationConcurrency) {
-      const batch = discoveredServices.slice(i, i + hydrationConcurrency);
+    for (const { service, metadata } of results) {
+      if (metadata.metadataStatus === "collected") {
+        services.set(service.id, {
+          ...service,
+          ...metadata,
 
-      const results = await Promise.all(
-        batch.map(async (service) => {
-          const metadata = await registry.fetchService(service.id);
+          type: "SERVICE",
 
-          return {
-            service,
-            metadata,
-          };
-        }),
-      );
+          affectedIncidentKeys: service.affectedIncidentKeys,
 
-      for (const { service, metadata } of results) {
-        if (metadata.metadataStatus === "collected") {
-          services.set(service.id, {
-            ...service,
-            ...metadata,
+          source: "jiraServiceManagement",
+        });
+      } else {
+        services.set(service.id, {
+          ...service,
 
-            type: "SERVICE",
+          metadataStatus: metadata.metadataStatus,
 
-            affectedIncidentKeys: service.affectedIncidentKeys,
+          metadataError: metadata.error || null,
+        });
 
-            source: "jiraServiceManagement",
-          });
-        } else {
-          services.set(service.id, {
-            ...service,
+        warnings.push({
+          source: "jiraServiceManagement",
 
-            metadataStatus: metadata.metadataStatus,
+          code: "SERVICE_METADATA_UNAVAILABLE",
 
-            metadataError: metadata.error || null,
-          });
-
-          warnings.push({
-            source: "jiraServiceManagement",
-
-            code: "SERVICE_METADATA_UNAVAILABLE",
-
-            message: `Service ${service.id}: ${
-              metadata.error || "Metadata unavailable"
-            }`,
-          });
-        }
+          message: `Service ${service.id}: ${
+            metadata.error || "Metadata unavailable"
+          }`,
+        });
       }
     }
 
@@ -391,67 +385,62 @@ const incidentEnrichmentService =
     requestAdapter: new JsmRequestAdapter()
   });
 
-const enrichmentConcurrency = 2;
+// Enrichment results are written onto each incident and warnings are
+// gathered per incident, then appended in incident order.
+const enrichmentWarnings = await mapWithConcurrency(
+  incidents,
+  2,
+  async incident => {
+    const incidentWarnings = [];
 
-for (
-  let i = 0;
-  i < incidents.length;
-  i += enrichmentConcurrency
-) {
+    try {
 
-  const batch = incidents.slice(
-    i,
-    i + enrichmentConcurrency
-  );
+      incident.nativeJsm =
+        await incidentEnrichmentService.enrich(
+          incident
+        );
 
-  await Promise.all(
-    batch.map(async incident => {
+      for (
+        const warning of
+        incident.nativeJsm.warnings || []
+      ) {
 
-      try {
-
-        incident.nativeJsm =
-          await incidentEnrichmentService.enrich(
-            incident
-          );
-
-        for (
-          const warning of
-          incident.nativeJsm.warnings || []
-        ) {
-
-          warnings.push({
-            source: 'jiraServiceManagement',
-
-            code: 'NATIVE_JSM_PARTIAL',
-
-            message:
-              `${incident.key}: ${
-                warning.operation
-              } — ${warning.message}`
-          });
-
-        }
-
-      } catch (error) {
-
-        incident.nativeJsm = {
-          status: 'failed',
-          error: error.message
-        };
-
-        warnings.push({
+        incidentWarnings.push({
           source: 'jiraServiceManagement',
 
-          code: 'INCIDENT_ENRICHMENT_FAILED',
+          code: 'NATIVE_JSM_PARTIAL',
 
           message:
-            `${incident.key}: ${error.message}`
+            `${incident.key}: ${
+              warning.operation
+            } — ${warning.message}`
         });
 
       }
-    })
-  );
-}
+
+    } catch (error) {
+
+      incident.nativeJsm = {
+        status: 'failed',
+        error: error.message
+      };
+
+      incidentWarnings.push({
+        source: 'jiraServiceManagement',
+
+        code: 'INCIDENT_ENRICHMENT_FAILED',
+
+        message:
+          `${incident.key}: ${error.message}`
+      });
+
+    }
+
+    return incidentWarnings;
+  }
+);
+
+warnings.push(...enrichmentWarnings.flat());
 
     return {
       source: "jiraServiceManagement",

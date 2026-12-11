@@ -1,4 +1,6 @@
 
+import { mapWithConcurrency } from '../utils/concurrency.js';
+
 export class DependencyTraversalService {
   constructor({ jiraAdapter }) {
     this.jiraAdapter = jiraAdapter;
@@ -113,89 +115,83 @@ export class DependencyTraversalService {
     while (frontier.length > 0) {
       const nextFrontier = [];
 
-      for (
-        let index = 0;
-        index < frontier.length;
-        index += concurrency
-      ) {
-        const batch = frontier.slice(
-          index,
-          index + concurrency
-        );
+      // Fetch the whole level through a bounded worker pool. Results are
+      // processed afterwards in frontier order, so discovery stays
+      // breadth-first and deterministic.
+      const results = await mapWithConcurrency(
+        frontier,
+        concurrency,
+        async entry => {
+          try {
+            requestsMade += 1;
 
-        const results = await Promise.all(
-          batch.map(async entry => {
-            try {
-              requestsMade += 1;
+            const context =
+              await this.jiraAdapter.collectDependency(
+                entry.key
+              );
 
-              const context =
-                await this.jiraAdapter.collectDependency(
-                  entry.key
-                );
+            return {
+              entry,
+              context,
+              success: true
+            };
 
-              return {
-                entry,
-                context,
-                success: true
-              };
-
-            } catch (error) {
-              return {
-                entry,
-                success: false,
-                error: error.message
-              };
-            }
-          })
-        );
-
-        for (const result of results) {
-          const { entry } = result;
-
-          if (!result.success) {
-            discovered.set(entry.key, {
-              ...entry,
-              collectionStatus: 'failed'
-            });
-
-            warnings.push({
-              source: 'dependencyTraversal',
-              issueKey: entry.key,
-              code: 'ISSUE_COLLECTION_FAILED',
-              message: result.error
-            });
-
-            continue;
+          } catch (error) {
+            return {
+              entry,
+              success: false,
+              error: error.message
+            };
           }
-
-          const enriched = {
-            ...entry,
-            ...result.context,
-
-            // Preserve shortest BFS discovery path.
-            depth: entry.depth,
-            path: entry.path,
-
-            collectionStatus: 'collected'
-          };
-
-          discovered.set(entry.key, enriched);
-
-          if (!enriched.linksAvailable) {
-            warnings.push({
-              source: 'dependencyTraversal',
-              issueKey: entry.key,
-              code: 'LINKS_UNAVAILABLE',
-              message: 'Issue relationships unavailable.'
-            });
-          }
-
-          discoverNeighbors(
-            enriched,
-            enriched.linkedIssues,
-            nextFrontier
-          );
         }
+      );
+
+      for (const result of results) {
+        const { entry } = result;
+
+        if (!result.success) {
+          discovered.set(entry.key, {
+            ...entry,
+            collectionStatus: 'failed'
+          });
+
+          warnings.push({
+            source: 'dependencyTraversal',
+            issueKey: entry.key,
+            code: 'ISSUE_COLLECTION_FAILED',
+            message: result.error
+          });
+
+          continue;
+        }
+
+        const enriched = {
+          ...entry,
+          ...result.context,
+
+          // Preserve shortest BFS discovery path.
+          depth: entry.depth,
+          path: entry.path,
+
+          collectionStatus: 'collected'
+        };
+
+        discovered.set(entry.key, enriched);
+
+        if (!enriched.linksAvailable) {
+          warnings.push({
+            source: 'dependencyTraversal',
+            issueKey: entry.key,
+            code: 'LINKS_UNAVAILABLE',
+            message: 'Issue relationships unavailable.'
+          });
+        }
+
+        discoverNeighbors(
+          enriched,
+          enriched.linkedIssues,
+          nextFrontier
+        );
       }
 
       frontier = nextFrontier;

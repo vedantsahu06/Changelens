@@ -2,6 +2,7 @@
 import api, { route } from '@forge/api';
 import { extractText } from '../../../shared/utils/adf.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
+import { describeConfluenceFailure } from '../../../shared/utils/confluence-access.js';
 
 const SAFE_TERM = /^[a-zA-Z0-9_-]+$/;
 
@@ -105,10 +106,41 @@ export class ConfluenceContextAdapter {
       this.fetchLinkedPages(issueKey)
     ]);
 
+    // A denied or failed search is a known limitation, not a crash:
+    // report it in plain words so the panel and Rovo can explain it.
+    // Linked pages are read through the same Confluence access, so they
+    // are not attempted either.
     if (!response.ok) {
-      throw new Error(
-        `Confluence search failed: ${response.status}`
+      const failure = describeConfluenceFailure(
+        response.status,
+        'related documentation pages'
       );
+
+      return {
+        source: 'confluence',
+        status: 'unavailable',
+        retrievedAt: new Date().toISOString(),
+        reason: failure.message,
+        access: {
+          code: failure.code,
+          httpStatus: failure.status
+        },
+        search: {
+          cql,
+          terms: uniqueTerms,
+          truncated: false,
+          linkedPages: linked.candidates.length
+        },
+        documents: [],
+        warnings: [
+          ...linked.warnings,
+          {
+            source: 'confluence',
+            code: failure.code,
+            message: failure.message
+          }
+        ]
+      };
     }
 
     const search = await response.json();

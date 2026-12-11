@@ -62,6 +62,26 @@ async function searchPostmortems(adapter, snapshot, firstPass, logger) {
     .map(document => document?.id)
     .filter(Boolean);
 
+  // When M0 already found that Confluence cannot be accessed, a second
+  // search would fail the same way. Skip it; the M0 limitation already
+  // explains why documentation is missing.
+
+  const access = snapshot.context?.confluence?.access;
+
+  if (access?.code === 'CONFLUENCE_ACCESS_DENIED') {
+
+    return {
+      documents: [],
+      status: {
+        status: 'skipped',
+        reason: 'confluence-access-denied',
+        searchedKeys: [],
+        documentsFound: 0
+      }
+    };
+
+  }
+
   try {
 
     const search = await adapter.search(keys, knownPageIds);
@@ -86,6 +106,12 @@ async function searchPostmortems(adapter, snapshot, firstPass, logger) {
       documents: [],
       status: {
         status: 'failed',
+        // Plain-language reason from ConfluenceAccessError; other errors
+        // are summarised generically so raw messages never reach users.
+        code: error?.code || 'POSTMORTEM_SEARCH_FAILED',
+        message: error?.name === 'ConfluenceAccessError'
+          ? error.message
+          : 'The postmortem search did not complete, so postmortems that only mention related incidents may be missing.',
         searchedKeys: keys,
         documentsFound: 0
       }

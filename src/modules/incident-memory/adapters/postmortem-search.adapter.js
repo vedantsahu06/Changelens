@@ -21,6 +21,10 @@ import {
   extractText
 } from '../../../shared/utils/adf.js';
 
+import {
+  ConfluenceAccessError
+} from '../../../shared/utils/confluence-access.js';
+
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
 
@@ -80,7 +84,9 @@ export class PostmortemSearchAdapter {
     );
 
     if (!response.ok) {
-      throw new Error(`Postmortem search failed: ${response.status}`);
+      // Carries a plain-language message and a failure code (for example
+      // CONFLUENCE_ACCESS_DENIED) that the request service reports.
+      throw new ConfluenceAccessError(response.status, 'postmortems');
     }
 
     const search = await response.json();

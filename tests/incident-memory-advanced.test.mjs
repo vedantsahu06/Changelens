@@ -546,7 +546,7 @@ test('A failed postmortem search is reported as a limitation', () => {
     supplementalSearch: { status: 'failed', searchedKeys: [], documentsFound: 0 }
   });
 
-  assert.ok(result.limitations.some(item => item.includes('Targeted postmortem search was failed')));
+  assert.ok(result.limitations.some(item => item.includes('postmortem search did not complete')));
 
 });
 

@@ -580,9 +580,19 @@ export function analyzeIncidentMemory({
     );
   }
 
-  if (supplementalSearch && supplementalSearch.status !== 'collected') {
+  // Targeted postmortem search. "not-required" (nothing to search for)
+  // and "skipped" (Confluence access already reported by M0) need no
+  // extra limitation.
+
+  if (
+    supplementalSearch &&
+    !['collected', 'not-required', 'skipped'].includes(supplementalSearch.status)
+  ) {
     limitations.push(
-      `Targeted postmortem search was ${supplementalSearch.status}: postmortems that do not mention the change may be missing.`
+      supplementalSearch.message ||
+      (supplementalSearch.status === 'partial'
+        ? 'Some postmortem pages could not be read, so documented lessons may be incomplete.'
+        : 'The postmortem search did not complete, so postmortems that only mention related incidents may be missing.')
     );
   }
 

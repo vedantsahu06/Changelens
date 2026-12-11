@@ -233,7 +233,7 @@ test('Unavailable incident source produces a partial result, not "no incidents"'
   assert.equal(gap.severity, 'unknown');
 
   assert.ok(
-    result.limitations.some(item => item.includes('jiraServiceManagement'))
+    result.limitations.some(item => item.includes('Jira Service Management'))
   );
 
 });
@@ -250,7 +250,7 @@ test('Partially collected sources are reported as limitations', () => {
   assert.equal(result.status, 'partial');
 
   assert.ok(
-    result.limitations.some(item => item.includes('partially collected'))
+    result.limitations.some(item => item.includes('only partly collected'))
   );
 
 });

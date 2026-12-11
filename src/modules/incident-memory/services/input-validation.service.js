@@ -117,21 +117,33 @@ export function validateIncidentMemoryInput(snapshot) {
 const M2_SOURCES = [
   {
     id: 'jiraServiceManagement',
+    label: 'Jira Service Management incidents',
     capability: 'previous operational incidents'
   },
   {
     id: 'historicalKnowledge',
+    label: 'Historical Jira search',
     capability: 'similar historical issues'
   },
   {
     id: 'confluence',
+    label: 'Confluence',
     capability: 'relevant postmortems'
   },
   {
     id: 'dependencyTraversal',
+    label: 'Linked Jira work',
     capability: 'prior failures in connected work'
   }
 ];
+
+
+const STATUS_WORDING = {
+  failed: 'could not be collected',
+  unavailable: 'is unavailable',
+  unknown: 'has an unknown status',
+  missing: 'is missing'
+};
 
 
 /**
@@ -176,10 +188,17 @@ export function assessSourceCoverage(snapshot) {
 
     complete = false;
 
+    // Prefer the plain-language reason M0 recorded for the source (for
+    // example why Confluence could not be searched).
+
+    const reason = snapshot?.context?.[source.id]?.reason;
+
     limitations.push(
       status === 'partial'
-        ? `Source ${source.id} was only partially collected: ${source.capability} may be incomplete.`
-        : `Source ${source.id} is ${status}: ${source.capability} could not be fully evaluated. Missing records are not evidence that no history exists.`
+        ? `${source.label} was only partly collected, so ${source.capability} may be incomplete.`
+        : typeof reason === 'string' && reason.length > 0 && snapshot?.context?.[source.id]?.access
+          ? `${reason} Missing ${source.capability} are not evidence that none exist.`
+          : `${source.label} ${STATUS_WORDING[status] || `is ${status}`}, so ${source.capability} could not be fully checked. Missing records are not evidence that no history exists.`
     );
 
   }

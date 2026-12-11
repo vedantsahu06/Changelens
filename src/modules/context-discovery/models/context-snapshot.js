@@ -77,3 +77,28 @@ export function createContextSnapshot({
     warnings
   };
 }
+
+/**
+ * Overall snapshot status, derived from its sources once discovery ends.
+ *
+ * - 'collected': every integrated source was fully collected and the graph
+ *   passed validation.
+ * - 'partial': anything less. Sources marked 'not_integrated' (for example
+ *   Bitbucket) are not counted against the snapshot.
+ *
+ * The snapshot starts as 'partial' and keeps that value until discovery
+ * finishes, so a snapshot that is still being built never claims to be
+ * complete.
+ */
+export function summarizeSnapshotStatus(snapshot) {
+  const statuses = Object.values(snapshot.sources || {})
+    .map(source => source?.status)
+    .filter(status => status !== 'not_integrated');
+
+  const complete =
+    statuses.length > 0 &&
+    statuses.every(status => status === 'collected') &&
+    snapshot.validation?.status !== 'invalid';
+
+  return complete ? 'collected' : 'partial';
+}

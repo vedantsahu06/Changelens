@@ -353,3 +353,17 @@ test('incident evidence is merged onto the existing Jira link edge', async () =>
     'INCIDENT'
   );
 });
+
+test('snapshot status reflects source coverage instead of always being partial', async () => {
+  // Default site: Assets has no workspace, so JSM is partial.
+  const { snapshot: partial } = await discover();
+  assert.equal(partial.sources.jiraServiceManagement.status, 'partial');
+  assert.equal(partial.status, 'partial');
+
+  // Without affected services every source is fully collected.
+  const site = createSite();
+  site.issues['CLOPS-7'].fields.customfield_affected = [];
+
+  const { snapshot: complete } = await discover(site);
+  assert.equal(complete.status, 'collected');
+});

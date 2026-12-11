@@ -1,5 +1,6 @@
 import {
-  createContextSnapshot
+  createContextSnapshot,
+  summarizeSnapshotStatus
 } from '../models/context-snapshot.js';
 import { buildContextGraph } from '../graph/graph-builder.js';
 
@@ -209,6 +210,10 @@ constructor({
 
     snapshot.validation =
       this.validationService.validate(snapshot);
+
+    // The snapshot was created as 'partial'; now that every source has
+    // reported, record whether it really is complete.
+    snapshot.status = summarizeSnapshotStatus(snapshot);
 
     return snapshot;
   }

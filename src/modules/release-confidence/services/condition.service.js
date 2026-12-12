@@ -18,11 +18,17 @@
  *
  *   passed    completed connected work covers the risk, or the check is
  *             satisfied
- *   blocker   an open "must do before release" action mitigates it
+ *   blocker   an open "must do before release" action mitigates it AND
+ *             the risk itself is serious (critical or high severity, or
+ *             unfinished prerequisite work). A low or medium risk is not
+ *             a blocker just because a shared must-do action also covers
+ *             it. Every must-do action still clears at least one blocker:
+ *             if none of its risks is serious, its most severe risk is
+ *             the blocker, so "must do" and "blocks release" always agree.
  *   unknown   its evidence could not be checked (unknown severity, an
  *             evidence gap, or an M3 status that says it was not checked)
- *   warning   an open "should do before release" action mitigates it, or
- *             it is a critical or high risk
+ *   warning   an open "must do" or "should do before release" action
+ *             mitigates it, or it is a critical or high risk
  *   advisory  anything else (low risks, rollout or follow-up work only)
  */
 
@@ -171,7 +177,12 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
 
   const mustDo = open.filter(isMustDoBeforeRelease);
 
-  if (mustDo.length > 0) {
+  const serious =
+    risk.severity === 'critical' ||
+    risk.severity === 'high' ||
+    risk.category === 'blocker';
+
+  if (mustDo.length > 0 && serious) {
     return {
       gate: 'blocker',
       progress,
@@ -186,6 +197,14 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
       reason: governanceUnverified
         ? 'Change Governance could not check this obligation, so it is not counted as met.'
         : 'Some sources could not be checked, so this area is not verified. Missing evidence is not evidence of safety.'
+    };
+  }
+
+  if (mustDo.length > 0) {
+    return {
+      gate: 'warning',
+      progress,
+      reason: `${mustDo.map(action => action.title).join('; ')} (a must-do action for more serious risks) also covers this ${risk.severity}-severity risk. On its own it does not block release, but it should be cleared before release.`
     };
   }
 
@@ -285,6 +304,34 @@ export function buildConditions({ m1, m3, m4 }) {
       entityIds: unique(risk.entityIds),
       evidenceRefs: unique(risk.evidenceRefs)
     });
+
+  }
+
+
+  // 1b. Every open must-do action clears at least one blocker. When all
+  // the risks it covers are low or medium, its most severe risk becomes
+  // the blocker, so the plan's "must do before release" never sits next
+  // to a "no blockers" verdict.
+
+  for (const action of actionsById.values()) {
+
+    if (!isMustDoBeforeRelease(action)) continue;
+
+    const covered = conditions.filter(condition =>
+      condition.gate !== 'passed' &&
+      condition.actions.some(item => item.id === action.id)
+    );
+
+    if (covered.length === 0 || covered.some(condition => condition.gate === 'blocker')) continue;
+
+    const worst = [...covered].sort((left, right) =>
+      SEVERITY_ORDER.indexOf(left.severity) - SEVERITY_ORDER.indexOf(right.severity)
+    )[0];
+
+    worst.gate = 'blocker';
+    worst.gateLabel = GATE_LABELS.blocker;
+    worst.reason = `The plan says ${action.title} must be done before release, and this is the most serious risk it addresses.`;
+    worst.clearedBy = action.completionCriteria ? `${action.title}: ${action.completionCriteria}` : action.title;
 
   }
 

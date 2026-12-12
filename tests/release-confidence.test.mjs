@@ -770,3 +770,62 @@ test('Compact assessments keep only identifiers, titles and gates', () => {
   assert.ok(JSON.stringify(compact).length < 20000);
 
 });
+
+
+test('A low or medium risk is not a blocker just because a shared must-do action covers it', () => {
+
+  const result = run({
+    M1: m1(),
+    M2: m2(),
+    M3: m3(),
+    M4: m4({
+      risks: [
+        risk('history:PLAT-1', { severity: 'high', actionIds: ['M4:action:fix'] }),
+        risk('unverified-safeguard:retry', { severity: 'medium', category: 'unverified-safeguard', actionIds: ['M4:action:fix'] }),
+        risk('unverified-safeguard:external', { severity: 'low', category: 'unverified-safeguard', actionIds: ['M4:action:fix'] })
+      ],
+      actions: [action('fix', { level: 'P1', type: 'fix-reuse' })]
+    })
+  });
+
+  assert.equal(conditionFor(result, 'history:PLAT-1').gate, 'blocker');
+
+  const low = conditionFor(result, 'unverified-safeguard:external');
+
+  assert.equal(low.gate, 'warning');
+
+  assert.match(low.reason, /does not block release/);
+
+  assert.equal(conditionFor(result, 'unverified-safeguard:retry').gate, 'warning');
+
+  assert.equal(result.summary.blockers, 1);
+
+});
+
+
+test('Every must-do action still clears at least one blocker', () => {
+
+  // Only medium and low risks behind a must-do action: the most severe one
+  // blocks, so "must do before release" never sits next to "no blockers".
+  const result = run({
+    M1: m1(),
+    M2: m2(),
+    M3: m3(),
+    M4: m4({
+      risks: [
+        risk('postmortem:1', { severity: 'medium', category: 'postmortem', actionIds: ['M4:action:fix'] }),
+        risk('similar:2', { severity: 'low', category: 'similar-history', actionIds: ['M4:action:fix'] })
+      ],
+      actions: [action('fix', { level: 'P1' })]
+    })
+  });
+
+  assert.equal(result.summary.verdict, 'blocked');
+
+  assert.equal(conditionFor(result, 'postmortem:1').gate, 'blocker');
+
+  assert.match(conditionFor(result, 'postmortem:1').reason, /most serious risk it addresses/);
+
+  assert.equal(conditionFor(result, 'similar:2').gate, 'warning');
+
+});

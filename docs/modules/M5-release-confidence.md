@@ -50,11 +50,17 @@ the M4 Rovo action.
 2. **Gates** (first match wins):
    * `passed`: covered by completed Jira work (M4 `addressed`) or satisfied.
    * `blocker`: an open M4 action with priority P1 and phase
-     `before-release` mitigates it (a required rollout step is not a
-     pre-release blocker).
+     `before-release` mitigates it AND the risk is serious (critical or
+     high severity, or unfinished prerequisite work). A low or medium risk
+     that a shared must-do action also covers is a `warning`. Every open
+     must-do action still clears at least one blocker: if all its risks are
+     low or medium, its most severe risk is the blocker. A required rollout
+     step is not a pre-release blocker.
    * `unknown` (not verified): unknown severity, an evidence gap, or an M3
      status that says it was not checked.
    * `warning`: an open P1/P2 before-release action, or a critical/high risk.
+     Areas with no conditions count as complete; the panel labels them
+     "Nothing found" rather than "100%".
    * `advisory`: low risk, or only rollout / follow-up work remains.
    Progress: `open`, `in-progress`, `addressed`, `unverified`, `passed`.
 3. **Score.** Dimensions and weights: impact mitigation 30, historical risk

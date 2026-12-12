@@ -23,7 +23,7 @@ import {
 const ANALYTICAL_AND_WORKFLOW = ['M1', 'M2', 'M3', 'M4', 'M5', 'S1', 'S2', 'S3'];
 
 
-test('Runs M1, M2 and M4 and reports the other modules honestly', () => {
+test('Runs M1, M2, M3 and M4 and reports the other modules honestly', () => {
   const analysis = runAnalysis(buildFixtureSnapshot());
 
   assert.deepEqual(Object.keys(analysis.modules), ANALYTICAL_AND_WORKFLOW);
@@ -31,18 +31,17 @@ test('Runs M1, M2 and M4 and reports the other modules honestly', () => {
   assert.equal(analysis.modules.M1.status, 'completed');
   assert.ok(['completed', 'partial'].includes(analysis.modules.M2.status));
 
-  // M4 runs without M3 (an optional dependency) and says so.
-  assert.equal(analysis.modules.M4.status, 'partial');
+  // M3 runs statelessly (default policy) and M4 uses it.
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M3.status));
+  assert.equal(analysis.modules.M3.metadata.stateful, false);
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M4.status));
+  assert.equal(analysis.modules.M4.data.inputs.M3.used, true);
   assert.ok(
-    analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
+    !analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
   );
 
-  for (const id of ['M3', 'M5']) {
-    const result = analysis.modules[id];
-
-    assert.equal(result.status, 'not_implemented', id);
-    assert.deepEqual(result.findings, []);
-  }
+  assert.equal(analysis.modules.M5.status, 'not_implemented');
+  assert.deepEqual(analysis.modules.M5.findings, []);
 
   // Workflow modules need human-approved prerequisites.
   for (const id of ['S1', 'S2', 'S3']) {

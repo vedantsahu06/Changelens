@@ -120,6 +120,10 @@ permissions:
   scopes:
     # Jira
     - read:jira-work
+    # M3 Change Governance: creating a governance mitigation task and
+    # linking it to the issue (POST /rest/api/3/issue and /issueLink).
+    # Always called as the user, only after explicit confirmation.
+    - write:jira-work
 
     # Teamwork Graph
     - read:graph:issue:jira

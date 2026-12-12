@@ -10,7 +10,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  runAnalysis
+  runAnalysis,
+  DEFAULT_ANALYZERS
 } from '../src/orchestrator/analysis.orchestrator.js';
 
 import {
@@ -99,13 +100,15 @@ test('M4 requires M1 and M2 and uses M3 only when available', () => {
 });
 
 
-test('The orchestrator runs M4 after M1, M2 and M3 even though M3 is not implemented', () => {
+test('The orchestrator runs M4 after M1, M2 and M3', () => {
 
   const { analysis, result } = blast();
 
   assert.deepEqual(Object.keys(analysis.modules), ['M1', 'M2', 'M3', 'M4']);
 
-  assert.equal(analysis.modules.M3.status, 'not_implemented');
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M3.status));
+
+  assert.equal(result.data.inputs.M3.used, true);
 
   assert.ok(['completed', 'partial'].includes(result.status));
 
@@ -118,7 +121,10 @@ test('The orchestrator runs M4 after M1, M2 and M3 even though M3 is not impleme
 
 test('Without governance results the result is partial and says why', () => {
 
-  const { result } = history();
+  // An analyzer set without M3 (as when governance is unavailable).
+  const { M3, ...withoutGovernance } = DEFAULT_ANALYZERS;
+
+  const { result } = m4For(withPersistence(createSnapshot()), { analyzers: withoutGovernance });
 
   assert.equal(result.status, 'partial');
 

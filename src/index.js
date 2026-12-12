@@ -12,6 +12,10 @@ import {
   registerRemediationResolvers
 } from './resolvers/remediation.resolver';
 
+import {
+  registerGovernanceResolvers
+} from './resolvers/governance.resolver';
+
 
 const resolver = new Resolver();
 
@@ -22,6 +26,9 @@ registerIncidentMemoryResolvers(resolver);
 
 // M4 — Remediation Intelligence (prioritised mitigation plan).
 registerRemediationResolvers(resolver);
+
+// M3 — Change Governance (obligations, evidence, waivers, mitigation tasks).
+registerGovernanceResolvers(resolver);
 
 
 export const handler =

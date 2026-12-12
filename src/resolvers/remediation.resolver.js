@@ -12,6 +12,10 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
+import {
+  governanceRequests
+} from './governance.resolver';
+
 
 // M4 reads the snapshot M0 persisted and plans remediation from M1 and M2
 // (and M3 once it is available). It makes no product API calls of its
@@ -28,7 +32,12 @@ const handleRemediationRequest =
       }),
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    // M3 governance state for this issue (filtered to what the user can
+    // access), so M4 reflects verified evidence and waivers.
+    governanceProvider: (request, snapshotId) =>
+      governanceRequests.moduleResultFor(request, snapshotId)
 
   });
 

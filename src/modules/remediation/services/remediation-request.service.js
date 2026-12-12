@@ -76,6 +76,11 @@ export function createRemediationRequestHandler({
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
   incidentMemoryHandler = null,
+  // Optional: async (request, snapshotId) => stored M3 result or null.
+  // When it returns a result, M4 uses the team's governance state
+  // (verified evidence, waivers, project policy) instead of the stateless
+  // M3 evaluation.
+  governanceProvider = null,
   analyze = runAnalysis,
   logger = console
 }) {
@@ -179,9 +184,24 @@ export function createRemediationRequestHandler({
         }
       };
 
+      // Stored governance state, when available. Failures fall back to the
+      // stateless M3 evaluation.
+      let governance = null;
+
+      if (governanceProvider) {
+        try {
+          governance = await governanceProvider(request, stored.snapshotId);
+        } catch (error) {
+          logger.warn?.('[ChangeLens M4] Governance state unavailable.', error?.message);
+        }
+      }
+
       const analysis = analyze(snapshot, {
         modules: ['M4'],
-        precomputed: { M2: incidentMemory.result }
+        precomputed: {
+          M2: incidentMemory.result,
+          ...(governance ? { M3: governance } : {})
+        }
       });
 
       const result = analysis?.modules?.M4;

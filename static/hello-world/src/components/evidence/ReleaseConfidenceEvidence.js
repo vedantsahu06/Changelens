@@ -191,7 +191,7 @@ export default function ReleaseConfidenceEvidence({ releaseConfidence }) {
             <li key={dimension.id}>
               <strong>{dimension.label}</strong> (weight {dimension.weight}%): {dimension.completion}% complete,
               {' '}adds {dimension.contribution} points. {dimension.description}
-              {dimension.conditions === 0 ? ' Nothing open was found here.' : ''}
+              {dimension.conditions === 0 ? ' No risks were found in this area, so it counts as complete; this reflects what was found (for example a low blast radius), not finished work.' : ''}
             </li>
           ))}
         </ul>

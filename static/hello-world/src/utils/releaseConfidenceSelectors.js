@@ -190,7 +190,17 @@ export function selectReleaseOverview(releaseConfidence, limit = 3) {
       weight: dimension.weight,
       completion: dimension.completion,
       open: dimension.blockers + dimension.warnings + dimension.unknown + dimension.advisories,
-      tone: dimension.blockers > 0
+      // No conditions at all: nothing was found to do in this area (for
+      // example a low blast radius), which is not the same as finished
+      // work. The card says so instead of showing a bare "100%".
+      empty: dimension.conditions === 0,
+      valueLabel: dimension.conditions === 0 ? 'Nothing found' : `${dimension.completion}%`,
+      hint: dimension.conditions === 0
+        ? `No risks were found in this area, so it counts as complete (${dimension.weight} points).`
+        : `${dimension.completion}% of the work in this area is done (${dimension.contribution} of ${dimension.weight} points).`,
+      tone: dimension.conditions === 0
+        ? 'neutral'
+        : dimension.blockers > 0
         ? 'danger'
         : dimension.warnings + dimension.unknown > 0
           ? 'warning'
@@ -251,6 +261,29 @@ export function selectReleaseOverlay(result) {
       nodeId: annotation.nodeId || annotation.targetId
     }))
   };
+
+}
+
+
+/**
+ * Open conditions that the Release Readiness graph cannot show, because
+ * none of their entities is in the context graph (for example governance
+ * that could not be checked, or a risk M4 tied to no entity). The view
+ * lists them below the graph so no open condition is invisible there.
+ */
+export function selectUnmappedConditions(result, graph) {
+
+  const nodeIds = new Set((graph?.nodes || []).map(node => node.id));
+
+  return (result?.data?.conditions || [])
+    .filter(condition => condition.gate !== 'passed')
+    .filter(condition => !(condition.entityIds || []).some(id => nodeIds.has(id) && id !== result?.data?.change?.nodeId))
+    .sort((left, right) => GATE_ORDER.indexOf(left.gate) - GATE_ORDER.indexOf(right.gate))
+    .map(condition => ({
+      id: condition.id,
+      title: condition.title,
+      gateLabel: GATE_LABELS[condition.gate] || condition.gate
+    }));
 
 }
 

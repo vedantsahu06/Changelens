@@ -112,11 +112,11 @@ export default function ReleaseConfidence({
           <div className="cl-release-counts">
 
             <span className={model.counts.blockers > 0 ? 'cl-tone-danger' : ''}>
-              <strong>{model.counts.blockers}</strong> blocking
+              <strong>{model.counts.blockers}</strong> {model.counts.blockers === 1 ? 'blocks' : 'block'} release
             </span>
 
             <span className={model.counts.warnings > 0 ? 'cl-tone-warning' : ''}>
-              <strong>{model.counts.warnings}</strong> to clear
+              <strong>{model.counts.warnings}</strong> should be cleared first
             </span>
 
             <span className={model.counts.unverified > 0 ? 'cl-tone-warning' : ''}>
@@ -134,7 +134,7 @@ export default function ReleaseConfidence({
 
             {model.dimensions.map(dimension => (
 
-              <div key={dimension.id} className="cl-release-dimension">
+              <div key={dimension.id} className="cl-release-dimension" title={dimension.hint}>
 
                 <span className="cl-release-dimension-label">
 
@@ -148,14 +148,14 @@ export default function ReleaseConfidence({
 
                   <span
                     className={`cl-release-bar-fill cl-release-bar-fill--${dimension.tone}`}
-                    style={{ width: `${dimension.completion}%` }}
+                    style={{ width: `${dimension.empty ? 0 : dimension.completion}%` }}
                   />
 
                 </span>
 
-                <span className="cl-release-dimension-value">
+                <span className={`cl-release-dimension-value${dimension.empty ? ' cl-release-dimension-value--empty' : ''}`}>
 
-                  {dimension.completion}%
+                  {dimension.valueLabel}
 
                 </span>
 

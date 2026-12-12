@@ -4,7 +4,8 @@ import ContextGraph from './ContextGraph';
 
 import {
   selectReleaseOverlay,
-  selectReleaseOverview
+  selectReleaseOverview,
+  selectUnmappedConditions
 } from '../../utils/releaseConfidenceSelectors';
 
 
@@ -26,6 +27,11 @@ export default function ReleaseView({ graph, releaseConfidence }) {
   const model = useMemo(
     () => selectReleaseOverview(releaseConfidence, 3),
     [releaseConfidence]
+  );
+
+  const unmapped = useMemo(
+    () => selectUnmappedConditions(releaseConfidence?.result, graph),
+    [releaseConfidence, graph]
   );
 
 
@@ -98,6 +104,23 @@ export default function ReleaseView({ graph, releaseConfidence }) {
       )}
 
 
+      {unmapped.length > 0 && (
+
+        <div className="cl-br-note">
+
+          Not on the graph (no matching entity):
+
+          <ul className="cl-release-unmapped">
+            {unmapped.map(condition => (
+              <li key={condition.id}>{condition.title} · {condition.gateLabel}</li>
+            ))}
+          </ul>
+
+        </div>
+
+      )}
+
+
       {graph && overlay && overlay.highlightedNodeIds.length > 1 ? (
 
         <ContextGraph
@@ -106,9 +129,10 @@ export default function ReleaseView({ graph, releaseConfidence }) {
           eyebrow="M5 · Release confidence"
           title="Remaining risk"
           description={
-            'Highlighted entities still carry an open release condition; the badge ' +
-            'shows the most serious one. Cleared conditions are not shown. Open the ' +
-            'Evidence tab for every condition and how the score is calculated.'
+            'Highlighted entities still carry an open release condition. One entity ' +
+            'can carry several (for example a past failure with several failure modes); ' +
+            'the badge shows the most serious one and how many. Cleared conditions are ' +
+            'not shown. Open the Evidence tab for every condition.'
           }
           canvasLabel="RELEASE VIEW"
         />

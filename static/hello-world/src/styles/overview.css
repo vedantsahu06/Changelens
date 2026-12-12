@@ -479,7 +479,7 @@
 
 .cl-release-dimension {
   display: grid;
-  grid-template-columns: minmax(120px, 40%) 1fr 40px;
+  grid-template-columns: minmax(120px, 40%) 1fr 92px;
   align-items: center;
   gap: 8px;
 
@@ -495,5 +495,17 @@
 .cl-release-dimension-value {
   text-align: right;
   font-variant-numeric: tabular-nums;
+  color: var(--cl-text-secondary);
+}
+
+.cl-release-dimension-value--empty {
+  font-size: 11px;
+  color: var(--cl-text-muted);
+}
+
+.cl-release-unmapped {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
   color: var(--cl-text-secondary);
 }

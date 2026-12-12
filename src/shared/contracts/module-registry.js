@@ -41,7 +41,9 @@ export const MODULE_REGISTRY = Object.freeze({
     // governance as "not verified" (never as passed) until then. S1 (the
     // approved plan's progress) is reported alongside the verdict when an
     // approved plan exists; its Jira work already reaches M5 through M4.
-    optionalDependencies: ['M3', 'S1'],
+    // S2 (verification of the plan's finished work) is reported the same
+    // way; M4 already counts finished plan work only once it is verified.
+    optionalDependencies: ['M3', 'S1', 'S2'],
     type: 'analytical'
   },
 
@@ -56,8 +58,11 @@ export const MODULE_REGISTRY = Object.freeze({
 
   S2: {
     name: 'Verification Engine',
-    dependencies: ['S1'],
+    // S1 gives the approved actions and their work, M4 the risks.
+    dependencies: ['S1', 'M4'],
     type: 'workflow',
+    // Runs only when the caller supplies the verification state
+    // (workflow.S2, loaded with the approved plan).
     prerequisites: ['MITIGATION_EXECUTION_RESULTS']
   },
 

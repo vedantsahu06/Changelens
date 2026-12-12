@@ -369,6 +369,32 @@ function mitigationPlanSummary(s1, openActions) {
 }
 
 
+/**
+ * Verification progress from S2, or null when S2 has not run (no approved
+ * plan). Verified work already reaches the conditions through M4 (finished
+ * work counts only once verified); here it is reported.
+ */
+function verificationSummary(s2) {
+
+  if (!s2) return null;
+
+  const counts = s2.summary?.counts || {};
+
+  return {
+    stage: s2.summary?.stage || null,
+    stageLabel: s2.summary?.stageLabel || null,
+    verified: counts.verified ?? 0,
+    total: counts.total ?? 0,
+    ready: (counts.ready ?? 0) + (counts.stale ?? 0),
+    needsReassessment: counts.needsReassessment ?? 0,
+    notReady: counts.notReady ?? 0,
+    selfVerified: counts.selfVerified ?? 0,
+    headline: s2.summary?.headline || null
+  };
+
+}
+
+
 function decisionRecord({ snapshotId, change, verdict, score, conditions }) {
 
   const digest = createHash('sha256')
@@ -455,6 +481,10 @@ export function analyzeReleaseConfidence({
   // work already reaches the conditions through M4's coverage; here it is
   // only reported, so the verdict never counts the same work twice.
   const s1 = isUsable(dependencies.S1) ? dependencies.S1 : null;
+
+  // S2 (optional): verification of the plan's finished work. M4 already
+  // counts finished plan work only once it is verified.
+  const s2 = isUsable(dependencies.S2) ? dependencies.S2 : null;
 
   const inputs = describeInputs({ m1, m2, m3, m4 });
 
@@ -576,11 +606,21 @@ export function analyzeReleaseConfidence({
     ));
   }
 
-  limitations.push(limitation(
-    'NO_VERIFICATION_ENGINE',
-    'Completed Jira work is taken as covering a risk; ChangeLens does not yet verify the outcome itself, so confirm it before approving the release.',
-    ['conditions', 'verdict']
-  ));
+  if (s2) {
+    limitations.push(limitation(
+      'VERIFICATION_COVERS_PLAN_ONLY',
+      'Work in the approved mitigation plan counts only once it is verified with proof. Completed work outside the plan is taken as covering a risk; confirm it before approving the release.',
+      ['conditions', 'verdict']
+    ));
+  } else {
+    limitations.push(limitation(
+      'NO_VERIFICATION_ENGINE',
+      'Completed Jira work is taken as covering a risk; no mitigation plan is approved, so its outcome is not verified. Confirm it before approving the release.',
+      ['conditions', 'verdict']
+    ));
+  }
+
+  const verification = verificationSummary(s2);
 
   const mitigationPlan = mitigationPlanSummary(s1, openActions);
 
@@ -647,6 +687,7 @@ export function analyzeReleaseConfidence({
       nextSteps: nextSteps.map(step => step.title),
       governanceAssessed: isUsable(m3),
       mitigationPlan,
+      verification,
       requiresHumanApproval: true,
       decisionId: record.id
     },
@@ -679,9 +720,15 @@ export function analyzeReleaseConfidence({
 
       targetReleases: readTargetReleases(m1),
 
-      decisionRecord: { ...record, mitigationPlanId: mitigationPlan.planId },
+      decisionRecord: {
+        ...record,
+        mitigationPlanId: mitigationPlan.planId,
+        verificationRevision: s2?.data?.revision ?? null
+      },
 
       mitigationPlan,
+
+      verification,
 
       // Filled in by the request handler when a previous assessment for
       // the same user and issue exists (see reassessment.service.js).

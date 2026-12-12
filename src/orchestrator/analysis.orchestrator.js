@@ -71,6 +71,10 @@ import {
   analyzeMitigationManagement
 } from '../modules/mitigation-management/index.js';
 
+import {
+  analyzeVerification
+} from '../modules/verification/index.js';
+
 
 export const ANALYSIS_SCHEMA_VERSION = '1.0.0';
 
@@ -88,10 +92,12 @@ export const DEFAULT_ANALYZERS = Object.freeze({
     analyzeIncidentMemory({ snapshot, snapshotId }),
   // M4 uses M1 and M2 (required) and M3 (optional) from `dependencies`.
   M4: analyzeRemediation,
-  // M5 uses M1, M2 and M4 (required) and M3 and S1 (optional).
+  // M5 uses M1, M2 and M4 (required) and M3, S1 and S2 (optional).
   M5: analyzeReleaseConfidence,
   // S1 tracks the approved mitigation plan (workflow module).
-  S1: analyzeMitigationManagement
+  S1: analyzeMitigationManagement,
+  // S2 verifies the outcome of the plan's finished work (workflow module).
+  S2: analyzeVerification
 });
 
 

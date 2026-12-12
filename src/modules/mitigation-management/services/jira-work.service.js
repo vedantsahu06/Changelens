@@ -229,6 +229,23 @@ export class JiraWorkClient {
   }
 
 
+  /**
+   * The current user's display name (recorded with a verification).
+   */
+  async getMyself() {
+
+    const response = await this.call(route`/rest/api/3/myself`);
+
+    if (!response.ok) return null;
+
+    return {
+      accountId: response.body?.accountId || null,
+      displayName: response.body?.displayName || null
+    };
+
+  }
+
+
   async getIssue(issueKey, fields = 'summary,project,issuetype,status') {
 
     const response = await this.call(route`/rest/api/3/issue/${issueKey}?fields=${fields}`);
@@ -403,7 +420,10 @@ export class JiraWorkClient {
       method: 'POST',
       body: {
         issueIdsOrKeys: ids,
-        fields: ['summary', 'status', 'assignee', 'duedate', 'resolutiondate']
+        // resolution and attachments are read for S2 (Verification):
+        // work closed as "Won't Do" is not a fix, and attachments on the
+        // work are offered as proof.
+        fields: ['summary', 'status', 'assignee', 'duedate', 'resolutiondate', 'resolution', 'attachment']
       }
     });
 
@@ -427,7 +447,19 @@ export class JiraWorkClient {
           ? { accountId: fields.assignee.accountId, displayName: fields.assignee.displayName || null }
           : null,
         dueDate: fields.duedate || null,
-        resolvedAt: fields.resolutiondate || null
+        resolvedAt: fields.resolutiondate || null,
+        resolution: fields.resolution?.name || null,
+        attachments: (Array.isArray(fields.attachment) ? fields.attachment : [])
+          .filter(file => file?.id)
+          .slice(0, 25)
+          .map(file => ({
+            id: String(file.id),
+            filename: file.filename || 'attachment',
+            mimeType: file.mimeType || null,
+            size: Number.isFinite(file.size) ? file.size : null,
+            created: file.created || null,
+            author: file.author?.displayName || null
+          }))
       };
 
       issues.set(issue.key, entry);

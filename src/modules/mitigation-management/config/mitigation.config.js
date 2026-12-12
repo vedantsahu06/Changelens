@@ -22,17 +22,21 @@ export const PLAN_SCHEMA_VERSION = 1;
  *   awaiting-verification  every planned action is done; S2 verifies
  *                          the outcome (a created or finished task alone
  *                          does not prove that the risk is resolved)
+ *   verified               every planned action is done and S2 verified
+ *                          each outcome with proof
  */
 export const PLAN_STAGES = Object.freeze({
   APPROVED: 'approved',
   IN_PROGRESS: 'in-progress',
-  AWAITING_VERIFICATION: 'awaiting-verification'
+  AWAITING_VERIFICATION: 'awaiting-verification',
+  VERIFIED: 'verified'
 });
 
 export const PLAN_STAGE_LABELS = Object.freeze({
   approved: 'Approved, not yet tracked',
   'in-progress': 'In progress',
-  'awaiting-verification': 'Done, awaiting verification'
+  'awaiting-verification': 'Done, awaiting verification',
+  verified: 'Done and verified'
 });
 
 

@@ -188,7 +188,9 @@ export function createRemediationRequestHandler({
       const analysis = analyze(snapshot, {
         modules: ['M4'],
         precomputed: { M2: incidentMemory.result },
-        ...(workflowState?.S1 ? { workflow: { S1: workflowState.S1 } } : {})
+        ...(workflowState?.S1
+          ? { workflow: { S1: workflowState.S1, ...(workflowState.S2 ? { S2: workflowState.S2 } : {}) } }
+          : {})
       });
 
       const result = analysis?.modules?.M4;

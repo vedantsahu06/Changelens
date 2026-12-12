@@ -105,7 +105,7 @@ function itemStatus(item, live) {
 }
 
 
-export function buildTrackerItems({ record, work = {}, m4, nowIso }) {
+export function buildTrackerItems({ record, work = {}, m4, nowIso, tracking = null }) {
 
   const actionsById = new Map((m4?.data?.actions || []).map(action => [action.id, action]));
 
@@ -175,6 +175,8 @@ export function buildTrackerItems({ record, work = {}, m4, nowIso }) {
       // M4 no longer proposes this action: its risk went away since the
       // plan was approved (for example a blocker was resolved).
       stillProposed: Boolean(m4Action),
+      // Verification state from S2 (null when S2 is not active).
+      verification: tracking?.actions?.[item.actionId]?.verification || null,
       origin: item.origin || 'approval',
       addedAt: item.addedAt || null
     };
@@ -311,6 +313,9 @@ export function summarizeItems(items) {
     unowned: planned.filter(item => OPEN_STATUSES.has(item.status) && !item.owner).length,
     mustDoTotal: mustDo.length,
     mustDoOpen: mustDo.filter(item => item.status !== ITEM_STATUS.DONE).length,
+    verificationActive: planned.some(item => item.verification),
+    verified: planned.filter(item => item.status === ITEM_STATUS.DONE && item.verification?.state === 'verified').length,
+    needsReassessment: planned.filter(item => ['failed', 'closed-without-fix'].includes(item.verification?.state)).length,
     progressTotal: relevant.length,
     progressDone: relevant.filter(item => item.status === ITEM_STATUS.DONE).length,
     progressPercent: relevant.length === 0
@@ -324,7 +329,9 @@ export function summarizeItems(items) {
 export function planStage(counts) {
 
   if (counts.progressTotal > 0 && counts.progressDone === counts.progressTotal) {
-    return PLAN_STAGES.AWAITING_VERIFICATION;
+    return counts.verificationActive && counts.verified >= counts.progressDone
+      ? PLAN_STAGES.VERIFIED
+      : PLAN_STAGES.AWAITING_VERIFICATION;
   }
 
   if (counts.tracked === 0) return PLAN_STAGES.APPROVED;
@@ -336,11 +343,17 @@ export function planStage(counts) {
 
 function buildHeadline({ stage, counts, drift }) {
 
+  if (stage === PLAN_STAGES.VERIFIED) {
+    return `All ${count(counts.progressTotal, 'planned action')} are done and verified.`;
+  }
+
   if (stage === PLAN_STAGES.AWAITING_VERIFICATION) {
     return `All ${count(counts.progressTotal, 'planned action')} are done. Verify the outcomes before release.`;
   }
 
   const parts = [`${counts.progressDone} of ${count(counts.progressTotal, 'planned action')} done`];
+
+  if (counts.needsReassessment > 0) parts.push(`${counts.needsReassessment} failed verification`);
 
   if (counts.mustDoOpen > 0) parts.push(`${counts.mustDoOpen} must-do before release still open`);
 
@@ -464,6 +477,31 @@ function buildFindings({ items, coverage, drift, stage, counts }) {
     });
   }
 
+  const reassess = items.filter(item => ['failed', 'closed-without-fix'].includes(item.verification?.state));
+
+  if (reassess.length > 0) {
+    add({
+      id: 'S1:reassess',
+      category: 'verification',
+      title: `${count(reassess.length, 'action')} did not pass verification`,
+      severity: 'high',
+      description: reassess.map(item => `${item.title}: ${item.verification.reason || item.verification.label}`).join(' '),
+      recommendation: 'Reassess the plan: track follow-up work for the action, or drop it with a reason and accept the risk.',
+      actionIds: reassess.map(item => item.actionId)
+    });
+  }
+
+  if (stage === PLAN_STAGES.VERIFIED) {
+    add({
+      id: 'S1:verified',
+      category: 'verification',
+      title: 'All planned mitigation work is done and verified',
+      severity: 'informational',
+      description: `${count(counts.progressDone, 'action')} done and verified with proof.`,
+      recommendation: 'Review the release verdict and record the release decision.'
+    });
+  }
+
   if (stage === PLAN_STAGES.AWAITING_VERIFICATION) {
     add({
       id: 'S1:awaiting-verification',
@@ -504,7 +542,15 @@ function nodeStatus(entries, itemsByAction) {
 
   if (entries.every(entry => entry.coverage === 'accepted')) return { tone: 'critical', label: 'Accepted risk' };
 
-  if (planned.length > 0 && done === planned.length) return { tone: 'low', label: 'Done · verify' };
+  if (planned.some(item => ['failed', 'closed-without-fix'].includes(item.verification?.state))) {
+    return { tone: 'high', label: 'Verification failed' };
+  }
+
+  if (planned.length > 0 && done === planned.length) {
+    return planned.every(item => item.verification?.state === 'verified')
+      ? { tone: 'passed', label: 'Done · verified' }
+      : { tone: 'low', label: 'Done · verify' };
+  }
 
   if (planned.length > 0 && planned.every(item => item.status === ITEM_STATUS.NOT_TRACKED)) {
     return { tone: 'unknown', label: `Not tracked · ${planned.length} planned` };
@@ -560,7 +606,7 @@ export function buildGraphOverlay({ m4, coverage, items, rootNodeId, stage, coun
       targetId: rootNodeId,
       nodeId: rootNodeId,
       kind: 'mitigation-plan-status',
-      tone: stage === PLAN_STAGES.AWAITING_VERIFICATION ? 'low' : counts.mustDoOpen > 0 ? 'high' : 'medium',
+      tone: stage === PLAN_STAGES.VERIFIED ? 'passed' : stage === PLAN_STAGES.AWAITING_VERIFICATION ? 'low' : counts.mustDoOpen > 0 ? 'high' : 'medium',
       severity: 'informational',
       label: `${counts.progressDone}/${counts.progressTotal} done`
     });
@@ -692,7 +738,7 @@ export function analyzeMitigationManagement({
   }
 
 
-  const items = buildTrackerItems({ record, work: state.work || {}, m4, nowIso: state.now });
+  const items = buildTrackerItems({ record, work: state.work || {}, m4, nowIso: state.now, tracking: state.tracking });
 
   const coverage = buildRiskCoverage({ m4, items });
 
@@ -737,7 +783,7 @@ export function analyzeMitigationManagement({
       expectedEvidence: item.expectedEvidence,
       workKey: item.work?.issueKey || null,
       completedAt: item.work?.resolvedAt || null,
-      verification: 'pending'
+      verification: item.verification?.state || 'pending'
     }));
 
 

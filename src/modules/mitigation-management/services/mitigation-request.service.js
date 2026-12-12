@@ -18,6 +18,9 @@
  *                 again. Already tracked actions are never created twice.
  *   link-work     Track an action with an existing Jira issue instead.
  *   unlink-work   Stop tracking an issue (the issue itself is untouched).
+ *   rework-item   Reassess an action whose verification failed (S2):
+ *                 stop tracking its current issue and create follow-up
+ *                 work for it in one step (same idempotent creation).
  *   withdraw      Withdraw the approval (Jira issues are untouched).
  *   search-owners People who can be assigned on this issue.
  *
@@ -57,6 +60,7 @@ const OPERATIONS = new Set([
   'create-work',
   'link-work',
   'unlink-work',
+  'rework-item',
   'withdraw',
   'search-owners'
 ]);
@@ -335,6 +339,45 @@ export function createMitigationRequestHandler({
     const next = detachWork(record, { actionId: request.payload?.actionId, actor: accountId, now: now() });
 
     return persist(issueKey, next, record.revision);
+
+  }
+
+
+  async function reworkItem(request, issueKey, accountId, access) {
+
+    if (!access?.edit || !access?.create) {
+      return failure('FORBIDDEN', 'You need permission to edit this issue and create issues in its project to create follow-up work.');
+    }
+
+    const { record, conflict: stale } = await loadForChange(issueKey, request.payload?.revision);
+
+    if (stale) return stale;
+
+    const actionId = request.payload?.actionId;
+
+    const released = detachWork(record, { actionId, actor: accountId, now: now() });
+
+    const saved = await planRepository.save(issueKey, released, record.revision);
+
+    if (!saved.saved) return conflict(saved.current);
+
+    const previousKey = record.items.find(item => item.actionId === actionId)?.work?.issueKey || null;
+
+    const created = await createWork(
+      { ...request, payload: { actionIds: [actionId], revision: saved.record.revision } },
+      issueKey,
+      accountId,
+      access
+    );
+
+    return {
+      ...created,
+      released: previousKey,
+      notes: [
+        ...(previousKey ? [`${previousKey} is no longer tracked for this action; the issue itself was not changed.`] : []),
+        ...(created.notes || [])
+      ]
+    };
 
   }
 
@@ -647,6 +690,7 @@ export function createMitigationRequestHandler({
     'create-work': createWork,
     'link-work': linkWork,
     'unlink-work': unlinkWork,
+    'rework-item': reworkItem,
     withdraw,
     'search-owners': searchOwners
   };

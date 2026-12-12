@@ -233,7 +233,9 @@ export function createReleaseConfidenceRequestHandler({
       const analysis = analyze(snapshot, {
         modules: ['M5'],
         precomputed: { M2: incidentMemory.result },
-        ...(workflowState?.S1 ? { workflow: { S1: workflowState.S1 } } : {})
+        ...(workflowState?.S1
+          ? { workflow: { S1: workflowState.S1, ...(workflowState.S2 ? { S2: workflowState.S2 } : {}) } }
+          : {})
       });
 
       const modules = analysis?.modules || {};
@@ -243,7 +245,8 @@ export function createReleaseConfidenceRequestHandler({
       const mitigationExtras = loadWorkflow
         ? {
             mitigation: modules.S1 || null,
-            mitigationAccess: workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, checked: false }
+            verification: modules.S2 || null,
+            mitigationAccess: workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false }
           }
         : {};
 

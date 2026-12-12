@@ -12,9 +12,11 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
+// Approved plan (S1) plus its verification (S2): the one workflow
+// loader every analysis uses.
 import {
-  mitigationWorkflowLoader
-} from '../modules/mitigation-management/runtime';
+  workflowLoader
+} from '../modules/verification/runtime';
 
 
 // M4 reads the snapshot M0 persisted and plans remediation from M1 and M2
@@ -36,7 +38,7 @@ const handleRemediationRequest =
 
     // S1: the approved mitigation plan and its tracked Jira work.
     loadWorkflow:
-      mitigationWorkflowLoader
+      workflowLoader
 
   });
 

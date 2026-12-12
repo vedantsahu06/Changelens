@@ -64,6 +64,15 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Gauge: release readiness (M5).
+  release: (
+    <>
+      <path d="M4 17a8 8 0 1 1 16 0" />
+      <path d="m12 17 4-5" />
+      <circle cx="12" cy="17" r="1.5" fill="currentColor" />
+    </>
+  ),
+
   diagnostics: (
     <>
       <path d="M3 6h18" />

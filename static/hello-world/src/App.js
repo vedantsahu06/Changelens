@@ -34,8 +34,8 @@ import {
 } from './hooks/useIncidentMemory';
 
 import {
-  useRemediation
-} from './hooks/useRemediation';
+  useReleaseAnalysis
+} from './hooks/useReleaseAnalysis';
 
 // Global styles
 import './styles/app.css';
@@ -81,10 +81,14 @@ export default function App() {
   );
 
 
-  // M4 — Remediation Intelligence, planned from the same persisted
-  // snapshot (M1 + M2 on the backend). Cached per snapshot as well.
+  // M4 — Remediation Intelligence and M5 — Release Confidence, from one
+  // backend request for the same persisted snapshot (M1, M2, M4 and M5
+  // computed once in one orchestrator run). Cached per snapshot as well.
 
-  const remediation = useRemediation(
+  const {
+    remediation,
+    releaseConfidence
+  } = useReleaseAnalysis(
     snapshot?.persistence?.status === 'persisted'
       ? snapshot.persistence.snapshotId
       : null
@@ -186,6 +190,7 @@ export default function App() {
             snapshot={snapshot}
             incidentMemory={incidentMemory}
             remediation={remediation}
+            releaseConfidence={releaseConfidence}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -197,6 +202,7 @@ export default function App() {
             snapshot={snapshot}
             incidentMemory={incidentMemory}
             remediation={remediation}
+            releaseConfidence={releaseConfidence}
           />
         );
 
@@ -219,6 +225,7 @@ export default function App() {
             snapshot={snapshot}
             incidentMemory={incidentMemory}
             remediation={remediation}
+            releaseConfidence={releaseConfidence}
             focusRequest={evidenceFocus}
           />
         );

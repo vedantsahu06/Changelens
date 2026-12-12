@@ -17,6 +17,10 @@ import {
   selectIncidentMemoryFindings
 } from './incidentMemorySelectors.js';
 
+import {
+  describeBlockers
+} from './releaseConfidenceSelectors.js';
+
 
 const TONE_ORDER = {
   danger: 0,
@@ -101,9 +105,53 @@ function impactLineFor(metrics) {
 function buildAssessment(params) {
 
   return {
-    ...assessmentHeading(params),
+    ...reconcileWithRelease(assessmentHeading(params), params.releaseConfidence),
     impactLine: impactLineFor(params.overview.metrics)
   };
+
+}
+
+
+/**
+ * Keeps the heading consistent with the M5 release verdict shown right
+ * below it. The heading is derived from M0, M1 and M2; M5 also sees M4's
+ * plan and (once available) M3's governance results, so it can know more:
+ *
+ *   - M5 blocked but the heading is not alarming: the heading says the
+ *     release is blocked and why.
+ *   - The heading says "No known risks found" but M5 is not ready: the
+ *     heading keeps its facts but loses the success tone and states what
+ *     is still open, so the two never contradict each other.
+ */
+function reconcileWithRelease(heading, releaseConfidence) {
+
+  const result = releaseConfidence?.status === 'ready' ? releaseConfidence.result : null;
+
+  const summary = result?.summary;
+
+  if (!summary?.verdict || heading.title === 'Context validation failed') return heading;
+
+  if (summary.verdict === 'blocked' && heading.tone !== 'danger') {
+
+    return {
+      title: 'Release blocked by open conditions',
+      description: describeBlockers(summary) || summary.headline,
+      tone: 'danger'
+    };
+
+  }
+
+  if (heading.tone === 'success' && summary.verdict !== 'ready') {
+
+    return {
+      title: summary.verdict === 'conditional' ? 'Review recommended' : heading.title,
+      description: summary.headline || heading.description,
+      tone: summary.verdict === 'conditional' ? 'warning' : 'neutral'
+    };
+
+  }
+
+  return heading;
 
 }
 
@@ -427,7 +475,7 @@ function buildFindings({ overview, incidentMemory }) {
 }
 
 
-export function buildOverviewModel(overview, incidentMemory) {
+export function buildOverviewModel(overview, incidentMemory, releaseConfidence = null) {
 
   const result =
     incidentMemory?.status === 'ready' ? incidentMemory.result : null;
@@ -435,7 +483,7 @@ export function buildOverviewModel(overview, incidentMemory) {
   const openRecords = openConnectedRecords(result);
 
   return {
-    assessment: buildAssessment({ overview, incidentMemory, openRecords }),
+    assessment: buildAssessment({ overview, incidentMemory, openRecords, releaseConfidence }),
     metrics: buildMetrics({ overview, incidentMemory, openRecords }),
     findings: buildFindings({ overview, incidentMemory })
   };

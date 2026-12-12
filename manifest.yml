@@ -27,6 +27,12 @@ modules:
     - key: rovo-release-handler
       handler: index.assessReleaseConfidenceForRovo
 
+    - key: rovo-plan-handler
+      handler: index.getMitigationPlanForRovo
+
+    - key: rovo-track-handler
+      handler: index.trackMitigationWorkForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -42,12 +48,15 @@ modules:
         - Have similar engineering changes failed before?
         - How should we reduce the risk of this change?
         - Is this change ready to release?
+        - How is the mitigation plan going?
       actions:
         - discover-engineering-context
         - analyze-blast-radius
         - analyze-incident-memory
         - analyze-remediation
         - assess-release-confidence
+        - get-mitigation-plan
+        - track-mitigation-work
 
   action:
     - key: analyze-blast-radius
@@ -130,6 +139,42 @@ modules:
           required: true
           description: The Jira issue key to analyze, such as CL-1.
 
+    - key: get-mitigation-plan
+      name: Get mitigation plan
+      function: rovo-plan-handler
+      actionVerb: GET
+      description: >
+        Read the approved mitigation plan of a Jira change (ChangeLens S1):
+        progress, each action with owner, due date, Jira issue and status,
+        overdue or untracked work, accepted risks and new actions since
+        approval. Read only.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: track-mitigation-work
+      name: Create mitigation work
+      function: rovo-track-handler
+      actionVerb: CREATE
+      description: >
+        Create Jira work for actions of an already approved ChangeLens
+        mitigation plan that have none. Never creates duplicates. Only use
+        after listing the actions and getting the user's confirmation.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key of the change, such as CL-1.
+        actions:
+          title: Action numbers
+          type: string
+          required: false
+          description: Action numbers from the approved plan, such as "1, 3", or "all".
+
 resources:
   - key: main
     path: static/hello-world/build
@@ -141,6 +186,11 @@ permissions:
   scopes:
     # Jira
     - read:jira-work
+    # S1 Mitigation Management: create mitigation work (subtasks or linked
+    # tasks) for an approved plan, only when a user asks for it.
+    - write:jira-work
+    # S1: owner picker (people who can be assigned on the issue).
+    - read:jira-user
 
     # Teamwork Graph
     - read:graph:issue:jira

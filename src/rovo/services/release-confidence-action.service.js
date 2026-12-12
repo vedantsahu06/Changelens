@@ -45,6 +45,9 @@ export function createReleaseConfidenceAction({
   contextDiscoveryService,
   postmortemSearchAdapter = null,
   requestHandler = null,
+  // Optional S1 workflow loader, so Rovo sees the approved plan's tracked
+  // Jira work exactly like the panel.
+  loadWorkflow = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   logger = console
@@ -54,6 +57,7 @@ export function createReleaseConfidenceAction({
     snapshotRepository,
     assessmentRepository,
     postmortemSearchAdapter,
+    loadWorkflow,
     logger
   });
 

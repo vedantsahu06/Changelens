@@ -13,6 +13,10 @@ import {
 } from '../../modules/incident-memory/adapters/postmortem-search.adapter';
 
 import {
+  mitigationWorkflowLoader
+} from '../../modules/mitigation-management/runtime';
+
+import {
   ReleaseAssessmentRepository
 } from '../../modules/release-confidence/repositories/assessment.repository';
 
@@ -42,6 +46,9 @@ export const assessReleaseConfidenceForRovo =
     contextDiscoveryService,
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    loadWorkflow:
+      mitigationWorkflowLoader
 
   });

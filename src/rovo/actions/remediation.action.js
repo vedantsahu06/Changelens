@@ -13,6 +13,10 @@ import {
 } from '../../modules/incident-memory/adapters/postmortem-search.adapter';
 
 import {
+  mitigationWorkflowLoader
+} from '../../modules/mitigation-management/runtime';
+
+import {
   RovoAuthorizationService
 } from '../services/authorization.service';
 
@@ -35,6 +39,9 @@ export const analyzeRemediationForRovo =
     contextDiscoveryService,
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    loadWorkflow:
+      mitigationWorkflowLoader
 
   });

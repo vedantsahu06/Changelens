@@ -566,7 +566,9 @@ test('Reports accurate module availability without raw labels', () => {
 
   assert.match(capabilities.incidentMemory, /analyze-incident-memory/);
 
-  for (const module of ['governance', 'remediation', 'releaseConfidence']) {
+  assert.match(capabilities.remediation, /analyze-remediation/);
+
+  for (const module of ['governance', 'releaseConfidence']) {
     assert.equal(capabilities[module], 'Not yet available in ChangeLens.');
   }
 

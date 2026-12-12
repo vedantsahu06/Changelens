@@ -8,6 +8,10 @@ import {
   registerIncidentMemoryResolvers
 } from './resolvers/incident-memory.resolver';
 
+import {
+  registerRemediationResolvers
+} from './resolvers/remediation.resolver';
+
 
 const resolver = new Resolver();
 
@@ -15,6 +19,9 @@ registerContextResolvers(resolver);
 
 // M2 — Incident Memory analysis of the persisted M0 snapshot.
 registerIncidentMemoryResolvers(resolver);
+
+// M4 — Remediation Intelligence (prioritised mitigation plan).
+registerRemediationResolvers(resolver);
 
 
 export const handler =
@@ -34,3 +41,7 @@ export {
 export {
   analyzeBlastRadiusForRovo
 } from './rovo/actions/blast-radius.action';
+
+export {
+  analyzeRemediationForRovo
+} from './rovo/actions/remediation.action';

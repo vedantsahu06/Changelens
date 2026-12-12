@@ -21,6 +21,9 @@ modules:
     - key: rovo-blast-handler
       handler: index.analyzeBlastRadiusForRovo
 
+    - key: rovo-remedy-handler
+      handler: index.analyzeRemediationForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -34,10 +37,12 @@ modules:
         - What could this change affect?
         - What is blocking this engineering change?
         - Have similar engineering changes failed before?
+        - How should we reduce the risk of this change?
       actions:
         - discover-engineering-context
         - analyze-blast-radius
         - analyze-incident-memory
+        - analyze-remediation
 
   action:
     - key: analyze-blast-radius
@@ -81,6 +86,22 @@ modules:
         ChangeLens M2: similar past incidents, recurring root causes,
         postmortem lessons, regressions after fixes, prevention checks
         and historical fix references.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-remediation
+      name: Plan remediation
+      function: rovo-remedy-handler
+      actionVerb: GET
+      description: >
+        Plan how to reduce the risk of a Jira change using ChangeLens M4:
+        prioritised mitigation actions, compared remediation strategies,
+        ranked previous fixes, approaches to avoid and a draft plan for
+        engineer approval. Read only.
       inputs:
         issueKey:
           title: Jira Issue Key

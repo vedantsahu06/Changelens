@@ -686,7 +686,11 @@ export class RovoEvidenceSerializer {
 
         governance: 'Not yet available in ChangeLens.',
 
-        remediation: 'Not yet available in ChangeLens.',
+        remediation:
+          'Not included in this result. Run analyze-remediation ' +
+          'yourself when the user asks what to do about the risks, how ' +
+          'to fix or mitigate them, which strategy to use or what must ' +
+          'happen before release.',
 
         releaseConfidence: 'Not yet available in ChangeLens.'
 

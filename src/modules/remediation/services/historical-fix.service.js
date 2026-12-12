@@ -20,6 +20,7 @@
  */
 
 import {
+  detectMechanisms,
   getMechanismLabel
 } from '../../incident-memory/index.js';
 
@@ -85,6 +86,33 @@ export function resolveTargetMechanisms(m2) {
 }
 
 
+/**
+ * M2's fix references with their coverage completed by M4's evaluation
+ * (mechanisms named in the fix statement count as covered), and the
+ * mechanisms that remain uncovered after that.
+ */
+export function resolveFixCoverage(strategy, historical) {
+
+  const fixesByKey = new Map((historical?.fixes || []).map(fix => [fix.key, fix]));
+
+  const references = (strategy?.references || []).map(reference => ({
+    ...reference,
+    coveredMechanisms: unique([
+      ...(reference.coveredMechanisms || []),
+      ...(fixesByKey.get(reference.key)?.sharedMechanisms || [])
+    ])
+  }));
+
+  const covered = new Set(references.flatMap(reference => reference.coveredMechanisms));
+
+  return {
+    references,
+    uncoveredMechanisms: (strategy?.uncoveredMechanisms || []).filter(mechanism => !covered.has(mechanism))
+  };
+
+}
+
+
 function verificationOf(match) {
 
   if (match.verification?.mergedImplementation) {
@@ -144,7 +172,13 @@ export function evaluateHistoricalFixes(m2) {
 
     if (!match.fixEffectiveness || match.fixEffectiveness === 'unresolved') continue;
 
-    const sharedMechanisms = (match.mechanisms || []).filter(mechanism => targets.has(mechanism));
+    // A fix also covers the mechanisms its own fix statement names: "added
+    // an idempotency key" covers duplicate processing even when the
+    // record's summary only talks about a retry timeout.
+    const fixMechanisms = match.fixStatement ? detectMechanisms(match.fixStatement) : [];
+
+    const sharedMechanisms = unique([...(match.mechanisms || []), ...fixMechanisms])
+      .filter(mechanism => targets.has(mechanism));
 
     const coverage = targets.size > 0 ? sharedMechanisms.length / targets.size : 0;
 

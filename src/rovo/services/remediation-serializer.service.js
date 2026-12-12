@@ -27,6 +27,24 @@ const PRIORITY_WORDING = {
 };
 
 
+const ROLLOUT_WORDING = {
+  P1: 'Must do during rollout',
+  P2: 'Do during rollout',
+  P3: 'Do during rollout'
+};
+
+
+function priorityWording(action) {
+
+  const level = action.priority?.level;
+
+  return action.phase === 'during-release' && ROLLOUT_WORDING[level]
+    ? ROLLOUT_WORDING[level]
+    : words(PRIORITY_WORDING, level);
+
+}
+
+
 const STATUS_WORDING = {
   proposed: 'Not started',
   'in-progress': 'Work already planned or under way',
@@ -192,7 +210,7 @@ export function serializeRemediationForRovo(result) {
       .slice(0, LIMITS.actions)
       .map(action => ({
         order: action.rank,
-        priority: words(PRIORITY_WORDING, action.priority?.level),
+        priority: priorityWording(action),
         title: clip(action.title),
         why: clip(action.description),
         steps: (action.steps || []).slice(0, LIMITS.steps).map(clip),

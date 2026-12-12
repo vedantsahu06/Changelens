@@ -31,6 +31,10 @@
  */
 
 import {
+  resolveFixCoverage
+} from './historical-fix.service.js';
+
+import {
   getMechanismLabel
 } from '../../incident-memory/index.js';
 
@@ -251,7 +255,9 @@ function preventionTestAction(check, change, owners) {
       ? `Past root causes name ${lowerLabel(check.mechanism)}, although ${change.key} does not mention it. Verify it explicitly.`
       : `History involving ${lowerLabel(check.mechanism)} shows this needs to be verified for ${change.key}.`,
     steps: [check.check].filter(Boolean),
-    completionCriteria: `Passing evidence exists: ${check.expectedEvidence || 'a passing test for this scenario'}.`,
+    completionCriteria: check.title
+      ? `The ${String(check.title).charAt(0).toLowerCase()}${String(check.title).slice(1)} runs against ${change.key} and passes.`
+      : `A test for this scenario runs against ${change.key} and passes.`,
     expectedEvidence: check.expectedEvidence || null,
     mechanisms: [check.mechanism],
     basis: 'history',
@@ -364,7 +370,9 @@ export function generateActions({ risks, m1, m2, change, historical }) {
 
   const fixesByKey = new Map((historical?.fixes || []).map(fix => [fix.key, fix]));
 
-  const references = strategy.references || [];
+  const fixCoverage = resolveFixCoverage(strategy, historical);
+
+  const references = fixCoverage.references;
 
   const recordKeysByMechanism = new Map();
 
@@ -652,6 +660,8 @@ export function generateActions({ risks, m1, m2, change, historical }) {
       case 'unverified-safeguard': {
 
         testActionFor(checksByMechanism.get(risk.mechanism), risk.id);
+
+        fixActionsFor(risk.mechanism, risk.id);
 
         break;
 
@@ -996,7 +1006,7 @@ export function generateActions({ risks, m1, m2, change, historical }) {
   // Mechanisms M2 flags without a risk of their own (for example a
   // mechanism the fix strategy leaves uncovered) still need a fix action.
 
-  for (const mechanism of strategy.uncoveredMechanisms || []) {
+  for (const mechanism of fixCoverage.uncoveredMechanisms) {
 
     const riskIds = risks
       .filter(risk => risk.mechanism === mechanism)

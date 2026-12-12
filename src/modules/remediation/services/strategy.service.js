@@ -31,6 +31,10 @@
  */
 
 import {
+  resolveFixCoverage
+} from './historical-fix.service.js';
+
+import {
   getMechanismLabel
 } from '../../incident-memory/index.js';
 
@@ -230,7 +234,7 @@ export function compareStrategies({ m2, actions, historical, change }) {
     .filter(action => action.type === 'test')
     .map(action => action.id);
 
-  const references = strategy.references || [];
+  const references = resolveFixCoverage(strategy, historical).references;
 
   const strategies = [];
 
@@ -303,7 +307,7 @@ export function compareStrategies({ m2, actions, historical, change }) {
         ...(strategy.cautions || []),
         ...(fix?.cautions || []),
         uncovered.length > 0
-          ? `Still needs new safeguards for ${uncovered.map(item => label(item.mechanism).toLowerCase()).join(', ')}.`
+          ? `The fix recorded for ${reference.key} does not cover ${uncovered.map(item => label(item.mechanism).toLowerCase()).join(' or ')}, so this approach adds a new safeguard for ${uncovered.length === 1 ? 'it' : 'them'}.`
           : null,
         'The fix was made for an earlier situation; confirm it fits this change before reusing it.'
       ].filter(Boolean)

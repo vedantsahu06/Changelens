@@ -18,20 +18,17 @@
 import { createHash } from 'node:crypto';
 
 import {
-  ACTION_PHASE,
   PLAN_PHASES
 } from '../config/remediation.config.js';
+
+import {
+  actionPhase
+} from './prioritization.service.js';
 
 
 function phaseOf(action) {
 
-  // Follow-up priority work moves after the release, except rollout
-  // actions, which only make sense during it.
-  if (action.priority?.level === 'P3' && ACTION_PHASE[action.type] !== 'during-release') {
-    return 'after-release';
-  }
-
-  return ACTION_PHASE[action.type] || 'before-release';
+  return action.phase || actionPhase(action.type, action.priority?.level);
 
 }
 

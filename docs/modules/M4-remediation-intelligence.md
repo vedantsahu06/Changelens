@@ -46,13 +46,17 @@ analysed twice and M4 plans from the same history the panel shows.
    work, services, documents that mention the change, analysis gaps. M2:
    recurring patterns, previous incidents and prior failures, fixes that did
    not hold, postmortems, strong similar issues with ineffective fixes,
-   downstream work, open related bugs, coverage gaps, and prevention checks
-   no finding references. M3: findings and `data.obligations` that are not
+   downstream work, open related bugs, coverage gaps, and one risk per
+   failure mechanism M2 asks to guard against (unless a recurrence alert
+   already is that risk), so one past failure with several mechanisms
+   counts as several risks. M3: findings and `data.obligations` that are not
    satisfied. Each risk keeps its source finding, severity and evidence.
 2. **Previous fixes.** Compatibility = 35% relevance + 25% mechanism
    coverage + 20% verification (merged PR > linked PR > written fix) + 20%
    technology overlap, −0.3 if the problem recurred or the fix was
-   superseded. Verdicts: recommended, usable with care, insufficient detail,
+   superseded. A fix covers the mechanisms its record shares with the
+   change plus those its own fix statement names ("added idempotency key"
+   covers duplicate processing). Verdicts: recommended, usable with care, insufficient detail,
    not applicable, avoid.
 3. **Actions.** Resolve/confirm blockers, coordinate with dependent work,
    confirm possibly affected services and unknown tiers, review documents,
@@ -68,6 +72,9 @@ analysed twice and M4 plans from the same history the panel shows.
    historical support + effort; containment −10. P1 ≥ 85 (or direct blocker
    or critical risk), P2 ≥ 40, else P3. Work done by connected Jira issues
    marks an action `done` and its risk `addressed` (still to be verified).
+   Each action has a `phase`: rollout and monitoring are `during-release`
+   (worded "during rollout", never "before release"), other P3 work is
+   `after-release`. Ranks follow phase, then priority, then score.
 5. **Strategies.** proven-fix (M2 reuse), adapted-fix (M2 adapt, safeguards
    for the rest), new-safeguards (playbook), containment (complement, never
    ranked). Score = 45% confidence + 30% history-backed + 25% effort.
@@ -80,7 +87,9 @@ analysed twice and M4 plans from the same history the panel shows.
   recommended strategy, plan ID.
 * `findings`: the recommended strategy plus one finding per open action.
 * `graphOverlay`: risky entities with `mitigation` annotations (`nodeId`,
-  short label, action IDs); the root carries the plan annotation.
+  label "N risks · M actions", `riskCount`, action IDs). Release-wide
+  containment is not counted on a node; the root carries the plan
+  annotation.
 * `evidence`: rationale per action, historical fix evaluations, and the
   cited M1/M2 evidence.
 * `data`: risks, actions, strategies, historicalFixes, approachesToAvoid,

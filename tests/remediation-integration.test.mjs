@@ -35,7 +35,8 @@ import {
   selectRemediationOverview,
   selectPlanPhases,
   selectMitigationOverlay,
-  describeRemediation
+  describeRemediation,
+  priorityLabelFor
 } from '../static/hello-world/src/utils/remediationSelectors.js';
 
 import { createSnapshot, TEST_SNAPSHOT_ID } from './fixtures/incident-memory-snapshot.mjs';
@@ -596,5 +597,28 @@ test('Plan phases and the mitigation overlay come straight from the result', () 
   assert.equal(selectMitigationOverlay({ graphOverlay: { highlightedNodeIds: [] } }), null);
 
   assert.match(describeRemediation({ status: 'ready', result }), /open actions? · \d+ before release · Remaining risk: high/);
+
+});
+
+
+test('Rollout actions are worded as rollout work in the panel and for Rovo', () => {
+
+  const result = m4Result();
+
+  const rollout = result.data.actions.filter(item => item.phase === 'during-release' && item.status !== 'done');
+
+  assert.ok(rollout.length > 0);
+
+  for (const item of rollout) {
+    assert.match(priorityLabelFor(item), /during rollout/i);
+  }
+
+  const serialized = serializeRemediationForRovo(result);
+
+  for (const item of serialized.actions.filter(entry => rollout.some(r => r.title === entry.title))) {
+    assert.match(item.priority, /during rollout/i);
+  }
+
+  assert.equal(priorityLabelFor({ priority: { level: 'P1' }, phase: 'before-release' }), 'Must do before release');
 
 });

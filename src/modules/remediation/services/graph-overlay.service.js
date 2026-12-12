@@ -78,8 +78,14 @@ export function buildGraphOverlay({ graph, change, risks, actions, m1, m2 }) {
 
     const nodeActions = [...entry.actionIds]
       .map(id => actionsById.get(id))
-      .filter(action => action && action.status !== 'done')
+      // Release-wide containment (staged rollout, rollback, monitoring)
+      // is not specific to this node, so it is not counted on it.
+      .filter(action => action && action.status !== 'done' && action.basis !== 'containment' && action.type !== 'rollout' && action.type !== 'monitoring')
       .sort((left, right) => left.rank - right.rank);
+
+    const riskCount = entry.risks.length;
+
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
     overlay.annotations.push({
       targetType: 'node',
@@ -97,9 +103,12 @@ export function buildGraphOverlay({ graph, change, risks, actions, m1, m2 }) {
         priority: action.priority.level
       })),
       // Short badge text; the first action is in topAction.
+      riskCount,
       label: nodeActions.length === 0
-        ? 'Addressed'
-        : `${nodeActions.length} mitigation${nodeActions.length === 1 ? '' : 's'}`,
+        ? ([...entry.actionIds].every(id => actionsById.get(id)?.status === 'done')
+          ? 'Addressed'
+          : `${plural(riskCount, 'risk')} · release plan`)
+        : `${plural(riskCount, 'risk')} · ${plural(nodeActions.length, 'action')}`,
       topAction: nodeActions[0]?.title || null
     });
 

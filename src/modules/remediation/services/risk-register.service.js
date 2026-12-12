@@ -394,21 +394,26 @@ function collectIncidentMemoryRisks(m2, risks) {
   }
 
 
-  // Prevention checks that no finding points at still describe a
-  // safeguard history asks for. They become their own risk, so every
-  // check is tracked.
+  // Every failure mechanism history asks to guard against is its own
+  // risk, so the register counts what the plan actually addresses (one
+  // past failure can carry several mechanisms). A recurrence alert for the
+  // same mechanism already is that risk.
 
   for (const check of data.preventionChecks || []) {
 
     const attached = risks.some(risk =>
       risk.source === 'M2' &&
-      (
-        (risk.preventionCheckIds || []).includes(check.id) ||
-        (risk.mechanism && risk.mechanism === check.mechanism)
-      )
+      risk.category === 'recurring-failure' &&
+      risk.mechanism === check.mechanism
     );
 
     if (attached) continue;
+
+    const label = String(check.mechanismLabel || check.mechanism);
+
+    const records = (check.sourceRecordKeys || []).slice(0, 3);
+
+    const seenIn = records.length > 0 ? ` (seen in ${records.join(', ')})` : '';
 
     risks.push({
       id: `M4:risk:unverified-safeguard:${check.mechanism}`,
@@ -416,11 +421,14 @@ function collectIncidentMemoryRisks(m2, risks) {
       sourceFindingId: check.id,
       category: 'unverified-safeguard',
       severity: check.priority === 'high' ? 'high' : check.priority === 'medium' ? 'medium' : 'low',
-      title: `${check.mechanismLabel || check.mechanism}: safeguard not yet verified`,
+      title: check.hiddenRisk
+        ? `Hidden risk: ${label.toLowerCase()} could repeat${seenIn}`
+        : `${label} failed before${seenIn}`,
       description: check.hiddenRisk
-        ? `Past root causes name ${String(check.mechanismLabel || check.mechanism).toLowerCase()}, although this change does not mention it.`
-        : `History involving ${String(check.mechanismLabel || check.mechanism).toLowerCase()} suggests verifying this safeguard.`,
+        ? `Past root causes name ${label.toLowerCase()}, although this change does not mention it.`
+        : `History involving ${label.toLowerCase()} shows this needs a verified safeguard.`,
       mechanism: check.mechanism,
+      hiddenRisk: Boolean(check.hiddenRisk),
       preventionCheckIds: [check.id],
       recordKeys: check.sourceRecordKeys || [],
       entityIds: unique((check.sourceRecordKeys || []).map(key => `issue:${key}`)),

@@ -479,7 +479,7 @@ test('Turns prevention checks into tests and tracks connected work', () => {
 
   assert.equal(idempotency.priority.level, 'P1');
 
-  assert.match(idempotency.completionCriteria, /Passing evidence exists/);
+  assert.match(idempotency.completionCriteria, /runs against .+ and passes\./);
 
 });
 
@@ -550,9 +550,13 @@ test('Summary counts agree with the actions and risks', () => {
 });
 
 
-test('Actions are ranked by priority level then score', () => {
+test('Actions are ranked by release phase, then priority level, then score', () => {
 
   const order = { P1: 0, P2: 1, P3: 2, done: 3 };
+
+  const phase = { 'before-release': 0, 'during-release': 1, 'after-release': 2 };
+
+  const stage = item => item.priority.level === 'done' ? 3 : phase[item.phase];
 
   for (const { result } of [blast(), history()]) {
 
@@ -564,9 +568,12 @@ test('Actions are ranked by priority level then score', () => {
       const previous = actions[index - 1];
       const current = actions[index];
       assert.ok(
-        order[previous.priority.level] < order[current.priority.level] ||
-        (order[previous.priority.level] === order[current.priority.level] &&
-          previous.priority.score >= current.priority.score)
+        stage(previous) < stage(current) ||
+        (stage(previous) === stage(current) && (
+          order[previous.priority.level] < order[current.priority.level] ||
+          (order[previous.priority.level] === order[current.priority.level] &&
+            previous.priority.score >= current.priority.score)
+        ))
       );
     }
 
@@ -681,7 +688,7 @@ test('The graph overlay maps risky entities to their mitigation actions', () => 
 
   assert.ok(cl2.actionIds.includes('M4:action:resolve-blocker:CL-2'));
 
-  assert.match(cl2.label, /^\d+ mitigations?$/);
+  assert.match(cl2.label, /^\d+ risks? · \d+ actions?$/);
 
   const root = overlay.annotations.find(item => item.nodeId === 'issue:CL-1');
 
@@ -977,5 +984,136 @@ test('A PLAT-30 style change with one linked bug gets a focused plan', () => {
   assert.ok(result.summary.headline.length > 0);
 
   assert.equal(validateModuleResult(result).valid, true);
+
+});
+
+
+// ---------------------------------------------------------------------
+// Live-demo regressions (single linked past failure whose fix statement
+// names a mechanism the change itself does not mention)
+// ---------------------------------------------------------------------
+
+function singlePastFailureSnapshot() {
+
+  const snapshot = withPersistence(createSnapshot());
+
+  const context = snapshot.context;
+
+  context.jira.issue.summary = 'Modify payment retry mechanism v2';
+  context.jira.issue.description = 'Change the retry backoff used when the payment gateway times out.';
+
+  context.dependencyTraversal.issues = [
+    context.dependencyTraversal.issues[0],
+    {
+      ...context.dependencyTraversal.issues[1],
+      summary: 'Duplicate charge after payment retry timeout',
+      description:
+        'Customers were charged twice when a retry followed a gateway timeout.\n' +
+        'Root cause: the retry resent the charge after the gateway timed out.\n' +
+        'Fix: added idempotency key to charge requests'
+    }
+  ];
+
+  context.jiraServiceManagement.incidents = [];
+  context.jiraServiceManagement.services = [];
+  context.historicalKnowledge.candidates = [];
+  context.confluence.documents = [];
+  context.developmentContext.pullRequests = [];
+
+  snapshot.graph = {
+    rootId: 'issue:PAY-10',
+    nodes: snapshot.graph.nodes.filter(node => ['issue:PAY-10', 'issue:PAY-11'].includes(node.id)),
+    edges: snapshot.graph.edges.filter(edge => edge.source === 'issue:PAY-10' && edge.target === 'issue:PAY-11')
+  };
+
+  return snapshot;
+
+}
+
+
+test('Each failure mechanism from history is its own risk, so risk and action counts agree', () => {
+
+  const { result } = m4For(singlePastFailureSnapshot());
+
+  const mechanismRisks = result.data.risks.filter(risk => risk.category === 'unverified-safeguard');
+
+  const checks = result.data.targetMechanisms;
+
+  assert.ok(mechanismRisks.length >= 2);
+
+  assert.equal(result.summary.risksIdentified, result.data.risks.length);
+
+  assert.ok(result.summary.risksIdentified > 1);
+
+  // Every mechanism test mitigates its own mechanism risk.
+  for (const risk of mechanismRisks) {
+    assert.ok(checks.includes(risk.mechanism));
+    const test = action(result, `M4:action:test:${risk.mechanism}`);
+    assert.ok(test.mitigates.includes(risk.id), risk.id);
+  }
+
+});
+
+
+test('A fix statement naming a mechanism counts as covering it', () => {
+
+  const { result } = m4For(singlePastFailureSnapshot());
+
+  const reuse = action(result, 'M4:action:reuse-fix:PAY-11');
+
+  assert.ok(reuse.mechanisms.includes('duplicate-processing'));
+
+  assert.ok(reuse.mitigates.includes('M4:risk:unverified-safeguard:duplicate-processing'));
+
+  const proven = result.data.strategies.find(item => item.id === 'proven-fix');
+
+  assert.ok(proven.recommended);
+
+  assert.ok(proven.mechanismPlan.every(item => item.approach === 'reuse'));
+
+  assert.ok(!proven.cons.some(con => /safeguard/i.test(con)));
+
+  assert.ok(!result.data.actions.some(item => item.id === 'M4:action:safeguard:duplicate-processing'));
+
+  const fix = result.data.historicalFixes.find(item => item.key === 'PAY-11');
+
+  assert.equal(fix.coverage, 1);
+
+});
+
+
+test('Rollout actions belong to the rollout phase and say so', () => {
+
+  const { result } = history();
+
+  const rollout = result.data.actions.filter(item => item.type === 'rollout' || item.type === 'monitoring');
+
+  assert.ok(rollout.length > 0);
+
+  for (const item of rollout) {
+    assert.equal(item.phase, 'during-release');
+    assert.doesNotMatch(item.priority.label, /before release/i);
+  }
+
+  const during = result.data.mitigationPlan.phases.find(phase => phase.id === 'during-release');
+
+  for (const item of rollout.filter(entry => entry.status !== 'done')) {
+    assert.ok(during.actionIds.includes(item.id));
+  }
+
+});
+
+
+test('Graph badges count only the risks and actions of that node, not release-wide containment', () => {
+
+  const { result } = history();
+
+  for (const annotation of result.graphOverlay.annotations.filter(item => item.kind === 'mitigation')) {
+    for (const id of annotation.actionIds) {
+      const item = action(result, id);
+      assert.notEqual(item.basis, 'containment', `${annotation.nodeId}: ${id}`);
+    }
+    assert.equal(annotation.riskCount, annotation.riskIds.length);
+  }
 
 });

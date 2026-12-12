@@ -31,5 +31,6 @@ export {
 // Failure-mechanism vocabulary, shared with M4 (Remediation Intelligence)
 // so both modules name mechanisms the same way.
 export {
+  detectMechanisms,
   getMechanismLabel
 } from './services/text-analysis.service.js';

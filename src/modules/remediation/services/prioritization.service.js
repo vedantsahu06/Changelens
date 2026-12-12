@@ -21,7 +21,8 @@ import {
   SEVERITY_WEIGHT,
   SEVERITY_ORDER,
   PRIORITY_LEVELS,
-  PRIORITY_ADJUSTMENTS
+  PRIORITY_ADJUSTMENTS,
+  ACTION_PHASE
 } from '../config/remediation.config.js';
 
 
@@ -45,6 +46,21 @@ function levelFor(score, forcedBlocking) {
   if (score >= PRIORITY_LEVELS.P2.minScore) return 'P2';
 
   return 'P3';
+
+}
+
+
+/**
+ * When in the release an action belongs. Rollout and monitoring work only
+ * makes sense during the release; follow-up (P3) work moves after it.
+ */
+export function actionPhase(type, level) {
+
+  if (ACTION_PHASE[type] === 'during-release') return 'during-release';
+
+  if (level === 'P3') return 'after-release';
+
+  return 'before-release';
 
 }
 
@@ -134,15 +150,20 @@ export function prioritizeActions(actions, risks) {
 
     const level = done ? 'done' : levelFor(score, forcedBlocking);
 
+    const phase = actionPhase(action.type, level);
+
     return {
       ...action,
       riskSeverity: worst,
+      phase,
       priority: {
         score: done ? 0 : score,
         level,
         label: done
           ? 'Covered by completed work'
-          : PRIORITY_LEVELS[level].label,
+          : phase === 'during-release'
+            ? (level === 'P1' ? 'During rollout (required)' : 'During rollout')
+            : PRIORITY_LEVELS[level].label,
         releaseBlocking: level === 'P1',
         reasons
       }
@@ -153,7 +174,14 @@ export function prioritizeActions(actions, risks) {
 
   const levelOrder = { P1: 0, P2: 1, P3: 2, done: 3 };
 
+  // Ranks follow the order the work happens: done work last, then by
+  // release phase, then by priority, so the numbered plan reads in order.
+  const phaseOrder = { 'before-release': 0, 'during-release': 1, 'after-release': 2 };
+
+  const stage = action => action.priority.level === 'done' ? 3 : phaseOrder[action.phase] ?? 0;
+
   return prioritized.sort((left, right) =>
+    stage(left) - stage(right) ||
     levelOrder[left.priority.level] - levelOrder[right.priority.level] ||
     right.priority.score - left.priority.score ||
     left.title.localeCompare(right.title)

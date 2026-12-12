@@ -16,6 +16,30 @@ export const PRIORITY_LABELS = {
 };
 
 
+export const ROLLOUT_PRIORITY_LABELS = {
+  P1: 'Must do during rollout',
+  P2: 'Do during rollout',
+  P3: 'Do during rollout'
+};
+
+
+/**
+ * Plain priority wording for one action. Rollout and monitoring actions
+ * happen during the release, so they are not labelled "before release".
+ */
+export function priorityLabelFor(action) {
+
+  const level = action?.priority?.level;
+
+  if (action?.phase === 'during-release' && ROLLOUT_PRIORITY_LABELS[level]) {
+    return ROLLOUT_PRIORITY_LABELS[level];
+  }
+
+  return PRIORITY_LABELS[level] || action?.priority?.label;
+
+}
+
+
 export const PRIORITY_TONE = {
   P1: 'danger',
   P2: 'warning',
@@ -158,7 +182,7 @@ export function selectRemediationOverview(remediation, limit = 4) {
       title: action.title,
       why: action.description,
       level: action.priority?.level,
-      priorityLabel: PRIORITY_LABELS[action.priority?.level] || action.priority?.label,
+      priorityLabel: priorityLabelFor(action),
       tone: PRIORITY_TONE[action.priority?.level] || 'neutral',
       statusLabel: STATUS_LABELS[action.status] || action.status,
       owner: action.owner?.displayName || null,

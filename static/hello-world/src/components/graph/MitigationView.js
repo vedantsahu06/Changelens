@@ -119,7 +119,7 @@ export default function MitigationView({ graph, remediation }) {
         title="Mitigation map"
         description={
           'Highlighted entities carry a risk that the plan mitigates; the ' +
-          'badge shows how many actions cover it. Open the Evidence tab ' +
+          'badge shows its risks and the actions aimed at them. Open the Evidence tab ' +
           'for the full plan.'
         }
         canvasLabel="MITIGATION VIEW"

@@ -581,3 +581,16 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
+
+
+/* Sentence lists inside a field (strategy strengths and cautions) */
+
+.cl-evidence-sentences {
+  margin: 0;
+  padding-left: 16px;
+  list-style: disc;
+}
+
+.cl-evidence-sentences li + li {
+  margin-top: 4px;
+}

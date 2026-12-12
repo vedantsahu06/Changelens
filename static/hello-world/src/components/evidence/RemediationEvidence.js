@@ -6,7 +6,7 @@ import EvidenceDetails from './EvidenceDetails';
 import EvidenceEmpty from './EvidenceEmpty';
 
 import {
-  PRIORITY_LABELS,
+  priorityLabelFor,
   STATUS_LABELS,
   COVERAGE_LABELS,
   RISK_LABELS,
@@ -42,7 +42,7 @@ function ActionDetails({ action, risksById }) {
   return (
 
     <EvidenceDetails
-      title={`${action.rank}. ${action.title} · ${PRIORITY_LABELS[action.priority?.level] || action.priority?.label} · ${STATUS_LABELS[action.status] || action.status}`}
+      title={`${action.rank}. ${action.title} · ${priorityLabelFor(action)} · ${STATUS_LABELS[action.status] || action.status}`}
     >
 
       <p className="cl-evidence-text">{action.description}</p>
@@ -81,10 +81,12 @@ function ActionDetails({ action, risksById }) {
         />
       )}
 
-      <EvidenceField
-        label="Mitigates"
-        value={mitigated.map(risk => `${risk.title} (${RISK_LABELS[risk.severity] || risk.severity})`)}
-      />
+      {mitigated.length > 0 && (
+        <SentenceList
+          label="Mitigates"
+          items={mitigated.map(risk => `${risk.title} (${RISK_LABELS[risk.severity] || risk.severity})`)}
+        />
+      )}
 
       <EvidenceField label="Basis" value={BASIS_LABELS[action.basis] || action.basis} />
 
@@ -102,7 +104,9 @@ function ActionDetails({ action, risksById }) {
 
       <EvidenceField label="Effort" value={EFFORT_LABELS[action.effort] || action.effort} />
 
-      <EvidenceField label="Why this priority" value={action.priority?.reasons || []} />
+      {(action.priority?.reasons || []).length > 0 && (
+        <SentenceList label="Why this priority" items={action.priority.reasons} />
+      )}
 
       {(action.cautions || []).length > 0 && (
         <ul className="cl-evidence-list cl-evidence-muted">
@@ -113,6 +117,29 @@ function ActionDetails({ action, risksById }) {
       )}
 
     </EvidenceDetails>
+
+  );
+
+}
+
+
+// A labelled list of sentences (one bullet each), so separate points are
+// never joined into one string.
+function SentenceList({ label, items }) {
+
+  return (
+
+    <div className="cl-evidence-field">
+
+      <span className="cl-evidence-field-label">{label}</span>
+
+      <ul className="cl-evidence-field-value cl-evidence-sentences">
+        {items.map(item => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+
+    </div>
 
   );
 
@@ -151,11 +178,11 @@ function StrategyDetails({ strategy }) {
       )}
 
       {(strategy.pros || []).length > 0 && (
-        <EvidenceField label="Strengths" value={strategy.pros} />
+        <SentenceList label="Strengths" items={strategy.pros} />
       )}
 
       {(strategy.cons || []).length > 0 && (
-        <EvidenceField label="Watch out for" value={strategy.cons} />
+        <SentenceList label="Watch out for" items={strategy.cons} />
       )}
 
     </EvidenceDetails>
@@ -240,9 +267,9 @@ export default function RemediationEvidence({ remediation }) {
 
         <EvidenceField label="Covered by completed work" value={summary.addressedRisks ?? 0} />
 
-        <EvidenceField label="Must do before release" value={summary.actionsByPriority?.P1 ?? 0} />
+        <EvidenceField label="Must do (release-blocking)" value={summary.actionsByPriority?.P1 ?? 0} />
 
-        <EvidenceField label="Should do before release" value={summary.actionsByPriority?.P2 ?? 0} />
+        <EvidenceField label="Should do" value={summary.actionsByPriority?.P2 ?? 0} />
 
         <EvidenceField label="Follow-up" value={summary.actionsByPriority?.P3 ?? 0} />
 
@@ -318,10 +345,10 @@ export default function RemediationEvidence({ remediation }) {
                 />
               )}
 
-              <EvidenceField label="Why" value={fix.reasons} />
+              <SentenceList label="Why" items={fix.reasons || []} />
 
               {(fix.cautions || []).length > 0 && (
-                <EvidenceField label="Cautions" value={fix.cautions} />
+                <SentenceList label="Cautions" items={fix.cautions} />
               )}
 
             </EvidenceDetails>

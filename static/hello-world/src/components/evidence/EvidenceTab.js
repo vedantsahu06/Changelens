@@ -49,6 +49,32 @@ const RISK_WORDS = {
 };
 
 
+/**
+ * Historical Knowledge subtitle. These are similar past issues found by
+ * search; linked past failures are counted under Incident Memory, so the
+ * two subtitles never seem to contradict each other.
+ */
+function describeHistorical(historical, incidentMemory) {
+
+  const count = historical?.candidates?.length;
+
+  if (count == null) return 'Unavailable';
+
+  const linkedPast = incidentMemory?.status === 'ready'
+    ? (incidentMemory.result?.summary?.historicalRecords ?? incidentMemory.result?.summary?.priorFailures ?? 0)
+    : 0;
+
+  if (count === 0) {
+    return linkedPast > 0
+      ? 'No other similar issues found by search · linked past failures are under Incident Memory'
+      : 'No similar past issues found by search';
+  }
+
+  return formatCount(count, 'similar past issue found by search', 'similar past issues found by search');
+
+}
+
+
 function describeIncidentMemory(incidentMemory) {
 
   if (incidentMemory?.status === 'ready') {
@@ -259,11 +285,7 @@ function createCategories(snapshot, incidentMemory, remediation) {
 
       title: 'Historical Knowledge',
 
-      subtitle: formatCount(
-        historical?.candidates?.length,
-        'historical candidate',
-        'historical candidates'
-      ),
+      subtitle: describeHistorical(historical, incidentMemory),
 
       component: HistoricalEvidence,
 

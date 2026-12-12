@@ -170,8 +170,9 @@ export function serializeBlastRadiusSummaryForRovo(result) {
     limitations: (result.limitations || []).map(item => item.message),
     interpretation: INTERPRETATION,
     moreDetail:
-      'Call the analyze-blast-radius action for the full list of impacted ' +
-      'work, services, code and stakeholders.'
+      'For the full list of impacted work, services, code and ' +
+      'stakeholders, run analyze-blast-radius yourself; do not ask the ' +
+      'user to.'
   };
 
 }

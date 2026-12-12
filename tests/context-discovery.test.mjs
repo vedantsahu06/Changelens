@@ -452,3 +452,52 @@ test('a bounded Confluence search is coverage, not a partial collection', async 
     warning.source === 'confluence' && warning.code === 'PARTIAL_COLLECTION'
   ));
 });
+
+test('incidents named in the change documentation are included as potentially related', async () => {
+  const site = createSite();
+
+  // A postmortem found for the change reviews incident CLOPS-300, which is
+  // not linked to any connected issue. A Story key on the page is ignored.
+  site.pages['700'].text =
+    'Postmortem for CL-1. Incident CLOPS-300 doubled charges. See also CL-99.';
+
+  site.issues['CLOPS-300'] = {
+    id: '30300',
+    key: 'CLOPS-300',
+    fields: {
+      summary: 'Duplicate charges in checkout',
+      issuetype: { name: '[System] Incident' },
+      status: { name: 'Resolved', statusCategory: { key: 'done' } },
+      project: { key: 'CLOPS' },
+      labels: [],
+      issuelinks: []
+    }
+  };
+
+  site.issues['CL-99'] = {
+    id: '10099',
+    key: 'CL-99',
+    fields: {
+      summary: 'Unrelated story',
+      issuetype: { name: 'Story' },
+      status: { name: 'Done', statusCategory: { key: 'done' } },
+      project: { key: 'CL' },
+      labels: [],
+      issuelinks: []
+    }
+  };
+
+  installForge(site.routes());
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+  const jsm = snapshot.context.jiraServiceManagement;
+
+  const incident = jsm.incidents.find(item => item.key === 'CLOPS-300');
+
+  assert.ok(incident, 'documented incident collected');
+  assert.equal(incident.discovery.relationship, 'POTENTIALLY_RELATED_INCIDENT');
+  assert.deepEqual(incident.discovery.mentionedInDocuments, ['CL-1 investigation notes']);
+  assert.equal(jsm.incidents.some(item => item.key === 'CL-99'), false);
+  assert.equal(jsm.statistics.mentionedInDocumentation, 1);
+  assert.equal(snapshot.validation.graphIntegrity, 'passed');
+});

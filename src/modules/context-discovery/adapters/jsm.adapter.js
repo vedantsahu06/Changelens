@@ -196,14 +196,79 @@ function searchIncidents(jql, fields) {
     });
 }
 
+// Bounds for incidents found through documentation mentions.
+const MAX_DOCUMENT_MENTIONS = 8;
+const MAX_MENTION_DOCUMENTS = 10;
+const MENTIONED_KEY_PATTERN = /\b[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}\b/g;
+
+/**
+ * Issue keys mentioned in the Confluence pages M0 found for the change,
+ * mapped to the titles of the pages that mention them.
+ *
+ * Postmortems usually reference the incident they review (for example
+ * "ITO-221") without the incident being linked to the Jira change. Those
+ * incidents are relevant history, so they are fetched as potentially
+ * related incidents. Keys already covered by the linked-incident search
+ * are skipped.
+ */
+export function collectDocumentMentions(documents, excludedKeys) {
+  const mentions = new Map();
+
+  for (const document of (documents || []).slice(0, MAX_MENTION_DOCUMENTS)) {
+    const text = `${document?.title || ""} ${document?.content || ""}`;
+
+    for (const key of new Set(text.match(MENTIONED_KEY_PATTERN) || [])) {
+      if (excludedKeys.has(key) || !ISSUE_KEY_PATTERN.test(key)) continue;
+
+      if (!mentions.has(key)) {
+        if (mentions.size >= MAX_DOCUMENT_MENTIONS) continue;
+        mentions.set(key, []);
+      }
+
+      const title = document?.title || "Untitled page";
+
+      if (!mentions.get(key).includes(title)) mentions.get(key).push(title);
+    }
+  }
+
+  return mentions;
+}
+
+/**
+ * Reads one issue by key as the current user. Returns null when the issue
+ * does not exist or cannot be seen (a page may mention any key).
+ */
+async function fetchIssue(key, fields) {
+  try {
+    const response = await api
+      .asUser()
+      .requestJira(
+        route`/rest/api/3/issue/${key}?fields=${fields.join(",")}`,
+        { headers: { Accept: "application/json" } },
+      );
+
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export class JsmContextAdapter {
   /**
    * @param {object} input
    * @param {string|null} [input.projectKey] Optional service project to
    *        limit the incident search to. By default every project the user
    *        can see is searched.
+   * @param {Array} [input.documents] Confluence pages M0 found for the
+   *        change; incidents they mention are included as potentially
+   *        related incidents.
    */
-  async collect({ jiraContext, traversal, projectKey = null }) {
+  async collect({
+    jiraContext,
+    traversal,
+    projectKey = null,
+    documents = [],
+  }) {
     const retrievedAt = new Date().toISOString();
 
     const warnings = [];
@@ -318,7 +383,33 @@ export class JsmContextAdapter {
 
     const result = response ? await response.json() : { issues: [] };
 
-    const candidates = result.issues || [];
+    const candidates = [...(result.issues || [])];
+
+    // Incidents mentioned in the change's documentation (for example the
+    // incident a postmortem reviews) but not linked in Jira.
+    const documentMentions =
+      incidentTypes.length > 0
+        ? collectDocumentMentions(
+            documents,
+            new Set([
+              ...connectedKeys,
+              ...candidates.map((issue) => issue.key),
+            ]),
+          )
+        : new Map();
+
+    const isIncidentType = (issue) =>
+      incidentTypes.includes(issue?.fields?.issuetype?.name);
+
+    const mentionedIssues = await mapWithConcurrency(
+      Array.from(documentMentions.keys()),
+      3,
+      (key) => fetchIssue(key, requestedFields),
+    );
+
+    for (const issue of mentionedIssues) {
+      if (issue?.key && isIncidentType(issue)) candidates.push(issue);
+    }
 
     const incidents = [];
     const services = new Map();
@@ -350,11 +441,14 @@ export class JsmContextAdapter {
 
       const alreadyDiscovered = connectedKeys.has(issue.key);
 
+      const mentionedInDocuments = documentMentions.get(issue.key) || [];
+
       // Do not include unrelated incidents.
       if (
         !alreadyDiscovered &&
         linkedIssues.length === 0 &&
-        matchedLabels.length === 0
+        matchedLabels.length === 0 &&
+        mentionedInDocuments.length === 0
       ) {
         continue;
       }
@@ -460,6 +554,7 @@ export class JsmContextAdapter {
         discovery: {
           alreadyDiscovered,
           matchedLabels,
+          mentionedInDocuments,
 
           relationship:
             linkedIssues.length > 0
@@ -694,6 +789,12 @@ warnings.push(...enrichmentWarnings.flat());
 
         explicitlyLinked: incidents.filter(
           (incident) => incident.linkedIssues.length > 0,
+        ).length,
+
+        mentionedInDocumentation: incidents.filter(
+          (incident) =>
+            incident.linkedIssues.length === 0 &&
+            incident.discovery.mentionedInDocuments.length > 0,
         ).length,
 
         services: services.size,

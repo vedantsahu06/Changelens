@@ -132,7 +132,10 @@ function describeIncidentSearch(operational) {
     : 'all projects you can access';
 
   return `Searched issues of type ${types} in ${scope} that are linked to this ` +
-    'change or its connected work, or share its labels.';
+    'change or its connected work, share its labels, or are named in its ' +
+    'documentation (for example the incident a postmortem reviews). ' +
+    'Incidents found only through documentation are potentially related, ' +
+    'not linked.';
 
 }
 
@@ -667,15 +670,19 @@ export class RovoEvidenceSerializer {
 
         contextDiscovery: 'Included in this result.',
 
+        // Phrased as instructions to the agent: Rovo used to tell users
+        // that M2 "requires a separate call" instead of making it.
         blastRadius: blastRadius
-          ? 'Included in this result (blastRadius). Call ' +
-            'analyze-blast-radius for the full impact detail.'
-          : 'Available through the analyze-blast-radius action.',
+          ? 'Included in this result (blastRadius). For full impact ' +
+            'detail, run analyze-blast-radius yourself.'
+          : 'Not included. Run analyze-blast-radius yourself when ' +
+            'impact matters.',
 
         incidentMemory:
-          'Available through the analyze-incident-memory action ' +
-          '(prior failures, postmortem lessons, prevention checks). ' +
-          'Not included in this result.',
+          'Not included in this result. Run analyze-incident-memory ' +
+          'yourself before answering about missing information, risk, ' +
+          'past failures, incidents or postmortems. Do not tell the user ' +
+          'it requires a separate call.',
 
         governance: 'Not yet available in ChangeLens.',
 

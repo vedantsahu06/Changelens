@@ -99,7 +99,8 @@ constructor({
    * wave are independent, so they run concurrently:
    *
    *   1. Teamwork Graph, issue graph, dependency traversal, Confluence
-   *   2. Development context (needs 1) and JSM incidents (needs traversal)
+   *   2. Development context (needs 1) and JSM incidents (needs traversal
+   *      and the Confluence pages, whose postmortems name incidents)
    *   3. Historical knowledge (needs JSM services and incidents)
    *
    * Results are applied to the snapshot in a fixed order, so warnings and
@@ -173,7 +174,8 @@ constructor({
       settle('jiraServiceManagement', () =>
         this.collectOperationalContext({
           jiraContext,
-          traversal: snapshot.context.dependencyTraversal
+          traversal: snapshot.context.dependencyTraversal,
+          documents: snapshot.context.confluence?.documents || []
         })
       )
     ]);
@@ -425,12 +427,14 @@ constructor({
 
   async collectOperationalContext({
     jiraContext,
-    traversal
+    traversal,
+    documents = []
   }) {
     const operationalContext =
       await this.jsmAdapter.collect({
         jiraContext,
-        traversal
+        traversal,
+        documents
       });
 
     return {

@@ -467,7 +467,8 @@ test('The serializer bounds list sizes', () => {
 
 test('The manifest registers the M4 Rovo action within Forge limits', () => {
 
-  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  // Normalise line endings: Windows checkouts use CRLF.
+  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
   assert.match(manifest, /- key: rovo-remedy-handler\n\s+handler: index\.analyzeRemediationForRovo/);
 
@@ -500,7 +501,7 @@ test('The Rovo prompt describes M4 without telling users to call actions', () =>
   const prompt = readFileSync(
     new URL('../resources/rovo/prompts/changelens-agent.txt', import.meta.url),
     'utf8'
-  );
+  ).replace(/\r\n/g, '\n');
 
   assert.match(prompt, /Action: analyze-remediation/);
 

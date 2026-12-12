@@ -632,7 +632,7 @@ test('Rovo reads the plan in plain words', async () => {
 // ---------------------------------------------------------------------
 
 test('Manifest registers both S1 actions, the write scope and valid descriptions', () => {
-  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const index = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
 
   for (const key of ['get-mitigation-plan', 'track-mitigation-work']) {
@@ -658,7 +658,7 @@ test('Manifest registers both S1 actions, the write scope and valid descriptions
 
 
 test('The agent prompt requires confirmation before creating work and forbids approving plans', () => {
-  const prompt = readFileSync(new URL('../resources/rovo/prompts/changelens-agent.txt', import.meta.url), 'utf8');
+  const prompt = readFileSync(new URL('../resources/rovo/prompts/changelens-agent.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(prompt, /Ask the user to confirm/);
   assert.match(prompt, /you cannot approve it/);
   assert.match(prompt, /Never call\ntrack-mitigation-work on your own initiative/);

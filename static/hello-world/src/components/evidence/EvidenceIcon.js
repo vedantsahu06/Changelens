@@ -76,6 +76,15 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Magnifier with a check mark: verification (S2).
+  verification: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
+      <path d="m7.5 10.5 2 2 3.5-4" />
+    </>
+  ),
+
   // Gauge: release readiness (M5).
   release: (
     <>

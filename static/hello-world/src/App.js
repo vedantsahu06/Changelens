@@ -93,6 +93,7 @@ export default function App() {
     remediation,
     releaseConfidence,
     mitigation,
+    verification,
     reloading: analysisReloading,
     reload: reloadAnalysis
   } = useReleaseAnalysis(
@@ -199,6 +200,7 @@ export default function App() {
             remediation={remediation}
             releaseConfidence={releaseConfidence}
             mitigation={{ ...mitigation, reloading: analysisReloading }}
+            verification={verification}
             onAnalysisChanged={reloadAnalysis}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
@@ -213,6 +215,7 @@ export default function App() {
             remediation={remediation}
             releaseConfidence={releaseConfidence}
             mitigation={mitigation}
+            verification={verification}
           />
         );
 
@@ -237,6 +240,7 @@ export default function App() {
             remediation={remediation}
             releaseConfidence={releaseConfidence}
             mitigation={mitigation}
+            verification={verification}
             focusRequest={evidenceFocus}
           />
         );

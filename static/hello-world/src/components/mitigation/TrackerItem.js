@@ -88,6 +88,26 @@ export default function TrackerItem({
 
         <div className="cl-tracker-details">
 
+          {item.needsReassessment && (
+            <div className="cl-plan-drift cl-plan-drift--danger" role="note">
+              <strong>Reassess this action</strong>
+              <span>{item.verification?.reason || 'Its verification did not pass.'}</span>
+              {access?.canCreate && (
+                <span className="cl-inline-actions">
+                  <button
+                    type="button"
+                    className="cl-secondary-button"
+                    disabled={anyBusy}
+                    onClick={() => onRun('rework-item', { actionId: item.actionId, revision }, { actionId: item.actionId })}
+                  >
+                    {isBusy && busy.operation === 'rework-item' ? 'Creating…' : 'Create follow-up work'}
+                  </button>
+                  <span className="cl-plan-note">Or stop tracking {item.work?.issueKey} and drop the action to accept the risk.</span>
+                </span>
+              )}
+            </div>
+          )}
+
           <p className="cl-tracker-text"><span className="cl-field-label">Priority</span> {item.priorityLabel}</p>
 
           {item.riskTitles.length > 0 && (

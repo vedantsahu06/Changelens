@@ -12,18 +12,20 @@ const IDLE = { status: 'idle', result: null, error: null };
 
 const LOADING = { status: 'loading', result: null, error: null };
 
-const NO_ACCESS = { canApprove: false, canCreate: false, canAssign: false, canLink: false, checked: false };
+const NO_ACCESS = { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false };
 
 const IDLE_STATE = {
   remediation: IDLE,
   releaseConfidence: IDLE,
-  mitigation: { ...IDLE, access: NO_ACCESS }
+  mitigation: { ...IDLE, access: NO_ACCESS },
+  verification: IDLE
 };
 
 const LOADING_STATE = {
   remediation: LOADING,
   releaseConfidence: LOADING,
-  mitigation: { ...LOADING, access: NO_ACCESS }
+  mitigation: { ...LOADING, access: NO_ACCESS },
+  verification: LOADING
 };
 
 
@@ -115,7 +117,14 @@ export function useReleaseAnalysis(snapshotId) {
         error: null
       };
 
-      next = { remediation, releaseConfidence, mitigation };
+      // S2 — verification of the plan's finished work (same run).
+      const verification = {
+        status: remediation.status === 'ready' ? 'ready' : 'unavailable',
+        result: response?.verification?.module === 'S2' ? response.verification : null,
+        error: null
+      };
+
+      next = { remediation, releaseConfidence, mitigation, verification };
 
       // Only complete answers are cached; a failure is retried next time.
       if (remediation.status === 'ready' && releaseConfidence.status === 'ready') {
@@ -135,7 +144,8 @@ export function useReleaseAnalysis(snapshotId) {
       next = {
         remediation: { status: 'unavailable', result: null, error: 'Remediation planning is unavailable.' },
         releaseConfidence: { status: 'unavailable', result: null, error: 'Release readiness is unavailable.' },
-        mitigation: { status: 'unavailable', result: null, access: NO_ACCESS, error: 'The mitigation plan is unavailable.' }
+        mitigation: { status: 'unavailable', result: null, access: NO_ACCESS, error: 'The mitigation plan is unavailable.' },
+        verification: { status: 'unavailable', result: null, error: 'Verification is unavailable.' }
       };
 
     }

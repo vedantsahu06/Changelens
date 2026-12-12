@@ -15,6 +15,8 @@ import ReleaseView from './ReleaseView';
 
 import MitigationTrackerView from './MitigationTrackerView';
 
+import VerificationView from './VerificationView';
+
 
 // Analytical views backed by an implemented module (M0 context, M1
 // Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
@@ -26,7 +28,8 @@ const AVAILABLE_MODES = new Set([
   'incident-history',
   'mitigation',
   'mitigation-tracker',
-  'release'
+  'release',
+  'verification'
 ]);
 
 
@@ -85,7 +88,7 @@ const GRAPH_MODES = [
     label: 'Verification Map',
     module: 'S2',
     description:
-      'Explore verified outcomes and remaining risks.'
+      'Explore which risks are verified and which are still unresolved.'
   }
 ];
 
@@ -95,7 +98,8 @@ export default function GraphTab({
   incidentMemory,
   remediation,
   releaseConfidence,
-  mitigation
+  mitigation,
+  verification
 }) {
 
   const [activeMode, setActiveMode] =
@@ -188,6 +192,10 @@ export default function GraphTab({
       ) : activeMode === 'mitigation-tracker' ? (
 
         <MitigationTrackerView graph={graph} mitigation={mitigation} remediation={remediation} />
+
+      ) : activeMode === 'verification' ? (
+
+        <VerificationView graph={graph} verification={verification} mitigation={mitigation} />
 
       ) : activeMode === 'release' ? (
 

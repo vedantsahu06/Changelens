@@ -31,7 +31,18 @@ export const ITEM_STATUS_TONE = {
 export const STAGE_TONE = {
   approved: 'neutral',
   'in-progress': 'warning',
-  'awaiting-verification': 'success'
+  'awaiting-verification': 'warning',
+  verified: 'success'
+};
+
+// Verification state from S2, shown on a done action instead of "Done,
+// to verify".
+const VERIFICATION_STATUS = {
+  verified: { label: 'Done · verified', tone: 'success' },
+  ready: { label: 'Done, to verify', tone: 'warning' },
+  stale: { label: 'Done · verify again', tone: 'warning' },
+  failed: { label: 'Verification failed', tone: 'danger' },
+  'closed-without-fix': { label: 'Closed without a fix', tone: 'danger' }
 };
 
 export const COVERAGE_TONE = {
@@ -266,16 +277,23 @@ export function selectMitigationTracker(mitigation, remediation) {
 
   const data = result.data || {};
 
-  const items = (data.items || []).map(item => ({
+  const items = (data.items || []).map(item => {
+    const verified = item.status === 'done' ? VERIFICATION_STATUS[item.verification?.state] : null;
+    return {
     ...item,
     priorityLabel: priorityLabel(item),
-    statusLabel: ITEM_STATUS_LABELS[item.status] || item.status,
-    statusTone: item.overdue ? 'danger' : ITEM_STATUS_TONE[item.status] || 'neutral',
+    statusLabel: verified?.label || ITEM_STATUS_LABELS[item.status] || item.status,
+    statusTone: item.overdue ? 'danger' : verified?.tone || ITEM_STATUS_TONE[item.status] || 'neutral',
     canCreate: item.decision === 'planned' && !item.work,
-    ownerName: item.owner?.displayName || null
-  }));
+    ownerName: item.owner?.displayName || null,
+    // Failed verification: the action needs follow-up work or a drop.
+    needsReassessment: ['failed', 'closed-without-fix'].includes(item.verification?.state)
+    };
+  });
 
   const chips = [];
+
+  if (counts.needsReassessment) chips.push(chip('reassess', `${counts.needsReassessment} failed verification`, 'danger'));
 
   if (counts.mustDoOpen) chips.push(chip('must-do', `${counts.mustDoOpen} must-do open`, 'danger'));
 

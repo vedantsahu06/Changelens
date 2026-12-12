@@ -12,6 +12,8 @@ import ReleaseConfidence from './ReleaseConfidence';
 
 import MitigationPlanCard from '../mitigation/MitigationPlanCard';
 
+import VerificationCard from '../verification/VerificationCard';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -37,6 +39,7 @@ export default function OverviewTab({
   remediation,
   releaseConfidence,
   mitigation,
+  verification,
   onAnalysisChanged,
   onTabChange,
   onExploreEvidence
@@ -193,6 +196,21 @@ export default function OverviewTab({
         onChanged={onAnalysisChanged}
 
         onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'mitigation', evidenceIds: [] })}
+
+      />
+
+
+      {/* S2 — verify the outcome of the finished plan work, with proof. */}
+
+      <VerificationCard
+
+        verification={verification}
+
+        mitigation={mitigation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'verification', evidenceIds: [] })}
 
       />
 

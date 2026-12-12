@@ -172,7 +172,7 @@ export default function MitigationPlanCard({
           aria-label="Planned actions done"
         >
           <span
-            className={`cl-release-bar-fill cl-release-bar-fill--${model.stage === 'awaiting-verification' ? 'success' : 'warning'}`}
+            className={`cl-release-bar-fill cl-release-bar-fill--${model.stage === 'awaiting-verification' || model.stage === 'verified' ? 'success' : 'warning'}`}
             style={{ width: `${model.progressPercent}%` }}
           />
         </div>

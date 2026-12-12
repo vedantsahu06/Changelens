@@ -687,6 +687,13 @@
   --impact-bg: #e9f2ff;
 }
 
+/* Verified mitigation (S1 / S2 overlays). */
+.cl-node--impact-passed {
+  --impact-ring: #baf3db;
+  --impact-color: #216e4e;
+  --impact-bg: #dcfff1;
+}
+
 .cl-node--impact-unknown {
   --impact-color: #44546f;
   --impact-bg: #f1f2f4;
@@ -945,6 +952,12 @@
 
 .cl-graph--dark .cl-node--impact-unknown {
   outline-color: #738496;
+}
+
+.cl-graph--dark .cl-node--impact-passed {
+  --impact-ring: #164b35;
+  --impact-color: #7ee2b8;
+  --impact-bg: #1c3329;
 }
 
 /* Dimmed entities */

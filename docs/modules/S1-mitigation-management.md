@@ -139,7 +139,7 @@ deploying.
 
 ## For S2
 
-`data.verificationQueue`: done actions with `completionCriteria`,
+`data.verificationQueue` (verification now carries the S2 state; see S2-verification-engine.md): done actions with `completionCriteria`,
 `expectedEvidence`, Jira key and completion time, `verification:
 'pending'`. S2 decides verified / failed; a failed verification sends the
 action back to S1 (reassess the plan).

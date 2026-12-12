@@ -478,3 +478,11 @@
   align-items: flex-end;
   padding-bottom: 4px;
 }
+
+.cl-plan-drift--danger {
+  border-color: var(--cl-danger);
+}
+
+.cl-plan-drift--danger > strong {
+  color: var(--cl-danger);
+}

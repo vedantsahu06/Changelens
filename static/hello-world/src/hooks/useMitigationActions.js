@@ -60,11 +60,13 @@ export function useMitigationActions(onChanged) {
 
     if (response?.success) {
 
-      const text = operation === 'create-work'
+      const creates = operation === 'create-work' || operation === 'rework-item';
+
+      const text = creates
         ? describeCreateResult(response)
         : success;
 
-      const hasProblems = operation === 'create-work' && ((response.failed || []).length > 0 || (response.notes || []).length > 0);
+      const hasProblems = creates && ((response.failed || []).length > 0 || (response.notes || []).length > 0);
 
       if (text) setNotice({ tone: hasProblems ? 'warning' : 'success', text });
 

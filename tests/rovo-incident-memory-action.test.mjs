@@ -49,12 +49,16 @@ function authorization({ authorized = true } = {}) {
 }
 
 
-function repository({ latest = true } = {}) {
+function repository({ latest = true, ageMs = 60 * 1000 } = {}) {
 
   const state = {
     saved: [],
     stored: latest
-      ? { snapshotId: TEST_SNAPSHOT_ID, snapshot: createSnapshot() }
+      ? {
+          snapshotId: TEST_SNAPSHOT_ID,
+          createdAt: new Date(Date.now() - ageMs).toISOString(),
+          snapshot: createSnapshot()
+        }
       : null
   };
 
@@ -66,8 +70,9 @@ function repository({ latest = true } = {}) {
     },
     async save(snapshot, accountId) {
       state.saved.push(accountId);
-      state.stored = { snapshotId: TEST_SNAPSHOT_ID, snapshot };
-      return { snapshotId: TEST_SNAPSHOT_ID };
+      const createdAt = new Date().toISOString();
+      state.stored = { snapshotId: TEST_SNAPSHOT_ID, createdAt, snapshot };
+      return { snapshotId: TEST_SNAPSHOT_ID, createdAt };
     }
   };
 
@@ -117,7 +122,7 @@ test('Returns a serialised M2 analysis from the persisted snapshot', async () =>
 
   assert.equal(result.issueKey, 'PAY-10');
 
-  assert.equal(result.execution.contextMode, 'persisted-snapshot');
+  assert.equal(result.execution.contextMode, 'reused-recent-snapshot');
 
   assert.equal(discoveryService.calls.length, 0);
 
@@ -164,6 +169,31 @@ test('Runs and persists M0 discovery when no snapshot exists', async () => {
   assert.equal(result.execution.contextMode, 'fresh-discovery');
 
   assert.deepEqual(discoveryService.calls, [['PAY-10', CLOUD_ID]]);
+
+  assert.deepEqual(repo.state.saved, ['test-account']);
+
+});
+
+
+test('Rediscovers context when the stored snapshot is stale', async () => {
+
+  // A snapshot from yesterday could miss links, incidents or postmortems
+  // added since, so it must not be reused for the assistant's answer.
+
+  const repo = repository({ ageMs: 24 * 60 * 60 * 1000 });
+
+  const discoveryService = discovery();
+
+  const result = await createAction({
+    repository: repo,
+    discovery: discoveryService
+  })({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT);
+
+  assert.equal(result.success, true);
+
+  assert.equal(result.execution.contextMode, 'fresh-discovery');
+
+  assert.equal(discoveryService.calls.length, 1);
 
   assert.deepEqual(repo.state.saved, ['test-account']);
 

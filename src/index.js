@@ -30,3 +30,7 @@ export {
 export {
   analyzeIncidentMemoryForRovo
 } from './rovo/actions/incident-memory.action';
+
+export {
+  analyzeBlastRadiusForRovo
+} from './rovo/actions/blast-radius.action';

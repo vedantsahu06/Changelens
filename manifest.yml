@@ -18,6 +18,9 @@ modules:
     - key: rovo-memory-handler
       handler: index.analyzeIncidentMemoryForRovo
 
+    - key: rovo-blast-handler
+      handler: index.analyzeBlastRadiusForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -28,22 +31,40 @@ modules:
       prompt: resource:rovo-resources;prompts/changelens-agent.txt
       conversationStarters:
         - Explain the engineering context of this change
+        - What could this change affect?
         - What is blocking this engineering change?
-        - Which services are associated with this change?
         - Have similar engineering changes failed before?
       actions:
         - discover-engineering-context
+        - analyze-blast-radius
         - analyze-incident-memory
 
   action:
+    - key: analyze-blast-radius
+      name: Analyze blast radius
+      function: rovo-blast-handler
+      actionVerb: GET
+      description: >
+        Analyze what a Jira change could affect using ChangeLens M1:
+        work that must finish first, work waiting on it, associated
+        and dependent services, linked code, documents, releases and
+        stakeholders, with evidence basis and limitations.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
     - key: discover-engineering-context
       name: Discover engineering context
       function: rovo-context-handler
       actionVerb: GET
       description: >
-        Retrieve authorized Jira engineering context,
-        dependencies, incidents, services, pull requests,
-        documentation and historical evidence using ChangeLens M0.
+        Retrieve authorized engineering context for a Jira issue
+        (ChangeLens M0): links, multi-hop dependencies, incidents,
+        services, pull requests, documentation, historical issues,
+        source coverage and a Blast Radius (M1) headline.
       inputs:
         issueKey:
           title: Jira Issue Key

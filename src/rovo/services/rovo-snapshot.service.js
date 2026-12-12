@@ -1,0 +1,236 @@
+/**
+ * Shared context-snapshot handling for the ChangeLens Rovo actions.
+ *
+ * All three Rovo actions (M0 context discovery, M1 Blast Radius and M2
+ * Incident Memory) work from the same M0 context snapshot. Running M0
+ * discovery is the expensive part (dozens of Jira, Confluence and JSM
+ * requests), so a Rovo conversation that calls several actions in a row
+ * should discover the context once and reuse it.
+ *
+ * This service:
+ *
+ *   - checks the platform-provided cloud context against the installation,
+ *   - runs M0 discovery and verifies the discovered issue identity and the
+ *     snapshot integrity (the same checks every action applied before),
+ *   - persists the snapshot for the authenticated user (best effort for M0,
+ *     required for M2, which loads it back from storage), and
+ *   - reuses the caller's latest snapshot only while it is FRESH. A stale
+ *     snapshot could miss links, incidents or documents added since, which
+ *     would make the assistant's answer inaccurate.
+ *
+ * Dependencies are injected so it can be tested without Forge.
+ */
+
+export const DEFAULT_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
+
+const CLOUD_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+
+/**
+ * Builds the standard failure object used by the Rovo actions.
+ */
+export function rovoFailure(module, code, message) {
+
+  return {
+    success: false,
+    module,
+    status: 'failed',
+    error: { code, message }
+  };
+
+}
+
+
+/**
+ * True when a stored snapshot record is recent enough to reuse.
+ *
+ * @param {object} stored   Result of SnapshotRepository.getLatest().
+ * @param {number} maxAgeMs Maximum age in milliseconds.
+ * @param {number} now      Current time (injectable for tests).
+ */
+export function isFreshSnapshot(stored, maxAgeMs, now = Date.now()) {
+
+  if (!stored?.snapshot) return false;
+
+  const createdAt = Date.parse(stored.createdAt);
+
+  if (!Number.isFinite(createdAt)) return false;
+
+  const age = now - createdAt;
+
+  return age >= 0 && age <= maxAgeMs;
+
+}
+
+
+/**
+ * Verifies the cloud context the platform supplied with the action call.
+ * Returns a failure object, or null when the cloud context is usable.
+ */
+export function verifyCloudContext(module, payload, context) {
+
+  const cloudId = payload?.context?.cloudId;
+
+  if (typeof cloudId !== 'string' || !CLOUD_ID_PATTERN.test(cloudId)) {
+    return rovoFailure(
+      module,
+      'CLOUD_CONTEXT_UNAVAILABLE',
+      'The Atlassian cloud context is unavailable.'
+    );
+  }
+
+  const installationCloudIds = Array.isArray(context?.installation?.contexts)
+    ? context.installation.contexts.map(item => item?.cloudId).filter(Boolean)
+    : [];
+
+  if (
+    installationCloudIds.length > 0 &&
+    !installationCloudIds.includes(cloudId)
+  ) {
+    return rovoFailure(
+      module,
+      'CLOUD_CONTEXT_MISMATCH',
+      'The cloud context does not match the installation.'
+    );
+  }
+
+  return null;
+
+}
+
+
+/**
+ * Runs M0 discovery for an authorised issue and verifies the result.
+ *
+ * @returns {Promise<{snapshot: object} | {failure: object}>}
+ */
+export async function discoverVerifiedSnapshot({
+  module,
+  authorization,
+  payload,
+  context,
+  contextDiscoveryService
+}) {
+
+  const cloudFailure = verifyCloudContext(module, payload, context);
+
+  if (cloudFailure) return { failure: cloudFailure };
+
+  const snapshot = await contextDiscoveryService.discover(
+    authorization.issueKey,
+    payload.context.cloudId
+  );
+
+  // Reject a snapshot for a different issue than the one authorised.
+  if (
+    !snapshot?.context?.jira?.issue?.id ||
+    String(snapshot.context.jira.issue.id) !== String(authorization.issueId)
+  ) {
+    return {
+      failure: rovoFailure(
+        module,
+        'CONTEXT_IDENTITY_MISMATCH',
+        'The discovered context does not match the authorized issue.'
+      )
+    };
+  }
+
+  // Reject snapshots that failed integrity validation.
+  if (
+    !['valid', 'valid-with-limitations'].includes(snapshot.validation?.status) ||
+    snapshot.validation?.graphIntegrity !== 'passed'
+  ) {
+    return {
+      failure: rovoFailure(
+        module,
+        'CONTEXT_VALIDATION_FAILED',
+        'Engineering context failed integrity validation.'
+      )
+    };
+  }
+
+  return { snapshot };
+
+}
+
+
+/**
+ * Returns a usable snapshot for an analytical action (M1, M2): the caller's
+ * latest snapshot when it is fresh, otherwise a newly discovered and
+ * persisted one.
+ *
+ * @returns {Promise<{snapshot, snapshotId, contextMode, persisted} | {failure}>}
+ */
+export async function resolveAnalysisSnapshot({
+  module,
+  authorization,
+  payload,
+  context,
+  snapshotRepository,
+  contextDiscoveryService,
+  maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
+  requirePersistence = false,
+  logger = console
+}) {
+
+  const existing = snapshotRepository
+    ? await snapshotRepository
+        .getLatest(authorization.accountId, authorization.issueKey)
+        .catch(() => null)
+    : null;
+
+  if (isFreshSnapshot(existing, maxAgeMs)) {
+    return {
+      snapshot: existing.snapshot,
+      snapshotId: existing.snapshotId,
+      snapshotCreatedAt: existing.createdAt,
+      contextMode: 'reused-recent-snapshot',
+      persisted: true
+    };
+  }
+
+  const discovered = await discoverVerifiedSnapshot({
+    module,
+    authorization,
+    payload,
+    context,
+    contextDiscoveryService
+  });
+
+  if (discovered.failure) return discovered;
+
+  const snapshot = discovered.snapshot;
+
+  let persistence = null;
+
+  if (snapshotRepository) {
+    try {
+      persistence = await snapshotRepository.save(
+        snapshot,
+        authorization.accountId
+      );
+    } catch (error) {
+      // M1 can analyse an unpersisted snapshot; M2 loads it from storage.
+      logger.warn?.(
+        `[ChangeLens:Rovo] ${module} snapshot was not persisted.`,
+        error?.name || 'Error'
+      );
+
+      if (requirePersistence) throw error;
+    }
+  }
+
+  if (persistence?.snapshotId) {
+    snapshot.persistence = { status: 'persisted', ...persistence };
+  }
+
+  return {
+    snapshot,
+    snapshotId: persistence?.snapshotId ?? null,
+    snapshotCreatedAt: persistence?.createdAt ?? snapshot.generatedAt ?? null,
+    contextMode: 'fresh-discovery',
+    persisted: Boolean(persistence?.snapshotId)
+  };
+
+}

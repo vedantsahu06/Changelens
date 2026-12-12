@@ -17,6 +17,7 @@ import HistoricalEvidence from './HistoricalEvidence';
 import IncidentMemoryEvidence from './IncidentMemoryEvidence';
 import RemediationEvidence from './RemediationEvidence';
 import ReleaseConfidenceEvidence from './ReleaseConfidenceEvidence';
+import MitigationEvidence from './MitigationEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
 import {
@@ -26,6 +27,10 @@ import {
 import {
   describeReleaseConfidence
 } from '../../utils/releaseConfidenceSelectors';
+
+import {
+  describeMitigation
+} from '../../utils/mitigationSelectors';
 
 import '../../styles/evidence.css';
 
@@ -140,7 +145,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory, remediation, releaseConfidence) {
+function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation) {
 
   const context = snapshot?.context || {};
 
@@ -347,6 +352,28 @@ function createCategories(snapshot, incidentMemory, remediation, releaseConfiden
     },
 
     {
+      id: 'mitigation',
+
+      icon: 'mitigation',
+
+      title: 'Mitigation Tracking',
+
+      subtitle: describeMitigation(mitigation, remediation),
+
+      component: MitigationEvidence,
+
+      searchTerms:
+        'mitigation management s1 approved plan tracker jira subtask owner due date done dropped accepted history',
+
+      searchData: mitigation?.result
+        ? [
+            mitigation.result.data?.items,
+            mitigation.result.data?.history
+          ]
+        : []
+    },
+
+    {
       id: 'release',
 
       icon: 'release',
@@ -399,6 +426,7 @@ export default function EvidenceTab({
   incidentMemory,
   remediation,
   releaseConfidence,
+  mitigation,
   focusRequest
 }) {
 
@@ -410,8 +438,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence),
-    [snapshot, incidentMemory, remediation, releaseConfidence]
+    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation),
+    [snapshot, incidentMemory, remediation, releaseConfidence, mitigation]
   );
 
 
@@ -694,6 +722,7 @@ export default function EvidenceTab({
                 incidentMemory={incidentMemory}
                 remediation={remediation}
                 releaseConfidence={releaseConfidence}
+                mitigation={mitigation}
               />
 
             )}

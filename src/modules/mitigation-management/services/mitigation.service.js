@@ -163,6 +163,15 @@ export function buildTrackerItems({ record, work = {}, m4, nowIso }) {
             visible
           }
         : null,
+      // Other Jira work M4 found for this action (for example the blocker
+      // itself, or an issue that already implements the check). Offered
+      // for linking, so nobody creates a duplicate of existing work.
+      relatedWork: item.work
+        ? []
+        : (m4Action?.trackedBy || [])
+          .filter(work => work.source !== 'S1' && work.key)
+          .slice(0, 3)
+          .map(work => ({ key: work.key, status: work.status || null })),
       // M4 no longer proposes this action: its risk went away since the
       // plan was approved (for example a blocker was resolved).
       stillProposed: Boolean(m4Action),
@@ -190,9 +199,18 @@ const COVERAGE_LABELS = {
 };
 
 
+// Order of the coverage list: what needs attention first.
+const COVERAGE_ORDER = ['not-in-plan', 'accepted', 'planned', 'tracked', 'in-progress', 'covered-elsewhere', 'mitigated'];
+
+
 export function buildRiskCoverage({ m4, items }) {
 
   const itemsByAction = new Map(items.map(item => [item.actionId, item]));
+
+  const severityRank = severity => {
+    const index = SEVERITY_ORDER.indexOf(severity);
+    return index === -1 ? SEVERITY_ORDER.length : index;
+  };
 
   return (m4?.data?.risks || []).map(risk => {
 
@@ -229,7 +247,10 @@ export function buildRiskCoverage({ m4, items }) {
       dropReasons: related.filter(item => item.decision === DECISIONS.DROPPED).map(item => item.dropReason)
     };
 
-  });
+  }).sort((left, right) =>
+    COVERAGE_ORDER.indexOf(left.coverage) - COVERAGE_ORDER.indexOf(right.coverage) ||
+    severityRank(left.severity) - severityRank(right.severity)
+  );
 
 }
 

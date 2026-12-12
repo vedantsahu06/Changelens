@@ -443,7 +443,11 @@ export function createMitigationRequestHandler({
           (issue.actionId === item.actionId && (!issue.changeKey || issue.changeKey === issueKey))
         );
 
-        if (match && !record.items.some(other => other.work?.issueKey === match.key)) {
+        if (
+          match &&
+          !(item.releasedWork || []).includes(match.key) &&
+          !record.items.some(other => other.work?.issueKey === match.key)
+        ) {
           reused.push({ item, issue: match });
         } else {
           toCreate.push(item);

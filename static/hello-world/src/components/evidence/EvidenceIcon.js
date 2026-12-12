@@ -64,6 +64,18 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Checklist: mitigation tracking (S1).
+  mitigation: (
+    <>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <path d="m3.5 6 1.5 1.5L7.5 5" />
+      <path d="m3.5 12 1.5 1.5L7.5 11" />
+      <circle cx="5" cy="18" r="1.2" />
+    </>
+  ),
+
   // Gauge: release readiness (M5).
   release: (
     <>

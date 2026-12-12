@@ -10,6 +10,8 @@ import RecommendedMitigations from './RecommendedMitigations';
 
 import ReleaseConfidence from './ReleaseConfidence';
 
+import MitigationPlanCard from '../mitigation/MitigationPlanCard';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -34,6 +36,8 @@ export default function OverviewTab({
   incidentMemory,
   remediation,
   releaseConfidence,
+  mitigation,
+  onAnalysisChanged,
   onTabChange,
   onExploreEvidence
 }) {
@@ -174,6 +178,21 @@ export default function OverviewTab({
         onExplore={action => openPlan(action.evidence)}
 
         onOpenPlan={() => openPlan()}
+
+      />
+
+
+      {/* S1 — review and approve the plan, then track it in Jira. */}
+
+      <MitigationPlanCard
+
+        mitigation={mitigation}
+
+        remediation={remediation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'mitigation', evidenceIds: [] })}
 
       />
 

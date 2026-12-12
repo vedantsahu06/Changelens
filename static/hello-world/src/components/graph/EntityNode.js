@@ -65,7 +65,9 @@ function EntityNode({ id, data, selected }) {
       ? data.impact
       : null;
 
-  const impactTone = impact?.severity || 'path';
+  // An overlay may give its own tone (S1 colours by mitigation status
+  // rather than by severity); its label then already says everything.
+  const impactTone = impact?.tone || impact?.severity || 'path';
 
   return (
     <div
@@ -118,10 +120,10 @@ function EntityNode({ id, data, selected }) {
       {impact && (
         <div
           className={`cl-impact-badge cl-impact-badge--${impactTone}`}
-          title={`Severity: ${impact.severity || 'n/a'}`}
+          title={impact.tone ? impact.label : `Severity: ${impact.severity || 'n/a'}`}
         >
           {impact.label}
-          {impact.severity && impact.severity !== 'informational'
+          {!impact.tone && impact.severity && impact.severity !== 'informational'
             ? ` · ${impact.severity}`
             : ''}
         </div>

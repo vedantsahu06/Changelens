@@ -527,9 +527,13 @@ export function detachWork(record, { actionId, actor, now }) {
     throw new PlanError('ACTION_NOT_TRACKED', `"${item.title}" is not tracked in Jira.`);
   }
 
+  // Remember the released issue, so a later "Create" never re-attaches
+  // the issue someone deliberately stopped tracking.
+  const releasedWork = [...new Set([...(item.releasedWork || []), item.work.issueKey])].slice(-10);
+
   return {
     ...record,
-    items: replaceItem(record, { ...item, work: null }),
+    items: replaceItem(record, { ...item, work: null, releasedWork }),
     history: appendHistory(record, [historyEntry('unlinked', actor, now, {
       actionId,
       detail: item.work.issueKey

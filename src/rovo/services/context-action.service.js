@@ -1,4 +1,22 @@
+import {
+  runAnalysis
+} from '../../orchestrator/analysis.orchestrator.js';
+
+
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
+
+
+/**
+ * Runs M1 — Blast Radius on the discovered snapshot.
+ *
+ * M1 is deterministic and makes no network calls, so it is cheap to run
+ * here. Embedding its headline in the context result means Rovo always
+ * has the blast radius when it explains a change, instead of reporting
+ * it as missing.
+ */
+function defaultAnalyzeBlastRadius(snapshot) {
+  return runAnalysis(snapshot, { modules: ['M1'] }).modules?.M1 ?? null;
+}
 
 const CLOUD_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +44,13 @@ export function createContextAction({
   contextDiscoveryService,
 
   evidenceSerializer,
+
+  // Optional: persists the snapshot so the Blast Radius and Incident
+  // Memory actions can reuse it in the same conversation instead of
+  // running discovery again.
+  snapshotRepository = null,
+
+  analyzeBlastRadius = defaultAnalyzeBlastRadius,
 
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
 
@@ -188,10 +213,64 @@ export function createContextAction({
       }
 
 
+      // Persist the snapshot for this user (best effort). Analysis
+      // actions called next in the conversation reuse it.
+
+      let persisted = false;
+
+      if (snapshotRepository) {
+
+        try {
+
+          const persistence = await snapshotRepository.save(
+            snapshot,
+            authorization.accountId
+          );
+
+          persisted = Boolean(persistence?.snapshotId);
+
+          if (persisted) {
+            snapshot.persistence = {
+              status: 'persisted',
+              ...persistence
+            };
+          }
+
+        } catch (error) {
+
+          logger.error?.(
+            '[ChangeLens:Rovo] Snapshot was not persisted',
+            error?.name || 'Error'
+          );
+
+        }
+
+      }
+
+
+      // Run M1 — Blast Radius against the same snapshot. A failure here
+      // never fails context discovery; the evidence reports it instead.
+
+      let blastRadius = null;
+
+      try {
+
+        blastRadius = analyzeBlastRadius(snapshot);
+
+      } catch (error) {
+
+        logger.error?.(
+          '[ChangeLens:Rovo] Blast Radius failed',
+          error?.name || 'Error'
+        );
+
+      }
+
+
       // Generate bounded evidence.
 
       const evidence =
-        evidenceSerializer.serialize(snapshot);
+        evidenceSerializer.serialize(snapshot, { blastRadius });
 
 
       const result = {
@@ -216,7 +295,7 @@ export function createContextAction({
 
           contextMode: 'fresh-discovery',
 
-          persisted: false
+          persisted
 
         }
 

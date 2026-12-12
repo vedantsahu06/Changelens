@@ -1,3 +1,8 @@
+import {
+  serializeBlastRadiusSummaryForRovo
+} from './blast-radius-serializer.service.js';
+
+
 const LIMITS = {
 
   description: 4000,
@@ -19,6 +24,117 @@ const LIMITS = {
   historicalCandidates: 15
 
 };
+
+
+// Plain names for the context sources, so Rovo can explain coverage
+// without quoting internal source identifiers.
+const SOURCE_NAMES = {
+  jira: 'Jira issue details',
+  teamworkGraph: 'Teamwork Graph (people and teams)',
+  issueGraph: 'Teamwork Graph (issue relationships)',
+  dependencyTraversal: 'Linked Jira work (multi-hop)',
+  confluence: 'Confluence documentation',
+  developmentContext:
+    "Development work from Jira's development panel (pull requests " +
+    'from connected Bitbucket, GitHub or GitLab)',
+  jiraServiceManagement: 'Jira Service Management incidents and services',
+  historicalKnowledge: 'Historical Jira issues',
+  assets: 'Assets (service dependencies)',
+  snapshotPersistence: 'Context storage',
+  analysis: 'ChangeLens analysis'
+};
+
+const STATUS_WORDING = {
+  collected: 'Collected',
+  partial: 'Partly collected',
+  unavailable: 'Unavailable',
+  failed: 'Failed',
+  'not-collected': 'Not collected',
+  'not-required': 'Not required'
+};
+
+
+function sourceName(source) {
+
+  if (typeof source !== 'string') return 'ChangeLens';
+
+  const base = source.split('.')[0];
+
+  return SOURCE_NAMES[source] || SOURCE_NAMES[base] || source;
+
+}
+
+
+/**
+ * Coverage per source in plain words. Placeholder sources that ChangeLens
+ * never collects directly (status "not_integrated") are left out: code
+ * context comes from Jira's development panel, so a missing direct
+ * Bitbucket connection is not a gap.
+ */
+function describeSourceCoverage(sources) {
+
+  return Object.entries(sources || {})
+    .filter(([, source]) =>
+      source?.status && source.status !== 'not_integrated'
+    )
+    .map(([name, source]) => ({
+      source: sourceName(name),
+      status: STATUS_WORDING[source.status] || source.status
+    }));
+
+}
+
+
+/**
+ * Explains the infrastructure result. Services are found through the
+ * "Affected services" field of incidents linked to the change, so no
+ * services usually means no such incidents, not a collection failure.
+ */
+function describeInfrastructure(operational, services) {
+
+  if (!operational) {
+    return 'Incident and service context could not be collected, so ' +
+      'associated services are unknown.';
+  }
+
+  if (!services || services.length === 0) {
+    return (operational.incidents || []).length === 0
+      ? 'No services were identified because no incidents linked to this ' +
+        'change or its connected work were found.'
+      : 'No services were identified because the linked incidents do not ' +
+        'list affected services.';
+  }
+
+  const dependencyStatus =
+    operational.serviceDependencies?.status;
+
+  return dependencyStatus === 'collected'
+    ? 'Services and their Assets dependencies were collected.'
+    : 'Services were identified from incidents; their dependencies in ' +
+      'Assets could not be fully collected.';
+
+}
+
+
+function describeIncidentSearch(operational) {
+
+  if (!operational) return null;
+
+  const coverage = operational.coverage || {};
+
+  const types = Array.isArray(coverage.incidentIssueTypes) &&
+    coverage.incidentIssueTypes.length > 0
+    ? coverage.incidentIssueTypes.join(', ')
+    : 'incident';
+
+  const scope = coverage.projectKey
+    ? `project ${coverage.projectKey}`
+    : 'all projects you can access';
+
+  return `Searched issues of type ${types} in ${scope} that are linked to this ` +
+    'change or its connected work, or share its labels.';
+
+}
 
 
 function truncateText(value, limit) {
@@ -48,7 +164,14 @@ function boundedArray(value, limit) {
 
 export class RovoEvidenceSerializer {
 
-  serialize(snapshot) {
+  /**
+   * @param {object} snapshot M0 context snapshot.
+   * @param {object} [options]
+   * @param {object} [options.blastRadius] M1 module result for the same
+   *        snapshot. When given, its headline is embedded so Rovo has the
+   *        blast radius without a second action call.
+   */
+  serialize(snapshot, { blastRadius } = {}) {
 
     const context =
       snapshot?.context || {};
@@ -273,6 +396,9 @@ export class RovoEvidenceSerializer {
 
             status: operational.status,
 
+            searchScope:
+              describeIncidentSearch(operational),
+
             statistics: operational.statistics,
 
             incidents: incidents?.map(
@@ -347,7 +473,10 @@ export class RovoEvidenceSerializer {
 
             status:
               operational.serviceDependencies
-                ?.status ?? 'unknown'
+                ?.status ?? 'unknown',
+
+            explanation:
+              describeInfrastructure(operational, services)
 
           }
         : null,
@@ -357,6 +486,18 @@ export class RovoEvidenceSerializer {
         ? {
 
             status: development.status,
+
+            source:
+              "Jira's development panel through Teamwork Graph. It " +
+              'includes pull requests from any Bitbucket, GitHub or ' +
+              'GitLab repository connected to Jira.',
+
+            explanation:
+              (development.pullRequests || []).length === 0
+                ? 'No pull requests are linked to this issue, its parent, ' +
+                  'subtasks or connected work. Code changes may not have ' +
+                  'started, or commits may not reference the issue key.'
+                : null,
 
             statistics: development.statistics,
 
@@ -398,6 +539,24 @@ export class RovoEvidenceSerializer {
         ? {
 
             status: confluence.status,
+
+            reason: confluence.reason ?? null,
+
+            searchCoverage:
+              confluence.search
+                ? {
+                    searchedTerms: confluence.search.terms ?? [],
+                    matchingPages:
+                      confluence.search.totalMatches ?? null,
+                    pagesRead:
+                      (confluence.documents || []).length,
+                    note: confluence.search.truncated
+                      ? 'More pages matched than were read. The most ' +
+                        'relevant pages (explicitly linked or mentioning ' +
+                        'the issue first) were read.'
+                      : null
+                  }
+                : null,
 
             documents: documents?.map(
               document => ({
@@ -484,26 +643,45 @@ export class RovoEvidenceSerializer {
       },
 
 
-      sources: snapshot?.sources,
+      sourceCoverage:
+        describeSourceCoverage(snapshot?.sources),
 
-      collectionWarnings: snapshot?.warnings,
+      collectionWarnings:
+        (snapshot?.warnings || []).map(warning => ({
+          source: sourceName(warning?.source),
+          message: warning?.message ?? warning?.code ?? null
+        })),
 
       serializationLimitations: limitations,
 
 
+      blastRadius: blastRadius === undefined
+        ? undefined
+        : serializeBlastRadiusSummaryForRovo(blastRadius),
+
+
+      // Which ChangeLens modules exist and how to get their results. These
+      // statuses are accurate for this release; Rovo previously reported
+      // M1 and M2 as "not integrated" because this was hard-coded.
       analyticalCapabilities: {
 
-        contextDiscovery: 'available',
+        contextDiscovery: 'Included in this result.',
 
-        blastRadius: 'not_integrated',
+        blastRadius: blastRadius
+          ? 'Included in this result (blastRadius). Call ' +
+            'analyze-blast-radius for the full impact detail.'
+          : 'Available through the analyze-blast-radius action.',
 
-        incidentMemory: 'not_integrated',
+        incidentMemory:
+          'Available through the analyze-incident-memory action ' +
+          '(prior failures, postmortem lessons, prevention checks). ' +
+          'Not included in this result.',
 
-        governance: 'not_integrated',
+        governance: 'Not yet available in ChangeLens.',
 
-        remediation: 'not_integrated',
+        remediation: 'Not yet available in ChangeLens.',
 
-        releaseConfidence: 'not_integrated'
+        releaseConfidence: 'Not yet available in ChangeLens.'
 
       },
 

@@ -199,7 +199,7 @@ function createHarness(overrides = {}) {
 
   const evidenceSerializer = {
 
-    serialize: snapshot => {
+    serialize: (snapshot, options) => {
 
       calls.serialization++;
 
@@ -209,7 +209,7 @@ function createHarness(overrides = {}) {
 
       }
 
-      return realSerializer.serialize(snapshot);
+      return realSerializer.serialize(snapshot, options);
 
     }
 
@@ -790,5 +790,115 @@ test('Supports platform-provided Jira issue context', async () => {
   assert.equal(result.success, true);
 
   assert.equal(result.issueKey, 'CL-1');
+
+});
+
+// 19. Blast Radius and persistence
+
+test('Embeds the Blast Radius headline in the context result', async () => {
+
+  const { action } = createHarness();
+
+  const result = await action(
+    createPayload(),
+    INVOCATION_CONTEXT
+  );
+
+  assert.equal(result.success, true);
+
+  assert.equal(result.evidence.blastRadius.module, 'M1');
+
+  assert.equal(result.evidence.blastRadius.available, true);
+
+  assert.match(
+    result.evidence.analyticalCapabilities.blastRadius,
+    /Included/
+  );
+
+});
+
+
+test('Still returns context when Blast Radius throws', async () => {
+
+  const action = createContextAction({
+
+    authorizationService: {
+      normalizeIssueKey: value =>
+        new RovoAuthorizationService().normalizeIssueKey(value),
+      authorizeIssue: async () => ({
+        authorized: true,
+        accountId: 'test-account',
+        issueKey: 'CL-1',
+        issueId: '10001'
+      })
+    },
+
+    contextDiscoveryService: {
+      discover: async () => createSnapshot()
+    },
+
+    evidenceSerializer: new RovoEvidenceSerializer(),
+
+    analyzeBlastRadius: () => {
+      throw new Error('boom');
+    },
+
+    logger: { log() {}, error() {} }
+
+  });
+
+  const result = await action(createPayload(), INVOCATION_CONTEXT);
+
+  assert.equal(result.success, true);
+
+  assert.equal(result.evidence.blastRadius.available, false);
+
+});
+
+
+test('Persists the snapshot for reuse by the analysis actions', async () => {
+
+  const saved = [];
+
+  const action = createContextAction({
+
+    authorizationService: {
+      normalizeIssueKey: value =>
+        new RovoAuthorizationService().normalizeIssueKey(value),
+      authorizeIssue: async () => ({
+        authorized: true,
+        accountId: 'test-account',
+        issueKey: 'CL-1',
+        issueId: '10001'
+      })
+    },
+
+    contextDiscoveryService: {
+      discover: async () => createSnapshot()
+    },
+
+    evidenceSerializer: new RovoEvidenceSerializer(),
+
+    snapshotRepository: {
+      async save(snapshot, accountId) {
+        saved.push([snapshot.context.jira.issue.key, accountId]);
+        return { snapshotId: 'snap-1', createdAt: new Date().toISOString() };
+      }
+    },
+
+    logger: { log() {}, error() {} }
+
+  });
+
+  const result = await action(createPayload(), INVOCATION_CONTEXT);
+
+  assert.equal(result.success, true);
+
+  assert.equal(result.execution.persisted, true);
+
+  assert.deepEqual(saved, [['CL-1', 'test-account']]);
+
+  // The internal snapshot identifier is never exposed to Rovo.
+  assert.doesNotMatch(JSON.stringify(result), /snap-1/);
 
 });

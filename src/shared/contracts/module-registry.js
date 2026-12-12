@@ -36,7 +36,10 @@ export const MODULE_REGISTRY = Object.freeze({
 
   M5: {
     name: 'Release Confidence',
-    dependencies: ['M0', 'M1', 'M2', 'M3', 'M4'],
+    dependencies: ['M0', 'M1', 'M2', 'M4'],
+    // Like M4, M5 uses M3 when it is implemented and usable, and reports
+    // governance as "not verified" (never as passed) until then.
+    optionalDependencies: ['M3'],
     type: 'analytical'
   },
 

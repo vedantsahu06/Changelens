@@ -24,6 +24,9 @@ modules:
     - key: rovo-remedy-handler
       handler: index.analyzeRemediationForRovo
 
+    - key: rovo-release-handler
+      handler: index.assessReleaseConfidenceForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -38,11 +41,13 @@ modules:
         - What is blocking this engineering change?
         - Have similar engineering changes failed before?
         - How should we reduce the risk of this change?
+        - Is this change ready to release?
       actions:
         - discover-engineering-context
         - analyze-blast-radius
         - analyze-incident-memory
         - analyze-remediation
+        - assess-release-confidence
 
   action:
     - key: analyze-blast-radius
@@ -102,6 +107,22 @@ modules:
         prioritised mitigation actions, compared remediation strategies,
         ranked previous fixes, approaches to avoid and a draft plan for
         engineer approval. Read only.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: assess-release-confidence
+      name: Assess release confidence
+      function: rovo-release-handler
+      actionVerb: GET
+      description: >
+        Assess if a Jira change is ready to release using ChangeLens M5:
+        readiness verdict, blockers, open and unverified conditions,
+        readiness score by area, next steps and changes since the last
+        assessment. Read only; never approves a release.
       inputs:
         issueKey:
           title: Jira Issue Key

@@ -12,6 +12,10 @@ import {
   registerRemediationResolvers
 } from './resolvers/remediation.resolver';
 
+import {
+  registerReleaseConfidenceResolvers
+} from './resolvers/release-confidence.resolver';
+
 
 const resolver = new Resolver();
 
@@ -22,6 +26,9 @@ registerIncidentMemoryResolvers(resolver);
 
 // M4 — Remediation Intelligence (prioritised mitigation plan).
 registerRemediationResolvers(resolver);
+
+// M5 — Release Confidence (readiness verdict; also returns the M4 plan).
+registerReleaseConfidenceResolvers(resolver);
 
 
 export const handler =
@@ -45,3 +52,7 @@ export {
 export {
   analyzeRemediationForRovo
 } from './rovo/actions/remediation.action';
+
+export {
+  assessReleaseConfidenceForRovo
+} from './rovo/actions/release-confidence.action';

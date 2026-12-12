@@ -633,7 +633,7 @@ test('Rovo reads the plan in plain words', async () => {
 
 test('Manifest registers both S1 actions, the write scope and valid descriptions', () => {
   const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const index = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
+  const index = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
   for (const key of ['get-mitigation-plan', 'track-mitigation-work']) {
     assert.ok(manifest.includes(`- key: ${key}`), key);

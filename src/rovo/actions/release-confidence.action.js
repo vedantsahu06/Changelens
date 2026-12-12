@@ -12,9 +12,11 @@ import {
   PostmortemSearchAdapter
 } from '../../modules/incident-memory/adapters/postmortem-search.adapter';
 
+// Approved plan (S1) plus its verification (S2): the one workflow
+// loader every analysis uses.
 import {
-  mitigationWorkflowLoader
-} from '../../modules/mitigation-management/runtime';
+  workflowLoader
+} from '../../modules/verification/runtime';
 
 import {
   ReleaseAssessmentRepository
@@ -49,6 +51,6 @@ export const assessReleaseConfidenceForRovo =
       new PostmortemSearchAdapter(),
 
     loadWorkflow:
-      mitigationWorkflowLoader
+      workflowLoader
 
   });

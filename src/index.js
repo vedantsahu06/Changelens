@@ -20,6 +20,10 @@ import {
   registerMitigationResolvers
 } from './resolvers/mitigation.resolver';
 
+import {
+  registerVerificationResolvers
+} from './resolvers/verification.resolver';
+
 
 const resolver = new Resolver();
 
@@ -36,6 +40,9 @@ registerReleaseConfidenceResolvers(resolver);
 
 // S1 — Mitigation Management (approve the plan, create and track Jira work).
 registerMitigationResolvers(resolver);
+
+// S2 — Verification Engine (record verification with proof).
+registerVerificationResolvers(resolver);
 
 
 export const handler =
@@ -68,3 +75,7 @@ export {
   getMitigationPlanForRovo,
   trackMitigationWorkForRovo
 } from './rovo/actions/mitigation.action';
+
+export {
+  getVerificationStatusForRovo
+} from './rovo/actions/verification.action';

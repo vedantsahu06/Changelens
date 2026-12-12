@@ -33,6 +33,9 @@ modules:
     - key: rovo-track-handler
       handler: index.trackMitigationWorkForRovo
 
+    - key: rovo-verify-handler
+      handler: index.getVerificationStatusForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -49,6 +52,7 @@ modules:
         - How should we reduce the risk of this change?
         - Is this change ready to release?
         - How is the mitigation plan going?
+        - Is the mitigation work verified?
       actions:
         - discover-engineering-context
         - analyze-blast-radius
@@ -57,6 +61,7 @@ modules:
         - assess-release-confidence
         - get-mitigation-plan
         - track-mitigation-work
+        - get-verification-status
 
   action:
     - key: analyze-blast-radius
@@ -174,6 +179,22 @@ modules:
           type: string
           required: false
           description: Action numbers from the approved plan, such as "1, 3", or "all".
+
+    - key: get-verification-status
+      name: Get verification status
+      function: rovo-verify-handler
+      actionVerb: GET
+      description: >
+        Read whether the approved mitigation work of a Jira change is
+        verified (ChangeLens S2): outstanding checks, failed or stale
+        verifications and why, proof, and verified versus unresolved
+        risks. Read only.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
 
 resources:
   - key: main

@@ -28,7 +28,8 @@ const PRIORITY_WORDING = {
 const STAGE_WORDING = {
   approved: 'Approved; no Jira work created yet',
   'in-progress': 'In progress',
-  'awaiting-verification': 'All planned work is done; outcomes still to be verified before release'
+  'awaiting-verification': 'All planned work is done; outcomes still to be verified before release',
+  verified: 'All planned work is done and verified'
 };
 
 
@@ -100,7 +101,9 @@ export function serializeMitigationForRovo({ mitigation, remediation, access }) 
       number: item.order,
       action: clip(item.title, 200),
       priority: priorityWording(item),
-      status: STATUS_WORDING[item.status] || item.status,
+      status: item.status === 'done' && item.verification?.label
+        ? `Done in Jira; verification: ${item.verification.label.toLowerCase()}`
+        : STATUS_WORDING[item.status] || item.status,
       jiraIssue: item.work?.issueKey || null,
       jiraStatus: item.work?.jiraStatus || null,
       owner: item.owner?.displayName || null,

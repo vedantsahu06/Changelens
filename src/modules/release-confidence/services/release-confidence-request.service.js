@@ -1,0 +1,272 @@
+/**
+ * Request handling for M5 — Release Confidence.
+ *
+ * Used by the issue panel resolver and the Rovo action. M5 repeats
+ * neither context discovery nor any upstream analysis:
+ *
+ *   1. Validate the issue and account from the Forge invocation context
+ *      (never from the payload) and the optional snapshot ID.
+ *   2. Load the user's persisted snapshot (ownership, issue isolation,
+ *      expiry and integrity are enforced by the snapshot repository).
+ *   3. Run M2 once through its request handler, which adds the targeted
+ *      Confluence postmortem search.
+ *   4. Run M5 through the shared orchestrator with that M2 result as
+ *      precomputed. In the same run the orchestrator computes M1, M3
+ *      (once implemented) and M4 exactly once and hands them to M5.
+ *   5. Compare with the previous assessment for this user and issue and
+ *      store the new one (best effort; storage problems never fail the
+ *      analysis).
+ *
+ * The response carries the M4 result of the same run as well, so the
+ * panel shows the mitigation plan and the readiness verdict from one
+ * request and both always describe the same risks.
+ *
+ * Dependencies are injected so the handler can be tested without Forge.
+ */
+
+import {
+  runAnalysis
+} from '../../../orchestrator/analysis.orchestrator.js';
+
+import {
+  createIncidentMemoryRequestHandler,
+  isValidSnapshotId
+} from '../../incident-memory/index.js';
+
+import {
+  compactAssessment,
+  compareAssessments,
+  selectBaseline,
+  nextRecord
+} from './reassessment.service.js';
+
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
+
+const USABLE = new Set(['completed', 'partial']);
+
+const NAMES = {
+  M1: 'blast radius',
+  M2: 'incident history',
+  M4: 'remediation'
+};
+
+
+function failure(code, message, extra = {}) {
+
+  return {
+    success: false,
+    module: 'M5',
+    status: 'failed',
+    error: { code, message },
+    ...extra
+  };
+
+}
+
+
+function upstreamFailureMessage(moduleId, result) {
+
+  const reason = (result?.limitations || [])
+    .map(item => (typeof item === 'string' ? item : item?.message))
+    .find(Boolean);
+
+  return `Release confidence needs the ${NAMES[moduleId] || moduleId} analysis, which ${
+    result ? 'did not complete' : 'is unavailable'
+  }${reason ? `: ${reason}` : '.'}`;
+
+}
+
+
+export function createReleaseConfidenceRequestHandler({
+  snapshotRepository,
+  assessmentRepository = null,
+  postmortemSearchAdapter = null,
+  knowledgeRepository = null,
+  incidentMemoryHandler = null,
+  analyze = runAnalysis,
+  logger = console
+}) {
+
+  if (!snapshotRepository) {
+    throw new Error('Snapshot repository is required.');
+  }
+
+  const handleIncidentMemory =
+    incidentMemoryHandler ||
+    createIncidentMemoryRequestHandler({
+      snapshotRepository,
+      postmortemSearchAdapter,
+      knowledgeRepository,
+      logger
+    });
+
+
+  async function withReassessment(result, accountId, issueKey) {
+
+    if (!assessmentRepository) return result;
+
+    try {
+
+      const record = await assessmentRepository.get(accountId, issueKey);
+
+      const compact = compactAssessment(result);
+
+      const reassessment = compareAssessments(selectBaseline(record, result.snapshotId), compact);
+
+      await assessmentRepository.save(accountId, issueKey, nextRecord(record, compact));
+
+      return reassessment
+        ? { ...result, data: { ...result.data, reassessment } }
+        : result;
+
+    } catch (error) {
+
+      logger.warn?.('[ChangeLens M5] Previous assessment unavailable.', error?.message);
+
+      return result;
+
+    }
+
+  }
+
+
+  return async function handleReleaseConfidenceRequest(request) {
+
+    const issueKey = request?.context?.extension?.issue?.key;
+
+    const accountId = request?.context?.accountId;
+
+    const requestedSnapshotId = request?.payload?.snapshotId;
+
+
+    if (typeof issueKey !== 'string' || !ISSUE_KEY_PATTERN.test(issueKey)) {
+      return failure('ISSUE_CONTEXT_UNAVAILABLE', 'Jira issue context unavailable.');
+    }
+
+    if (typeof accountId !== 'string' || !accountId.trim()) {
+      return failure('AUTHENTICATION_REQUIRED', 'Authenticated account context unavailable.');
+    }
+
+    if (
+      requestedSnapshotId !== undefined &&
+      requestedSnapshotId !== null &&
+      !isValidSnapshotId(requestedSnapshotId)
+    ) {
+      return failure('INVALID_SNAPSHOT_ID', 'The requested context snapshot ID is invalid.');
+    }
+
+
+    let stored;
+
+    try {
+
+      stored = requestedSnapshotId
+        ? await snapshotRepository.get(accountId, issueKey, requestedSnapshotId)
+        : await snapshotRepository.getLatest(accountId, issueKey);
+
+    } catch (error) {
+
+      logger.warn?.('[ChangeLens M5] Snapshot retrieval rejected.', error?.message);
+
+      return failure(
+        'SNAPSHOT_INVALID',
+        'The context snapshot could not be verified. Refresh the engineering context.'
+      );
+
+    }
+
+    if (!stored?.snapshot) {
+      return failure(
+        'SNAPSHOT_UNAVAILABLE',
+        'No current context snapshot is available. Discover engineering context first.'
+      );
+    }
+
+
+    try {
+
+      const incidentMemory = await handleIncidentMemory({
+        payload: { snapshotId: stored.snapshotId },
+        context: request.context
+      });
+
+      if (!incidentMemory?.success || !USABLE.has(incidentMemory.result?.status)) {
+        return failure(
+          'INCIDENT_MEMORY_UNAVAILABLE',
+          incidentMemory?.error?.message
+            ? `Release confidence needs the incident history analysis, which failed: ${incidentMemory.error.message}`
+            : upstreamFailureMessage('M2', incidentMemory?.result)
+        );
+      }
+
+
+      // Attach the persistence record on a copy, so the orchestrator
+      // uses the stored snapshot ID (the stored object is not changed).
+
+      const snapshot = {
+        ...stored.snapshot,
+        persistence: {
+          status: 'persisted',
+          snapshotId: stored.snapshotId
+        }
+      };
+
+      const analysis = analyze(snapshot, {
+        modules: ['M5'],
+        precomputed: { M2: incidentMemory.result }
+      });
+
+      const modules = analysis?.modules || {};
+
+      const remediation = USABLE.has(modules.M4?.status) ? modules.M4 : null;
+
+      const upstream = {
+        M1: modules.M1?.status || 'unavailable',
+        M2: incidentMemory.result.status,
+        M3: modules.M3?.status || 'unavailable',
+        M4: modules.M4?.status || 'unavailable'
+      };
+
+      const result = modules.M5;
+
+      if (!result) {
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+      }
+
+      if (result.status === 'not_executed') {
+        const missing = ['M1', 'M2', 'M4'].find(id => !USABLE.has(modules[id]?.status)) || 'M4';
+        return failure(
+          'DEPENDENCY_UNAVAILABLE',
+          upstreamFailureMessage(missing, modules[missing]),
+          { remediation, upstream }
+        );
+      }
+
+      if (result.status === 'failed') {
+        logger.error?.(
+          '[ChangeLens M5] Release confidence analysis failed.',
+          (result.limitations || []).map(item => item.code).join(',')
+        );
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+      }
+
+      return {
+        success: true,
+        module: 'M5',
+        result: await withReassessment(result, accountId, issueKey),
+        remediation,
+        upstream
+      };
+
+    } catch (error) {
+
+      logger.error?.('[ChangeLens M5] Release confidence analysis failed.', error?.message);
+
+      return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.');
+
+    }
+
+  };
+
+}

@@ -15,7 +15,12 @@ import DevelopmentEvidence from './DevelopmentEvidence';
 import DocumentationEvidence from './DocumentationEvidence';
 import HistoricalEvidence from './HistoricalEvidence';
 import IncidentMemoryEvidence from './IncidentMemoryEvidence';
+import RemediationEvidence from './RemediationEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
+
+import {
+  describeRemediation
+} from '../../utils/remediationSelectors';
 
 import '../../styles/evidence.css';
 
@@ -104,7 +109,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory) {
+function createCategories(snapshot, incidentMemory, remediation) {
 
   const context = snapshot?.context || {};
 
@@ -292,6 +297,29 @@ function createCategories(snapshot, incidentMemory) {
     },
 
     {
+      id: 'remediation',
+
+      icon: 'remediation',
+
+      title: 'Mitigation Plan',
+
+      subtitle: describeRemediation(remediation),
+
+      component: RemediationEvidence,
+
+      searchTerms:
+        'remediation mitigation plan m4 strategy fix safeguard rollout rollback owner actions',
+
+      searchData: remediation?.result
+        ? [
+            remediation.result.data?.actions,
+            remediation.result.data?.strategies,
+            remediation.result.data?.historicalFixes
+          ]
+        : []
+    },
+
+    {
       id: 'diagnostics',
 
       title: 'Technical Diagnostics',
@@ -320,6 +348,7 @@ function createCategories(snapshot, incidentMemory) {
 export default function EvidenceTab({
   snapshot,
   incidentMemory,
+  remediation,
   focusRequest
 }) {
 
@@ -331,8 +360,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot, incidentMemory),
-    [snapshot, incidentMemory]
+    () => createCategories(snapshot, incidentMemory, remediation),
+    [snapshot, incidentMemory, remediation]
   );
 
 
@@ -613,6 +642,7 @@ export default function EvidenceTab({
               <Component
                 snapshot={snapshot}
                 incidentMemory={incidentMemory}
+                remediation={remediation}
               />
 
             )}

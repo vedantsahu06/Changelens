@@ -33,6 +33,10 @@ import {
   useIncidentMemory
 } from './hooks/useIncidentMemory';
 
+import {
+  useRemediation
+} from './hooks/useRemediation';
+
 // Global styles
 import './styles/app.css';
 
@@ -71,6 +75,16 @@ export default function App() {
   // Cached per snapshot, so switching tabs does not re-run it.
 
   const incidentMemory = useIncidentMemory(
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null
+  );
+
+
+  // M4 — Remediation Intelligence, planned from the same persisted
+  // snapshot (M1 + M2 on the backend). Cached per snapshot as well.
+
+  const remediation = useRemediation(
     snapshot?.persistence?.status === 'persisted'
       ? snapshot.persistence.snapshotId
       : null
@@ -171,6 +185,7 @@ export default function App() {
           <OverviewTab
             snapshot={snapshot}
             incidentMemory={incidentMemory}
+            remediation={remediation}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -181,6 +196,7 @@ export default function App() {
           <GraphTab
             snapshot={snapshot}
             incidentMemory={incidentMemory}
+            remediation={remediation}
           />
         );
 
@@ -202,6 +218,7 @@ export default function App() {
           <EvidenceTab
             snapshot={snapshot}
             incidentMemory={incidentMemory}
+            remediation={remediation}
             focusRequest={evidenceFocus}
           />
         );

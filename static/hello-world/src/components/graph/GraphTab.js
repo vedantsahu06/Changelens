@@ -9,14 +9,17 @@ import {
 
 import BlastRadiusView from './BlastRadiusView';
 
+import MitigationView from './MitigationView';
+
 
 // Analytical views backed by an implemented module (M0 context, M1
-// Blast Radius, M2 Incident History). Other views remain placeholders
-// until their module is integrated.
+// Blast Radius, M2 Incident History, M4 Mitigation Map). Other views
+// remain placeholders until their module is integrated.
 const AVAILABLE_MODES = new Set([
   'context',
   'blast-radius',
-  'incident-history'
+  'incident-history',
+  'mitigation'
 ]);
 
 
@@ -52,9 +55,9 @@ const GRAPH_MODES = [
   {
     id: 'mitigation',
     label: 'Mitigation Map',
-    module: 'M4 / S1',
+    module: 'M4',
     description:
-      'Explore risks and their associated mitigation actions.'
+      'Explore the risks of this change and the mitigation actions planned for them.'
   },
   {
     id: 'verification',
@@ -68,7 +71,8 @@ const GRAPH_MODES = [
 
 export default function GraphTab({
   snapshot,
-  incidentMemory
+  incidentMemory,
+  remediation
 }) {
 
   const [activeMode, setActiveMode] =
@@ -153,6 +157,10 @@ export default function GraphTab({
       {activeMode === 'blast-radius' ? (
 
         <BlastRadiusView snapshot={snapshot} />
+
+      ) : activeMode === 'mitigation' ? (
+
+        <MitigationView graph={graph} remediation={remediation} />
 
       ) : activeMode === 'incident-history' ? (
 

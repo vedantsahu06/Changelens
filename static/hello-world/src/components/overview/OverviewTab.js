@@ -6,6 +6,8 @@ import ChangeAssessment from './ChangeAssessment';
 
 import KeyFindings from './KeyFindings';
 
+import RecommendedMitigations from './RecommendedMitigations';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -14,12 +16,17 @@ import {
   buildOverviewModel
 } from '../../utils/overviewModel';
 
+import {
+  selectRemediationOverview
+} from '../../utils/remediationSelectors';
+
 import '../../styles/overview.css';
 
 
 export default function OverviewTab({
   snapshot,
   incidentMemory,
+  remediation,
   onTabChange,
   onExploreEvidence
 }) {
@@ -40,6 +47,24 @@ export default function OverviewTab({
     () => buildOverviewModel(overview, incidentMemory),
     [overview, incidentMemory]
   );
+
+
+  // M4 — prioritised mitigation actions.
+
+  const mitigations = useMemo(
+    () => selectRemediationOverview(remediation),
+    [remediation]
+  );
+
+
+  function openPlan(evidenceIds = []) {
+
+    onExploreEvidence?.({
+      categoryId: 'remediation',
+      evidenceIds
+    });
+
+  }
 
 
   function exploreFinding(finding) {
@@ -101,6 +126,17 @@ export default function OverviewTab({
         findings={model.findings}
 
         onExplore={exploreFinding}
+
+      />
+
+
+      <RecommendedMitigations
+
+        model={mitigations}
+
+        onExplore={action => openPlan(action.evidence)}
+
+        onOpenPlan={() => openPlan()}
 
       />
 

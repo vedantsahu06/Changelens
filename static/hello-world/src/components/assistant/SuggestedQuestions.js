@@ -74,6 +74,20 @@ const QUESTIONS = [
   },
 
   {
+    id: 'remediation',
+
+    category: 'Remediation',
+
+    question:
+      'What should we do before releasing this change, and why?',
+
+    description:
+      'Get prioritised mitigations and compare fix strategies.',
+
+    module: 'M4'
+  },
+
+  {
     id: 'limitations',
 
     category: 'Evidence Quality',

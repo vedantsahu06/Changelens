@@ -23,7 +23,7 @@ import {
 const ANALYTICAL_AND_WORKFLOW = ['M1', 'M2', 'M3', 'M4', 'M5', 'S1', 'S2', 'S3'];
 
 
-test('Runs M1 and M2 and reports the other modules honestly', () => {
+test('Runs M1, M2 and M4 and reports the other modules honestly', () => {
   const analysis = runAnalysis(buildFixtureSnapshot());
 
   assert.deepEqual(Object.keys(analysis.modules), ANALYTICAL_AND_WORKFLOW);
@@ -31,7 +31,13 @@ test('Runs M1 and M2 and reports the other modules honestly', () => {
   assert.equal(analysis.modules.M1.status, 'completed');
   assert.ok(['completed', 'partial'].includes(analysis.modules.M2.status));
 
-  for (const id of ['M3', 'M4', 'M5']) {
+  // M4 runs without M3 (an optional dependency) and says so.
+  assert.equal(analysis.modules.M4.status, 'partial');
+  assert.ok(
+    analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
+  );
+
+  for (const id of ['M3', 'M5']) {
     const result = analysis.modules[id];
 
     assert.equal(result.status, 'not_implemented', id);
@@ -203,4 +209,45 @@ test('Does not modify the context snapshot', () => {
   runAnalysis(snapshot);
 
   assert.equal(JSON.stringify(snapshot), before);
+});
+
+
+test('Optional dependencies run first and are passed on only when usable', () => {
+  const registry = {
+    M0: { dependencies: [], type: 'foundation' },
+    M1: { dependencies: ['M0'], type: 'analytical' },
+    M3: { dependencies: ['M0'], type: 'analytical' },
+    M4: { dependencies: ['M0', 'M1'], optionalDependencies: ['M3'], type: 'analytical' }
+  };
+
+  const ok = id => ({ snapshotId }) =>
+    createModuleResult({ module: id, snapshotId, status: 'completed' });
+
+  let received = null;
+
+  const capture = ({ snapshotId, dependencies }) => {
+    received = Object.keys(dependencies).sort();
+    return createModuleResult({ module: 'M4', snapshotId, status: 'completed' });
+  };
+
+  // Optional dependency usable: it runs first and is passed on.
+  let analysis = runAnalysis(buildFixtureSnapshot(), {
+    registry,
+    modules: ['M4'],
+    analyzers: { M1: ok('M1'), M3: ok('M3'), M4: capture }
+  });
+
+  assert.deepEqual(Object.keys(analysis.modules), ['M1', 'M3', 'M4']);
+  assert.deepEqual(received, ['M1', 'M3']);
+
+  // Optional dependency failing: M4 still runs, without it.
+  analysis = runAnalysis(buildFixtureSnapshot(), {
+    registry,
+    modules: ['M4'],
+    analyzers: { M1: ok('M1'), M3: () => { throw new Error('down'); }, M4: capture }
+  });
+
+  assert.equal(analysis.modules.M3.status, 'failed');
+  assert.equal(analysis.modules.M4.status, 'completed');
+  assert.deepEqual(received, ['M1']);
 });

@@ -26,7 +26,11 @@ export const MODULE_REGISTRY = Object.freeze({
 
   M4: {
     name: 'Remediation Intelligence',
-    dependencies: ['M0', 'M1', 'M2', 'M3'],
+    dependencies: ['M0', 'M1', 'M2'],
+    // M3 runs first when it is implemented and its result is used when
+    // usable, but M4 does not wait for it: without governance results M4
+    // still plans remediation and reports the gap as a limitation.
+    optionalDependencies: ['M3'],
     type: 'analytical'
   },
 
@@ -73,6 +77,20 @@ export function getModuleDependencies(moduleId) {
 
   return [
     ...(getModuleDefinition(moduleId)?.dependencies || [])
+  ];
+
+}
+
+
+/**
+ * Modules whose results a module uses when available but does not
+ * require. They run before it when requested, but an unusable optional
+ * dependency does not stop it from running.
+ */
+export function getOptionalModuleDependencies(moduleId) {
+
+  return [
+    ...(getModuleDefinition(moduleId)?.optionalDependencies || [])
   ];
 
 }

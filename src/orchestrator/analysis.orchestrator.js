@@ -4,9 +4,9 @@
  * Runs the analytical modules registered in the shared module registry
  * against a single M0 context snapshot, in dependency order, and returns
  * one result per module following the shared module-result contract.
- * This is the single orchestrator for ChangeLens (M1 Blast Radius and M2
- * Incident Memory are registered; M3+ are added to DEFAULT_ANALYZERS as
- * they are implemented).
+ * This is the single orchestrator for ChangeLens (M1 Blast Radius, M2
+ * Incident Memory and M4 Remediation Intelligence are registered; M3 and
+ * M5 are added to DEFAULT_ANALYZERS as they are implemented).
  *
  * Rules enforced here:
  *   - Execution order is derived from registry dependencies (topological
@@ -16,7 +16,12 @@
  *   - Modules receive the snapshot read-only; the orchestrator never
  *     modifies it.
  *   - A module only runs when every module it depends on produced a
- *     usable (completed or partial) result.
+ *     usable (completed or partial) result. Optional dependencies
+ *     (registry optionalDependencies) run first and are passed on when
+ *     usable, but never prevent the module from running.
+ *   - Callers may supply results they already computed (precomputed),
+ *     for example M2 with its Confluence postmortem search; they are
+ *     validated like analyzer output and used instead of re-running.
  *   - Modules without an implementation are reported as
  *     "not_implemented", never with fabricated results.
  *   - A failing module is isolated: it is reported as "failed" and does
@@ -50,6 +55,10 @@ import {
   analyzeIncidentMemory
 } from '../modules/incident-memory/index.js';
 
+import {
+  analyzeRemediation
+} from '../modules/remediation/index.js';
+
 
 export const ANALYSIS_SCHEMA_VERSION = '1.0.0';
 
@@ -64,7 +73,9 @@ export const DEFAULT_ANALYZERS = Object.freeze({
   // postmortems and records outcomes, so the context resolver does not
   // request M2 (see context.resolver.js).
   M2: ({ snapshot, snapshotId }) =>
-    analyzeIncidentMemory({ snapshot, snapshotId })
+    analyzeIncidentMemory({ snapshot, snapshotId }),
+  // M4 uses M1 and M2 (required) and M3 (optional) from `dependencies`.
+  M4: analyzeRemediation
 });
 
 
@@ -100,7 +111,10 @@ export function resolveExecutionOrder(requested, registry = MODULE_REGISTRY) {
 
     state.set(moduleId, 'visiting');
 
-    for (const dependency of definition.dependencies || []) {
+    for (const dependency of [
+      ...(definition.dependencies || []),
+      ...(definition.optionalDependencies || [])
+    ]) {
       visit(dependency, [...path, moduleId]);
     }
 
@@ -165,13 +179,19 @@ export function resolveSnapshotId(snapshot) {
  *                                     dependencies). Defaults to every
  *                                     registered module.
  * @param {object} [options.registry]  Module registry (for tests).
+ * @param {object} [options.precomputed] Results already computed for this
+ *                                     snapshot, by module ID. Each must
+ *                                     follow the contract, carry the same
+ *                                     snapshot ID and be usable; otherwise
+ *                                     the module runs normally.
  */
 export function runAnalysis(
   snapshot,
   {
     analyzers = DEFAULT_ANALYZERS,
     modules: requested = null,
-    registry = MODULE_REGISTRY
+    registry = MODULE_REGISTRY,
+    precomputed = {}
   } = {}
 ) {
   const { snapshotId, persisted } = resolveSnapshotId(snapshot);
@@ -198,6 +218,21 @@ export function runAnalysis(
         'PREREQUISITES_REQUIRED',
         `Workflow module requires prerequisites: ${(definition.prerequisites || []).join(', ')}.`
       );
+
+      continue;
+    }
+
+    const supplied = precomputed?.[moduleId];
+
+    if (
+      supplied &&
+      !snapshotInvalid &&
+      validateModuleResult(supplied).valid &&
+      supplied.module === moduleId &&
+      supplied.snapshotId === snapshotId &&
+      USABLE_STATUSES.has(supplied.status)
+    ) {
+      modules[moduleId] = supplied;
 
       continue;
     }
@@ -242,8 +277,12 @@ export function runAnalysis(
       continue;
     }
 
+    const optional = (definition.optionalDependencies || []).filter(
+      dependency => USABLE_STATUSES.has(modules[dependency]?.status)
+    );
+
     const dependencies = Object.fromEntries(
-      definition.dependencies
+      [...definition.dependencies, ...optional]
         .filter(dependency => dependency !== 'M0')
         .map(dependency => [dependency, modules[dependency]])
     );

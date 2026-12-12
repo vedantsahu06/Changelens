@@ -8,6 +8,8 @@ import KeyFindings from './KeyFindings';
 
 import RecommendedMitigations from './RecommendedMitigations';
 
+import ReleaseConfidence from './ReleaseConfidence';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -20,6 +22,10 @@ import {
   selectRemediationOverview
 } from '../../utils/remediationSelectors';
 
+import {
+  selectReleaseOverview
+} from '../../utils/releaseConfidenceSelectors';
+
 import '../../styles/overview.css';
 
 
@@ -27,6 +33,7 @@ export default function OverviewTab({
   snapshot,
   incidentMemory,
   remediation,
+  releaseConfidence,
   onTabChange,
   onExploreEvidence
 }) {
@@ -40,12 +47,21 @@ export default function OverviewTab({
 
 
   // Heading, tiles and findings are derived together from M0 context and
-  // the M2 Incident Memory result, so they can never contradict each
-  // other (see utils/overviewModel.js).
+  // the M2 Incident Memory result, and the heading is reconciled with the
+  // M5 release verdict, so they can never contradict each other (see
+  // utils/overviewModel.js).
 
   const model = useMemo(
-    () => buildOverviewModel(overview, incidentMemory),
-    [overview, incidentMemory]
+    () => buildOverviewModel(overview, incidentMemory, releaseConfidence),
+    [overview, incidentMemory, releaseConfidence]
+  );
+
+
+  // M5 — release readiness verdict.
+
+  const release = useMemo(
+    () => selectReleaseOverview(releaseConfidence),
+    [releaseConfidence]
   );
 
 
@@ -61,6 +77,16 @@ export default function OverviewTab({
 
     onExploreEvidence?.({
       categoryId: 'remediation',
+      evidenceIds
+    });
+
+  }
+
+
+  function openAssessment(evidenceIds = []) {
+
+    onExploreEvidence?.({
+      categoryId: 'release',
       evidenceIds
     });
 
@@ -101,6 +127,17 @@ export default function OverviewTab({
 
       <ChangeAssessment
         assessment={model.assessment}
+      />
+
+
+      <ReleaseConfidence
+
+        model={release}
+
+        onExplore={condition => openAssessment(condition.evidence)}
+
+        onOpenAssessment={() => openAssessment()}
+
       />
 
 
@@ -180,8 +217,10 @@ export default function OverviewTab({
 
           <span>
 
+            {/* Data sources M0 queried (Jira, Confluence, ...), not the
+                Evidence tab's sections, which also include analyses. */}
             {metrics.collectedSources} of {' '}
-            {metrics.totalSources} context categories collected
+            {metrics.totalSources} data sources collected
 
           </span>
 

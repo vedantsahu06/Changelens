@@ -267,7 +267,11 @@ export default function RemediationEvidence({ remediation }) {
 
         <EvidenceField label="Covered by completed work" value={summary.addressedRisks ?? 0} />
 
-        <EvidenceField label="Must do (release-blocking)" value={summary.actionsByPriority?.P1 ?? 0} />
+        <EvidenceField label="Must do before release" value={summary.mustDoBeforeRelease ?? summary.actionsByPriority?.P1 ?? 0} />
+
+        {summary.mustDoDuringRollout > 0 && (
+          <EvidenceField label="Must do during rollout" value={summary.mustDoDuringRollout} />
+        )}
 
         <EvidenceField label="Should do" value={summary.actionsByPriority?.P2 ?? 0} />
 

@@ -76,6 +76,9 @@ const SOURCE_LABELS = {
 
 // Lower-case status words returned by collectors, shown capitalised.
 const STATUS_WORDS = {
+  // How a Confluence page was found (M0 evidence.discoveryMethod).
+  cql_search: 'Confluence keyword search',
+  jira_remote_link: 'Linked from the Jira issue',
   collected: 'Collected',
   partial: 'Partial',
   failed: 'Failed',
@@ -315,5 +318,34 @@ export function describeIssueLink(relationship, changeKey, targetKey) {
   }
 
   return `${base}.`;
+
+}
+
+
+/**
+ * Short, readable excerpt of a Confluence page's extracted text.
+ *
+ * M0 stores the page body as plain text, so page-properties tables and
+ * macros arrive flattened into one label or value per line ("Name",
+ * "Checkout Error: Linked Value", "Status", "ACTIVE", ...). Showing that
+ * raw text reads as a dump. The excerpt joins the lines into sentences,
+ * collapses whitespace and stops at a word boundary.
+ */
+export function pageExcerpt(text, maxLength = 420) {
+
+  if (typeof text !== 'string' || !text.trim()) return null;
+
+  const joined = text
+    .split(/\r?\n+/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' · ')
+    .replace(/\s+/g, ' ');
+
+  if (joined.length <= maxLength) return joined;
+
+  const cut = joined.slice(0, maxLength);
+
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), maxLength - 40))}…`;
 
 }

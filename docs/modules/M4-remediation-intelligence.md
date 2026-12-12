@@ -83,7 +83,9 @@ analysed twice and M4 plans from the same history the panel shows.
 
 ## Output (module-result contract)
 
-* `summary`: headline, residualRisk, risk and action counts, top actions,
+* `summary`: headline, residualRisk, risk and action counts
+  (`mustDoBeforeRelease` counts P1 actions before release only;
+  `mustDoDuringRollout` the required rollout steps), top actions,
   recommended strategy, plan ID.
 * `findings`: the recommended strategy plus one finding per open action.
 * `graphOverlay`: risky entities with `mitigation` annotations (`nodeId`,
@@ -110,5 +112,8 @@ analysed twice and M4 plans from the same history the panel shows.
   recommendation, owner `{accountId, displayName}`, completionCriteria,
   status) and optional `data.obligations` with the same fields. Satisfied
   statuses (`satisfied`, `done`, `approved`, …) are skipped.
-* M5: use `data.coverageMatrix` and `summary.residualRisk`.
+* M5: builds one release condition per entry of `data.risks` (with
+  `status`, `actionIds`) and gates it by the actions' `priority.level`,
+  `phase` and `status`; it reports `summary.mustDoBeforeRelease` as the
+  must-do count. See `docs/modules/M5-release-confidence.md`.
 * S1: consumes `data.mitigationPlan` after a human approves it.

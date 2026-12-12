@@ -23,7 +23,7 @@ import {
 const ANALYTICAL_AND_WORKFLOW = ['M1', 'M2', 'M3', 'M4', 'M5', 'S1', 'S2', 'S3'];
 
 
-test('Runs M1, M2, M3 and M4 and reports the other modules honestly', () => {
+test('Runs M1, M2, M3, M4 and M5 and reports the other modules honestly', () => {
   const analysis = runAnalysis(buildFixtureSnapshot());
 
   assert.deepEqual(Object.keys(analysis.modules), ANALYTICAL_AND_WORKFLOW);
@@ -40,8 +40,12 @@ test('Runs M1, M2, M3 and M4 and reports the other modules honestly', () => {
     !analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
   );
 
-  assert.equal(analysis.modules.M5.status, 'not_implemented');
-  assert.deepEqual(analysis.modules.M5.findings, []);
+  // M5 runs after M4 and also uses the (optional) M3 governance result.
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M5.status));
+  assert.equal(analysis.modules.M5.data.inputs.M3.used, true);
+  assert.ok(
+    !analysis.modules.M5.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
+  );
 
   // Workflow modules need human-approved prerequisites.
   for (const id of ['S1', 'S2', 'S3']) {

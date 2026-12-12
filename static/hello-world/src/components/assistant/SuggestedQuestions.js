@@ -88,6 +88,20 @@ const QUESTIONS = [
   },
 
   {
+    id: 'release',
+
+    category: 'Release Readiness',
+
+    question:
+      'Is this change ready to release? What is still blocking it?',
+
+    description:
+      'Get the readiness verdict, the blockers and what clears them.',
+
+    module: 'M5'
+  },
+
+  {
     id: 'limitations',
 
     category: 'Evidence Quality',

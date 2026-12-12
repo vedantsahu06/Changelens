@@ -16,6 +16,10 @@ import {
   registerGovernanceResolvers
 } from './resolvers/governance.resolver';
 
+import {
+  registerReleaseConfidenceResolvers
+} from './resolvers/release-confidence.resolver';
+
 
 const resolver = new Resolver();
 
@@ -29,6 +33,9 @@ registerRemediationResolvers(resolver);
 
 // M3 — Change Governance (obligations, evidence, waivers, mitigation tasks).
 registerGovernanceResolvers(resolver);
+
+// M5 — Release Confidence (readiness verdict; also returns the M4 plan).
+registerReleaseConfidenceResolvers(resolver);
 
 
 export const handler =
@@ -52,3 +59,7 @@ export {
 export {
   analyzeRemediationForRovo
 } from './rovo/actions/remediation.action';
+
+export {
+  assessReleaseConfidenceForRovo
+} from './rovo/actions/release-confidence.action';

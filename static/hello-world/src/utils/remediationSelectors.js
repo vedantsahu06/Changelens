@@ -162,7 +162,9 @@ export function selectRemediationOverview(remediation, limit = 4) {
     residualRiskLabel: RISK_LABELS[summary.residualRisk] || summary.residualRisk || 'Unknown',
     tone: RESIDUAL_TONE[summary.residualRisk] || 'neutral',
     counts: {
-      mustDo: summary.actionsByPriority?.P1 ?? 0,
+      // Before-release must-dos only (a required rollout step is done
+      // during the release), matching M4's headline and M5's blockers.
+      mustDo: summary.mustDoBeforeRelease ?? summary.actionsByPriority?.P1 ?? 0,
       shouldDo: summary.actionsByPriority?.P2 ?? 0,
       followUp: summary.actionsByPriority?.P3 ?? 0,
       done: summary.actionsByPriority?.done ?? 0,
@@ -276,8 +278,10 @@ export function describeRemediation(remediation) {
 
   parts.push(`${open} open action${open === 1 ? '' : 's'}`);
 
-  if (summary.actionsByPriority?.P1) {
-    parts.push(`${summary.actionsByPriority.P1} before release`);
+  const mustDo = summary.mustDoBeforeRelease ?? summary.actionsByPriority?.P1;
+
+  if (mustDo) {
+    parts.push(`${mustDo} before release`);
   }
 
   parts.push(`Remaining risk: ${(RISK_LABELS[summary.residualRisk] || summary.residualRisk || 'unknown').toLowerCase()}`);

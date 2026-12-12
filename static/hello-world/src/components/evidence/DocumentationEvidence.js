@@ -5,6 +5,10 @@ import EvidenceField from './EvidenceField';
 import EvidenceDetails from './EvidenceDetails';
 import EvidenceEmpty from './EvidenceEmpty';
 
+import {
+  pageExcerpt
+} from '../../utils/evidenceFormat';
+
 
 export default function DocumentationEvidence({ snapshot }) {
 
@@ -92,8 +96,8 @@ export default function DocumentationEvidence({ snapshot }) {
           />
 
           <EvidenceDetails
-            title="Document content"
-            text={document.content || ''}
+            title="Page excerpt"
+            text={pageExcerpt(document.content) || ''}
           />
 
           <EvidenceDetails

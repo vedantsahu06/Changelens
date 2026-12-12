@@ -16,6 +16,7 @@ import DocumentationEvidence from './DocumentationEvidence';
 import HistoricalEvidence from './HistoricalEvidence';
 import IncidentMemoryEvidence from './IncidentMemoryEvidence';
 import RemediationEvidence from './RemediationEvidence';
+import ReleaseConfidenceEvidence from './ReleaseConfidenceEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
 import GovernanceView from './governance/GovernanceView';
@@ -23,6 +24,10 @@ import GovernanceView from './governance/GovernanceView';
 import {
   describeRemediation
 } from '../../utils/remediationSelectors';
+
+import {
+  describeReleaseConfidence
+} from '../../utils/releaseConfidenceSelectors';
 
 import '../../styles/evidence.css';
 
@@ -137,7 +142,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory, remediation) {
+function createCategories(snapshot, incidentMemory, remediation, releaseConfidence) {
 
   const context = snapshot?.context || {};
 
@@ -344,6 +349,28 @@ function createCategories(snapshot, incidentMemory, remediation) {
     },
 
     {
+      id: 'release',
+
+      icon: 'release',
+
+      title: 'Release Confidence',
+
+      subtitle: describeReleaseConfidence(releaseConfidence),
+
+      component: ReleaseConfidenceEvidence,
+
+      searchTerms:
+        'release confidence readiness m5 verdict blocked ready score conditions approval verification',
+
+      searchData: releaseConfidence?.result
+        ? [
+            releaseConfidence.result.data?.conditions,
+            releaseConfidence.result.data?.nextSteps
+          ]
+        : []
+    },
+
+    {
       id: 'diagnostics',
 
       title: 'Technical Diagnostics',
@@ -373,6 +400,7 @@ export default function EvidenceTab({
   snapshot,
   incidentMemory,
   remediation,
+  releaseConfidence,
   focusRequest
 }) {
 
@@ -395,8 +423,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot, incidentMemory, remediation),
-    [snapshot, incidentMemory, remediation]
+    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence),
+    [snapshot, incidentMemory, remediation, releaseConfidence]
   );
 
 
@@ -632,7 +660,7 @@ export default function EvidenceTab({
         <span className="cl-evidence-count">
 
           {visibleCategories.length} of {' '}
-          {categories.length} categories
+          {categories.length} sections shown
 
         </span>
 
@@ -731,6 +759,7 @@ export default function EvidenceTab({
                 snapshot={snapshot}
                 incidentMemory={incidentMemory}
                 remediation={remediation}
+                releaseConfidence={releaseConfidence}
               />
 
             )}

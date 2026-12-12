@@ -5,8 +5,8 @@
  * against a single M0 context snapshot, in dependency order, and returns
  * one result per module following the shared module-result contract.
  * This is the single orchestrator for ChangeLens (M1 Blast Radius, M2
- * Incident Memory, M3 Change Governance and M4 Remediation Intelligence
- * are registered; M5 is added to DEFAULT_ANALYZERS when implemented).
+ * Incident Memory, M3 Change Governance, M4 Remediation Intelligence and
+ * M5 Release Confidence are registered).
  *
  * Rules enforced here:
  *   - Execution order is derived from registry dependencies (topological
@@ -63,6 +63,10 @@ import {
   analyzeRemediation
 } from '../modules/remediation/index.js';
 
+import {
+  analyzeReleaseConfidence
+} from '../modules/release-confidence/index.js';
+
 
 export const ANALYSIS_SCHEMA_VERSION = '1.0.0';
 
@@ -84,7 +88,9 @@ export const DEFAULT_ANALYZERS = Object.freeze({
   // result, with its evidence, waivers and project policy, as precomputed.
   M3: analyzeGovernance,
   // M4 uses M1 and M2 (required) and M3 (optional) from `dependencies`.
-  M4: analyzeRemediation
+  M4: analyzeRemediation,
+  // M5 uses M1, M2 and M4 (required) and M3 (optional).
+  M5: analyzeReleaseConfidence
 });
 
 

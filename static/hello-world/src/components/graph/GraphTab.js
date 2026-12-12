@@ -11,15 +11,19 @@ import BlastRadiusView from './BlastRadiusView';
 
 import MitigationView from './MitigationView';
 
+import ReleaseView from './ReleaseView';
+
 
 // Analytical views backed by an implemented module (M0 context, M1
-// Blast Radius, M2 Incident History, M4 Mitigation Map). Other views
-// remain placeholders until their module is integrated.
+// Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
+// Readiness). Other views remain placeholders until their module is
+// integrated.
 const AVAILABLE_MODES = new Set([
   'context',
   'blast-radius',
   'incident-history',
-  'mitigation'
+  'mitigation',
+  'release'
 ]);
 
 
@@ -60,9 +64,16 @@ const GRAPH_MODES = [
       'Explore the risks of this change and the mitigation actions planned for them.'
   },
   {
+    id: 'release',
+    label: 'Release Readiness',
+    module: 'M5',
+    description:
+      'Explore the remaining risk and unresolved dependency paths that stand between this change and release.'
+  },
+  {
     id: 'verification',
     label: 'Verification Map',
-    module: 'S2 / M5',
+    module: 'S2',
     description:
       'Explore verified outcomes and remaining risks.'
   }
@@ -72,7 +83,8 @@ const GRAPH_MODES = [
 export default function GraphTab({
   snapshot,
   incidentMemory,
-  remediation
+  remediation,
+  releaseConfidence
 }) {
 
   const [activeMode, setActiveMode] =
@@ -161,6 +173,10 @@ export default function GraphTab({
       ) : activeMode === 'mitigation' ? (
 
         <MitigationView graph={graph} remediation={remediation} />
+
+      ) : activeMode === 'release' ? (
+
+        <ReleaseView graph={graph} releaseConfidence={releaseConfidence} />
 
       ) : activeMode === 'incident-history' ? (
 

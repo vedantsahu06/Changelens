@@ -187,7 +187,8 @@ export function serializeRemediationForRovo(result) {
       risksNotYetAddressed: summary.unaddressedRisks ?? 0,
       risksWithWorkUnderWay: summary.inProgressRisks ?? 0,
       risksCoveredByCompletedWork: summary.addressedRisks ?? 0,
-      actionsToDoBeforeRelease: summary.actionsByPriority?.P1 ?? 0,
+      actionsToDoBeforeRelease: summary.mustDoBeforeRelease ?? summary.actionsByPriority?.P1 ?? 0,
+      actionsRequiredDuringRollout: summary.mustDoDuringRollout ?? 0,
       actionsRecommendedBeforeRelease: summary.actionsByPriority?.P2 ?? 0,
       followUpActions: summary.actionsByPriority?.P3 ?? 0,
       recommendedApproach: summary.recommendedStrategyName || null

@@ -456,17 +456,17 @@ test('Preserves historical relationship semantics', () => {
 });
 
 
-test('Preserves source collection limitations', () => {
+test('Preserves source collection limitations in plain words', () => {
 
   const snapshot = createSnapshot();
 
   snapshot.warnings.push({
 
-    source: 'bitbucket',
+    source: 'confluence',
 
-    code: 'SOURCE_UNAVAILABLE',
+    code: 'PARTIAL_COLLECTION',
 
-    message: 'Direct Bitbucket integration unavailable'
+    message: 'Additional search results are available.'
 
   });
 
@@ -477,13 +477,45 @@ test('Preserves source collection limitations', () => {
 
   assert.deepEqual(
     result.collectionWarnings,
-    snapshot.warnings
+    [{
+      source: 'Confluence documentation',
+      message: 'Additional search results are available.'
+    }]
   );
 
+});
 
-  assert.equal(
-    result.sources.bitbucket.status,
-    'not_integrated'
+
+test('Leaves placeholder sources out of source coverage', () => {
+
+  // Code context comes from Jira's development panel, so the snapshot's
+  // placeholder "bitbucket: not_integrated" must not be reported as a gap.
+
+  const result =
+    serializer.serialize(createSnapshot());
+
+  assert.deepEqual(result.sourceCoverage, [
+    { source: 'Jira issue details', status: 'Collected' }
+  ]);
+
+  assert.equal(result.sources, undefined);
+
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /not_integrated|bitbucket"/i
+  );
+
+});
+
+
+test('Explains why no services were identified', () => {
+
+  const result =
+    serializer.serialize(createSnapshot());
+
+  assert.match(
+    result.infrastructure.explanation,
+    /no incidents linked/
   );
 
 });
@@ -520,47 +552,73 @@ test('Does not expose graph and persistence metadata', () => {
 });
 
 
-test('Does not claim unavailable module capabilities', () => {
+test('Reports accurate module availability without raw labels', () => {
 
   const result =
     serializer.serialize(createSnapshot());
 
+  const capabilities = result.analyticalCapabilities;
 
-  assert.equal(
+  assert.match(capabilities.contextDiscovery, /Included/);
 
-    result.analyticalCapabilities.contextDiscovery,
+  // Without an M1 result, Blast Radius is offered through its action.
+  assert.match(capabilities.blastRadius, /analyze-blast-radius/);
 
-    'available'
+  assert.match(capabilities.incidentMemory, /analyze-incident-memory/);
 
-  );
+  assert.match(capabilities.remediation, /analyze-remediation/);
 
-
-  const unavailableModules = [
-
-    'blastRadius',
-
-    'incidentMemory',
-
-    'governance',
-
-    'remediation',
-
-    'releaseConfidence'
-
-  ];
-
-
-  for (const module of unavailableModules) {
-
-    assert.equal(
-
-      result.analyticalCapabilities[module],
-
-      'not_integrated'
-
-    );
-
+  for (const module of ['governance', 'releaseConfidence']) {
+    assert.equal(capabilities[module], 'Not yet available in ChangeLens.');
   }
+
+  assert.doesNotMatch(JSON.stringify(capabilities), /not_integrated/);
+
+  assert.equal(result.blastRadius, undefined);
+
+});
+
+
+test('Embeds the Blast Radius headline when an M1 result is given', () => {
+
+  const blastRadius = {
+    module: 'M1',
+    status: 'partial',
+    summary: {
+      impactSeverity: 'high',
+      coverage: 'partial',
+      blockers: { direct: { total: 1 }, transitive: { total: 0 } },
+      dependents: { direct: { total: 2 }, transitive: { total: 1 } },
+      services: { inferred: 1, potential: 0, critical: 1 },
+      footprint: { pullRequests: 0, documents: 1 },
+      stakeholders: 2
+    },
+    findings: [{
+      id: 'm1:prerequisite:CL-2',
+      category: 'direct-blocker',
+      classification: 'explicit',
+      severity: 'high',
+      title: 'Direct blocker: CL-2 — Gateway upgrade',
+      description: 'CL-1 is blocked by CL-2. CL-2 is unresolved (To Do).'
+    }],
+    limitations: [{ message: 'Service dependency data from Assets is incomplete.' }]
+  };
+
+  const result =
+    serializer.serialize(createSnapshot(), { blastRadius });
+
+  assert.equal(result.blastRadius.available, true);
+  assert.equal(result.blastRadius.overallImpact, 'High');
+  assert.equal(result.blastRadius.counts.workThatMustFinishFirst, 1);
+  assert.equal(result.blastRadius.counts.workWaitingOnThisChange, 3);
+  assert.equal(
+    result.blastRadius.topFindings[0].area,
+    'Work that must finish first (direct)'
+  );
+  assert.match(result.analyticalCapabilities.blastRadius, /Included/);
+
+  // Internal category labels are translated, never sent raw.
+  assert.doesNotMatch(JSON.stringify(result.blastRadius), /direct-blocker/);
 
 });
 

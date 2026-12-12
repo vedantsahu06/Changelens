@@ -29,6 +29,14 @@ import {
   useRovoAssistant
 } from './hooks/useRovoAssistant';
 
+import {
+  useIncidentMemory
+} from './hooks/useIncidentMemory';
+
+import {
+  useReleaseAnalysis
+} from './hooks/useReleaseAnalysis';
+
 // Global styles
 import './styles/app.css';
 
@@ -61,6 +69,30 @@ export default function App() {
     refreshing,
     stale
   } = useContextDiscovery();
+
+
+  // M2 — Incident Memory analysis of the persisted snapshot.
+  // Cached per snapshot, so switching tabs does not re-run it.
+
+  const incidentMemory = useIncidentMemory(
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null
+  );
+
+
+  // M4 — Remediation Intelligence and M5 — Release Confidence, from one
+  // backend request for the same persisted snapshot (M1, M2, M4 and M5
+  // computed once in one orchestrator run). Cached per snapshot as well.
+
+  const {
+    remediation,
+    releaseConfidence
+  } = useReleaseAnalysis(
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null
+  );
 
 
   // Native Rovo integration
@@ -156,6 +188,9 @@ export default function App() {
         return (
           <OverviewTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
+            remediation={remediation}
+            releaseConfidence={releaseConfidence}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -165,6 +200,9 @@ export default function App() {
         return (
           <GraphTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
+            remediation={remediation}
+            releaseConfidence={releaseConfidence}
           />
         );
 
@@ -185,6 +223,9 @@ export default function App() {
         return (
           <EvidenceTab
             snapshot={snapshot}
+            incidentMemory={incidentMemory}
+            remediation={remediation}
+            releaseConfidence={releaseConfidence}
             focusRequest={evidenceFocus}
           />
         );

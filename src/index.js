@@ -4,10 +4,38 @@ import {
   registerContextResolvers
 } from './resolvers/context.resolver';
 
+import {
+  registerIncidentMemoryResolvers
+} from './resolvers/incident-memory.resolver';
+
+import {
+  registerRemediationResolvers
+} from './resolvers/remediation.resolver';
+
+import {
+  registerGovernanceResolvers
+} from './resolvers/governance.resolver';
+
+import {
+  registerReleaseConfidenceResolvers
+} from './resolvers/release-confidence.resolver';
+
 
 const resolver = new Resolver();
 
 registerContextResolvers(resolver);
+
+// M2 — Incident Memory analysis of the persisted M0 snapshot.
+registerIncidentMemoryResolvers(resolver);
+
+// M4 — Remediation Intelligence (prioritised mitigation plan).
+registerRemediationResolvers(resolver);
+
+// M3 — Change Governance (obligations, evidence, waivers, mitigation tasks).
+registerGovernanceResolvers(resolver);
+
+// M5 — Release Confidence (readiness verdict; also returns the M4 plan).
+registerReleaseConfidenceResolvers(resolver);
 
 
 export const handler =
@@ -19,3 +47,19 @@ export const handler =
 export {
   discoverEngineeringContext
 } from './rovo/actions/discover-context.action';
+
+export {
+  analyzeIncidentMemoryForRovo
+} from './rovo/actions/incident-memory.action';
+
+export {
+  analyzeBlastRadiusForRovo
+} from './rovo/actions/blast-radius.action';
+
+export {
+  analyzeRemediationForRovo
+} from './rovo/actions/remediation.action';
+
+export {
+  assessReleaseConfidenceForRovo
+} from './rovo/actions/release-confidence.action';

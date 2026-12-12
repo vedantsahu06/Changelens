@@ -1,17 +1,19 @@
 import api, { route } from "@forge/api";
 
-import { extractText } from "../../../shared/utils/adf";
+import { extractText } from "../../../shared/utils/adf.js";
 
-import { ServiceRegistryAdapter } from "./service-registry.adapter";
-import { AssetsAdapter } from "./assets.adapter";
+import { ServiceRegistryAdapter } from "./service-registry.adapter.js";
+import { AssetsAdapter } from "./assets.adapter.js";
 
-import { ServiceDependencyService } from "../services/service-dependency.service";
+import { ServiceDependencyService } from "../services/service-dependency.service.js";
 
-import { JsmRequestAdapter } from "./jsm-request.adapter";
+import { JsmRequestAdapter } from "./jsm-request.adapter.js";
+
+import { mapWithConcurrency } from "../utils/concurrency.js";
 
 import {
   IncidentEnrichmentService
-} from '../services/incident-enrichment.service';
+} from '../services/incident-enrichment.service.js';
 
 const INCIDENT_FIELDS = [
   "summary",
@@ -29,14 +31,252 @@ const INCIDENT_FIELDS = [
   "issuelinks",
 ];
 
+const INCIDENT_ISSUE_TYPE = "[System] Incident";
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
+
+// JQL clauses grow with every connected issue; this bound keeps the query
+// well under Jira's limits (root + traversal limit of 20).
+const MAX_SEARCH_KEYS = 25;
+
+/**
+ * Keys of the root issue's parent and subtasks. Jira returned them with the
+ * root issue, so they exist and are visible to the user.
+ */
+function hierarchyKeys(jiraContext) {
+  return [
+    jiraContext.relationships?.parent?.key,
+    ...(jiraContext.relationships?.subtasks || []).map((task) => task.key),
+  ].filter(Boolean);
+}
+
+/**
+ * Issue keys that are safe to reference in JQL: the root issue plus every
+ * traversed issue that was actually retrieved. Issues that failed to load
+ * may be invisible to the user, and JQL rejects keys it cannot see.
+ */
+export function selectSearchKeys(jiraContext, traversal) {
+  const keys = [jiraContext.issue.key, ...hierarchyKeys(jiraContext)];
+
+  for (const issue of traversal?.issues || []) {
+    if (issue.collectionStatus === "collected") {
+      keys.push(issue.key);
+    }
+  }
+
+  return [...new Set(keys)]
+    .filter((key) => typeof key === "string" && ISSUE_KEY_PATTERN.test(key))
+    .slice(0, MAX_SEARCH_KEYS);
+}
+
+/**
+ * Quotes a value for use inside JQL double quotes.
+ */
+function jqlQuote(value) {
+  return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * JQL clause restricting results to the incident issue type(s).
+ */
+function incidentTypeClause(incidentTypes) {
+  const types = incidentTypes.length > 0 ? incidentTypes : [INCIDENT_ISSUE_TYPE];
+
+  return types.length === 1
+    ? `issuetype = ${jqlQuote(types[0])}`
+    : `issuetype in (${types.map(jqlQuote).join(", ")})`;
+}
+
+/**
+ * Builds the JQL for incidents linked to any connected issue, being one of
+ * the connected issues, or sharing one of the root issue's labels.
+ *
+ * Incidents usually live in a separate Jira Service Management project
+ * (for example "ITO" or "OPS"), so the search is NOT limited to a project
+ * unless a project key is given explicitly. The issue type and the link,
+ * key or label conditions keep it targeted.
+ */
+export function buildTargetedIncidentJql(
+  projectKey,
+  keys,
+  labels = [],
+  incidentTypes = [INCIDENT_ISSUE_TYPE],
+) {
+  const conditions = keys.map((key) => `issue in linkedIssues("${key}")`);
+
+  if (keys.length > 0) {
+    conditions.push(`key in (${keys.map((key) => `"${key}"`).join(", ")})`);
+  }
+
+  if (labels.length > 0) {
+    conditions.push(
+      `labels in (${labels.map((label) => `"${label}"`).join(", ")})`,
+    );
+  }
+
+  if (conditions.length === 0) {
+    return buildRecentIncidentJql(projectKey, incidentTypes);
+  }
+
+  return [
+    ...(projectKey ? [`project = "${projectKey}"`] : []),
+    incidentTypeClause(incidentTypes),
+    `(${conditions.join(" OR ")})`,
+  ].join(" AND ") + " ORDER BY updated DESC";
+}
+
+export function buildRecentIncidentJql(
+  projectKey,
+  incidentTypes = [INCIDENT_ISSUE_TYPE],
+) {
+  return [
+    ...(projectKey ? [`project = "${projectKey}"`] : []),
+    incidentTypeClause(incidentTypes),
+  ].join(" AND ") + " ORDER BY updated DESC";
+}
+
+/**
+ * Finds the incident issue type names visible to the user.
+ *
+ * Jira Service Management names its incident type "[System] Incident", but
+ * sites also use a plain "Incident" type. Querying a type that does not
+ * exist makes JQL fail, so the names are discovered first.
+ *
+ * Returns { types, discovered }. When discovery itself fails, the standard
+ * JSM type is assumed so incident search still runs.
+ */
+export async function discoverIncidentTypes(
+  requestJira = (path) => api.asUser().requestJira(path),
+) {
+  try {
+    const response = await requestJira(route`/rest/api/3/issuetype`);
+
+    if (!response.ok) {
+      return { types: [INCIDENT_ISSUE_TYPE], discovered: false };
+    }
+
+    const issueTypes = await response.json();
+
+    const types = [
+      ...new Set(
+        (Array.isArray(issueTypes) ? issueTypes : [])
+          .map((type) => type?.name)
+          .filter(
+            (name) =>
+              typeof name === "string" &&
+              /\bincident\b/i.test(name) &&
+              // Post-incident reviews are documents about incidents.
+              !/post[\s-]?incident|review/i.test(name),
+          ),
+      ),
+    ].sort();
+
+    return { types, discovered: true };
+  } catch {
+    return { types: [INCIDENT_ISSUE_TYPE], discovered: false };
+  }
+}
+
+function searchIncidents(jql, fields) {
+  return api
+    .asUser()
+    .requestJira(route`/rest/api/3/search/jql`, {
+      method: "POST",
+
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+
+      body: JSON.stringify({
+        jql,
+        fields,
+        maxResults: 50,
+      }),
+    });
+}
+
+// Bounds for incidents found through documentation mentions.
+const MAX_DOCUMENT_MENTIONS = 8;
+const MAX_MENTION_DOCUMENTS = 10;
+const MENTIONED_KEY_PATTERN = /\b[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}\b/g;
+
+/**
+ * Issue keys mentioned in the Confluence pages M0 found for the change,
+ * mapped to the titles of the pages that mention them.
+ *
+ * Postmortems usually reference the incident they review (for example
+ * "ITO-221") without the incident being linked to the Jira change. Those
+ * incidents are relevant history, so they are fetched as potentially
+ * related incidents. Keys already covered by the linked-incident search
+ * are skipped.
+ */
+export function collectDocumentMentions(documents, excludedKeys) {
+  const mentions = new Map();
+
+  for (const document of (documents || []).slice(0, MAX_MENTION_DOCUMENTS)) {
+    const text = `${document?.title || ""} ${document?.content || ""}`;
+
+    for (const key of new Set(text.match(MENTIONED_KEY_PATTERN) || [])) {
+      if (excludedKeys.has(key) || !ISSUE_KEY_PATTERN.test(key)) continue;
+
+      if (!mentions.has(key)) {
+        if (mentions.size >= MAX_DOCUMENT_MENTIONS) continue;
+        mentions.set(key, []);
+      }
+
+      const title = document?.title || "Untitled page";
+
+      if (!mentions.get(key).includes(title)) mentions.get(key).push(title);
+    }
+  }
+
+  return mentions;
+}
+
+/**
+ * Reads one issue by key as the current user. Returns null when the issue
+ * does not exist or cannot be seen (a page may mention any key).
+ */
+async function fetchIssue(key, fields) {
+  try {
+    const response = await api
+      .asUser()
+      .requestJira(
+        route`/rest/api/3/issue/${key}?fields=${fields.join(",")}`,
+        { headers: { Accept: "application/json" } },
+      );
+
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export class JsmContextAdapter {
-  async collect({ jiraContext, traversal, projectKey = "CLOPS" }) {
+  /**
+   * @param {object} input
+   * @param {string|null} [input.projectKey] Optional service project to
+   *        limit the incident search to. By default every project the user
+   *        can see is searched.
+   * @param {Array} [input.documents] Confluence pages M0 found for the
+   *        change; incidents they mention are included as potentially
+   *        related incidents.
+   */
+  async collect({
+    jiraContext,
+    traversal,
+    projectKey = null,
+    documents = [],
+  }) {
     const retrievedAt = new Date().toISOString();
 
     const warnings = [];
 
     const connectedKeys = new Set([
       jiraContext.issue.key,
+
+      ...hierarchyKeys(jiraContext),
 
       ...(traversal?.issues || []).map((issue) => issue.key).filter(Boolean),
     ]);
@@ -47,7 +287,7 @@ export class JsmContextAdapter {
       )
       .slice(0, 8);
 
-    if (!/^[A-Z][A-Z0-9_-]*$/.test(projectKey)) {
+    if (projectKey !== null && !/^[A-Z][A-Z0-9_-]*$/.test(projectKey)) {
       throw new Error("Invalid service project key.");
     }
 
@@ -84,36 +324,92 @@ export class JsmContextAdapter {
       severityField?.id,
     ].filter(Boolean);
 
-    const jql = `
-      project = "${projectKey}"
-      AND issuetype = "[System] Incident"
-      ORDER BY updated DESC
-    `;
+    // Search for incidents connected to this issue. The targeted query asks
+    // Jira for incidents linked to any connected issue (or sharing a label),
+    // so an explicitly linked incident is found however old it is. If Jira
+    // rejects it (for example an issue became invisible mid-request), fall
+    // back to the most recently updated incidents.
+    const searchKeys = selectSearchKeys(jiraContext, traversal);
 
-    const response = await api
-      .asUser()
-      .requestJira(route`/rest/api/3/search/jql`, {
-        method: "POST",
+    const incidentTypeDiscovery = await discoverIncidentTypes();
 
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
+    const incidentTypes = incidentTypeDiscovery.types;
 
-        body: JSON.stringify({
-          jql,
-          fields: requestedFields,
-          maxResults: 50,
-        }),
+    let searchStrategy = "targeted";
+
+    let response = null;
+
+    if (incidentTypes.length === 0) {
+      // No incident type exists on this site, so there is nothing to
+      // search; reporting it is more accurate than a failed query.
+      searchStrategy = "not-searched";
+
+      warnings.push({
+        source: "jiraServiceManagement",
+        code: "INCIDENT_TYPE_UNAVAILABLE",
+        message:
+          "No incident issue type is visible on this site, so incidents could not be searched.",
       });
+    } else {
+      const targetedJql = buildTargetedIncidentJql(
+        projectKey,
+        searchKeys,
+        labels,
+        incidentTypes,
+      );
 
-    if (!response.ok) {
-      throw new Error(`Incident search failed: ${response.status}`);
+      response = await searchIncidents(targetedJql, requestedFields);
+
+      if (!response.ok) {
+        warnings.push({
+          source: "jiraServiceManagement",
+          code: "TARGETED_SEARCH_FALLBACK",
+          message:
+            "The targeted incident search was rejected; recent incidents were checked instead.",
+        });
+
+        searchStrategy = "recent";
+
+        response = await searchIncidents(
+          buildRecentIncidentJql(projectKey, incidentTypes),
+          requestedFields,
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(`Incident search failed: ${response.status}`);
+      }
     }
 
-    const result = await response.json();
+    const result = response ? await response.json() : { issues: [] };
 
-    const candidates = result.issues || [];
+    const candidates = [...(result.issues || [])];
+
+    // Incidents mentioned in the change's documentation (for example the
+    // incident a postmortem reviews) but not linked in Jira.
+    const documentMentions =
+      incidentTypes.length > 0
+        ? collectDocumentMentions(
+            documents,
+            new Set([
+              ...connectedKeys,
+              ...candidates.map((issue) => issue.key),
+            ]),
+          )
+        : new Map();
+
+    const isIncidentType = (issue) =>
+      incidentTypes.includes(issue?.fields?.issuetype?.name);
+
+    const mentionedIssues = await mapWithConcurrency(
+      Array.from(documentMentions.keys()),
+      3,
+      (key) => fetchIssue(key, requestedFields),
+    );
+
+    for (const issue of mentionedIssues) {
+      if (issue?.key && isIncidentType(issue)) candidates.push(issue);
+    }
 
     const incidents = [];
     const services = new Map();
@@ -145,11 +441,14 @@ export class JsmContextAdapter {
 
       const alreadyDiscovered = connectedKeys.has(issue.key);
 
+      const mentionedInDocuments = documentMentions.get(issue.key) || [];
+
       // Do not include unrelated incidents.
       if (
         !alreadyDiscovered &&
         linkedIssues.length === 0 &&
-        matchedLabels.length === 0
+        matchedLabels.length === 0 &&
+        mentionedInDocuments.length === 0
       ) {
         continue;
       }
@@ -224,7 +523,7 @@ export class JsmContextAdapter {
 
         labels: fields.labels || [],
 
-        projectKey: fields.project?.key || projectKey,
+        projectKey: fields.project?.key || projectKey || null,
 
         assignee: fields.assignee
           ? {
@@ -255,6 +554,7 @@ export class JsmContextAdapter {
         discovery: {
           alreadyDiscovered,
           matchedLabels,
+          mentionedInDocuments,
 
           relationship:
             linkedIssues.length > 0
@@ -290,53 +590,45 @@ export class JsmContextAdapter {
 
     const discoveredServices = Array.from(services.values());
 
-    const hydrationConcurrency = 3;
+    const results = await mapWithConcurrency(
+      discoveredServices,
+      3,
+      async (service) => ({
+        service,
+        metadata: await registry.fetchService(service.id),
+      }),
+    );
 
-    for (let i = 0; i < discoveredServices.length; i += hydrationConcurrency) {
-      const batch = discoveredServices.slice(i, i + hydrationConcurrency);
+    for (const { service, metadata } of results) {
+      if (metadata.metadataStatus === "collected") {
+        services.set(service.id, {
+          ...service,
+          ...metadata,
 
-      const results = await Promise.all(
-        batch.map(async (service) => {
-          const metadata = await registry.fetchService(service.id);
+          type: "SERVICE",
 
-          return {
-            service,
-            metadata,
-          };
-        }),
-      );
+          affectedIncidentKeys: service.affectedIncidentKeys,
 
-      for (const { service, metadata } of results) {
-        if (metadata.metadataStatus === "collected") {
-          services.set(service.id, {
-            ...service,
-            ...metadata,
+          source: "jiraServiceManagement",
+        });
+      } else {
+        services.set(service.id, {
+          ...service,
 
-            type: "SERVICE",
+          metadataStatus: metadata.metadataStatus,
 
-            affectedIncidentKeys: service.affectedIncidentKeys,
+          metadataError: metadata.error || null,
+        });
 
-            source: "jiraServiceManagement",
-          });
-        } else {
-          services.set(service.id, {
-            ...service,
+        warnings.push({
+          source: "jiraServiceManagement",
 
-            metadataStatus: metadata.metadataStatus,
+          code: "SERVICE_METADATA_UNAVAILABLE",
 
-            metadataError: metadata.error || null,
-          });
-
-          warnings.push({
-            source: "jiraServiceManagement",
-
-            code: "SERVICE_METADATA_UNAVAILABLE",
-
-            message: `Service ${service.id}: ${
-              metadata.error || "Metadata unavailable"
-            }`,
-          });
-        }
+          message: `Service ${service.id}: ${
+            metadata.error || "Metadata unavailable"
+          }`,
+        });
       }
     }
 
@@ -391,67 +683,62 @@ const incidentEnrichmentService =
     requestAdapter: new JsmRequestAdapter()
   });
 
-const enrichmentConcurrency = 2;
+// Enrichment results are written onto each incident and warnings are
+// gathered per incident, then appended in incident order.
+const enrichmentWarnings = await mapWithConcurrency(
+  incidents,
+  2,
+  async incident => {
+    const incidentWarnings = [];
 
-for (
-  let i = 0;
-  i < incidents.length;
-  i += enrichmentConcurrency
-) {
+    try {
 
-  const batch = incidents.slice(
-    i,
-    i + enrichmentConcurrency
-  );
+      incident.nativeJsm =
+        await incidentEnrichmentService.enrich(
+          incident
+        );
 
-  await Promise.all(
-    batch.map(async incident => {
+      for (
+        const warning of
+        incident.nativeJsm.warnings || []
+      ) {
 
-      try {
-
-        incident.nativeJsm =
-          await incidentEnrichmentService.enrich(
-            incident
-          );
-
-        for (
-          const warning of
-          incident.nativeJsm.warnings || []
-        ) {
-
-          warnings.push({
-            source: 'jiraServiceManagement',
-
-            code: 'NATIVE_JSM_PARTIAL',
-
-            message:
-              `${incident.key}: ${
-                warning.operation
-              } — ${warning.message}`
-          });
-
-        }
-
-      } catch (error) {
-
-        incident.nativeJsm = {
-          status: 'failed',
-          error: error.message
-        };
-
-        warnings.push({
+        incidentWarnings.push({
           source: 'jiraServiceManagement',
 
-          code: 'INCIDENT_ENRICHMENT_FAILED',
+          code: 'NATIVE_JSM_PARTIAL',
 
           message:
-            `${incident.key}: ${error.message}`
+            `${incident.key}: ${
+              warning.operation
+            } — ${warning.message}`
         });
 
       }
-    })
-  );
-}
+
+    } catch (error) {
+
+      incident.nativeJsm = {
+        status: 'failed',
+        error: error.message
+      };
+
+      incidentWarnings.push({
+        source: 'jiraServiceManagement',
+
+        code: 'INCIDENT_ENRICHMENT_FAILED',
+
+        message:
+          `${incident.key}: ${error.message}`
+      });
+
+    }
+
+    return incidentWarnings;
+  }
+);
+
+warnings.push(...enrichmentWarnings.flat());
 
     return {
       source: "jiraServiceManagement",
@@ -468,7 +755,11 @@ for (
 
       coverage: {
         projectKey,
+        incidentIssueTypes: incidentTypes,
+        incidentTypesDiscovered: incidentTypeDiscovery.discovered,
         truncated,
+
+        searchStrategy,
 
         affectedServicesFieldAvailable: Boolean(affectedServicesField),
 
@@ -498,6 +789,12 @@ for (
 
         explicitlyLinked: incidents.filter(
           (incident) => incident.linkedIssues.length > 0,
+        ).length,
+
+        mentionedInDocumentation: incidents.filter(
+          (incident) =>
+            incident.linkedIssues.length === 0 &&
+            incident.discovery.mentionedInDocuments.length > 0,
         ).length,
 
         services: services.size,

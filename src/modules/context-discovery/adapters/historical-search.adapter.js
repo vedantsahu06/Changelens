@@ -2,7 +2,7 @@ import api, { route } from '@forge/api';
 
 import {
   extractText
-} from '../../../shared/utils/adf';
+} from '../../../shared/utils/adf.js';
 
 
 const FIELDS = [

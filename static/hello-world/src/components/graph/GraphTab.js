@@ -1,6 +1,30 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
 import ContextGraph from './ContextGraph';
+
+import {
+  selectIncidentHistoryGraph,
+  applyRecordClasses
+} from '../../utils/incidentMemorySelectors';
+
+import BlastRadiusView from './BlastRadiusView';
+
+import MitigationView from './MitigationView';
+
+import ReleaseView from './ReleaseView';
+
+
+// Analytical views backed by an implemented module (M0 context, M1
+// Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
+// Readiness). Other views remain placeholders until their module is
+// integrated.
+const AVAILABLE_MODES = new Set([
+  'context',
+  'blast-radius',
+  'incident-history',
+  'mitigation',
+  'release'
+]);
 
 
 const GRAPH_MODES = [
@@ -23,7 +47,7 @@ const GRAPH_MODES = [
     label: 'Incident History',
     module: 'M2',
     description:
-      'Explore historical incidents and recurring failure patterns.'
+      'Explore past incidents, related bugs and recurring failure patterns around this change.'
   },
   {
     id: 'governance',
@@ -35,29 +59,57 @@ const GRAPH_MODES = [
   {
     id: 'mitigation',
     label: 'Mitigation Map',
-    module: 'M4 / S1',
+    module: 'M4',
     description:
-      'Explore risks and their associated mitigation actions.'
+      'Explore the risks of this change and the mitigation actions planned for them.'
+  },
+  {
+    id: 'release',
+    label: 'Release Readiness',
+    module: 'M5',
+    description:
+      'Explore the remaining risk and unresolved dependency paths that stand between this change and release.'
   },
   {
     id: 'verification',
     label: 'Verification Map',
-    module: 'S2 / M5',
+    module: 'S2',
     description:
       'Explore verified outcomes and remaining risks.'
   }
 ];
 
 
-export default function GraphTab({ snapshot }) {
+export default function GraphTab({
+  snapshot,
+  incidentMemory,
+  remediation,
+  releaseConfidence
+}) {
 
   const [activeMode, setActiveMode] =
     useState('context');
 
-  const graph = snapshot?.graph;
+  // Both views use M2's classification for labels, so a record raised
+  // after the change is never shown as a "past issue".
+  const graph = useMemo(
+    () => applyRecordClasses(snapshot?.graph, incidentMemory?.result),
+    [snapshot, incidentMemory]
+  );
 
   const selectedMode = GRAPH_MODES.find(
     mode => mode.id === activeMode
+  );
+
+
+  // M2 — Incident History view built from the M2 graph overlay.
+
+  const incidentGraph = useMemo(
+    () => selectIncidentHistoryGraph(
+      graph,
+      incidentMemory?.result
+    ),
+    [graph, incidentMemory]
   );
 
 
@@ -101,9 +153,9 @@ export default function GraphTab({ snapshot }) {
 
               {mode.label}
 
-              {mode.id !== 'context'
-                ? ' — Coming soon'
-                : ''}
+              {AVAILABLE_MODES.has(mode.id)
+                ? ''
+                : ' — Coming soon'}
 
             </option>
 
@@ -114,11 +166,58 @@ export default function GraphTab({ snapshot }) {
       </div>
 
 
-      {activeMode === 'context' ? (
+      {activeMode === 'blast-radius' ? (
+
+        <BlastRadiusView snapshot={snapshot} />
+
+      ) : activeMode === 'mitigation' ? (
+
+        <MitigationView graph={graph} remediation={remediation} />
+
+      ) : activeMode === 'release' ? (
+
+        <ReleaseView graph={graph} releaseConfidence={releaseConfidence} />
+
+      ) : activeMode === 'incident-history' ? (
+
+        incidentGraph ? (
+
+          <ContextGraph
+            key="incident-history"
+            graph={incidentGraph}
+          />
+
+        ) : (
+
+          <div className="cl-graph-empty">
+
+            <span className="cl-graph-module-label">
+              M2
+            </span>
+
+            <h3>Incident History</h3>
+
+            <p>
+              {incidentMemory?.status === 'loading'
+                ? 'Analysing historical incidents for this change.'
+                : incidentMemory?.status === 'ready'
+                  ? 'No historical records connected to this change were found in the collected context.'
+                  : incidentMemory?.error ||
+                    'Incident Memory analysis is unavailable for the current snapshot.'}
+            </p>
+
+          </div>
+
+        )
+
+      ) : activeMode === 'context' ? (
 
         graph ? (
 
-          <ContextGraph graph={graph} />
+          <ContextGraph
+            key="context"
+            graph={graph}
+          />
 
         ) : (
 

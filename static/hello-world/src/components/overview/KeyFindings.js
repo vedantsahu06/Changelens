@@ -90,8 +90,9 @@ export default function KeyFindings({
 
         <p className="cl-empty-text">
 
-          No additional findings identified
-          in the available context.
+          Nothing needs attention: no blockers,
+          open incidents or past failures were
+          found in the available context.
 
         </p>
 
@@ -124,11 +125,29 @@ export default function KeyFindings({
 
             <span className="cl-finding-content">
 
-              <strong>
+              <span className="cl-finding-title-row">
 
-                {finding.title}
+                <strong>
 
-              </strong>
+                  {finding.title}
+
+                </strong>
+
+                {finding.severityLabel && (
+
+                  <span
+                    className={
+                      `cl-severity-pill cl-severity-${finding.riskLevel || 'unknown'}`
+                    }
+                  >
+
+                    {finding.severityLabel}
+
+                  </span>
+
+                )}
+
+              </span>
 
               <span>
 

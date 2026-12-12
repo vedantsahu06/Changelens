@@ -74,6 +74,34 @@ const QUESTIONS = [
   },
 
   {
+    id: 'remediation',
+
+    category: 'Remediation',
+
+    question:
+      'What should we do before releasing this change, and why?',
+
+    description:
+      'Get prioritised mitigations and compare fix strategies.',
+
+    module: 'M4'
+  },
+
+  {
+    id: 'release',
+
+    category: 'Release Readiness',
+
+    question:
+      'Is this change ready to release? What is still blocking it?',
+
+    description:
+      'Get the readiness verdict, the blockers and what clears them.',
+
+    module: 'M5'
+  },
+
+  {
     id: 'limitations',
 
     category: 'Evidence Quality',

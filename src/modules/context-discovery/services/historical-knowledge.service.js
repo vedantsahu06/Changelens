@@ -1,15 +1,14 @@
 import {
-  KeywordExtractionService
-} from './keyword-extraction.service';
+  KeywordExtractionService,
+  tokenize
+} from './keyword-extraction.service.js';
 
 
+// Candidates are tokenised exactly like the source issue, so a keyword can
+// only fail to match because the word is genuinely absent.
 function normalizeWords(text = '') {
 
-  return new Set(
-    String(text)
-      .toLowerCase()
-      .match(/[a-z][a-z0-9-]{2,39}/g) || []
-  );
+  return new Set(tokenize(text));
 }
 
 
@@ -46,6 +45,12 @@ export class HistoricalKnowledgeService {
     const existingKeys = new Set([
 
       jira.issue.key,
+
+      // The parent and subtasks are already part of the context.
+      jira.relationships?.parent?.key,
+
+      ...(jira.relationships?.subtasks || [])
+        .map(subtask => subtask.key),
 
       ...(traversal?.issues || [])
         .map(issue => issue.key),

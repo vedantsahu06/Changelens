@@ -3,6 +3,7 @@ import React from 'react';
 import EvidenceCard from './EvidenceCard';
 import EvidenceField from './EvidenceField';
 import EvidenceDetails from './EvidenceDetails';
+import { formatPrimitive } from '../../utils/evidenceFormat';
 import EvidenceEmpty from './EvidenceEmpty';
 
 
@@ -85,8 +86,8 @@ export default function DevelopmentEvidence({ snapshot }) {
           title={pr.title || 'Untitled pull request'}
 
           subtitle={
-            `PR #${pr.displayId || 'Unknown'} · ${
-              pr.status || 'Unknown'
+            `${pr.displayId ? `PR #${pr.displayId}` : 'Pull request'} · ${
+              formatPrimitive(pr.status) || 'Status unknown'
             }`
           }
         >

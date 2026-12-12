@@ -6,6 +6,8 @@ import {
   useUpdateNodeInternals
 } from '@xyflow/react'; 
 
+import { formatPrimitive } from '../../utils/evidenceFormat';
+
 const TYPE_NAMES = {
   ISSUE: 'Work item',
   PERSON: 'Person',
@@ -16,15 +18,20 @@ const TYPE_NAMES = {
   DOCUMENT: 'Document',
   INCIDENT: 'Incident',
   PULL_REQUEST: 'Pull request',
-  DEPLOYMENT: 'Deployment'
+  DEPLOYMENT: 'Deployment',
+  HISTORICAL_ISSUE: 'Past issue',
+  SERVICE: 'Service',
+  GOAL: 'Goal',
+  DESIGN: 'Design',
+  REPOSITORY: 'Repository'
 };
 
-const SIDES = [
-  ['left', Position.Left],
-  ['right', Position.Right],
-  ['top', Position.Top],
-  ['bottom', Position.Bottom]
-];
+const SIDE_POSITIONS = {
+  left: Position.Left,
+  right: Position.Right,
+  top: Position.Top,
+  bottom: Position.Bottom
+};
 
 
 function EntityNode({ id, data, selected }) {
@@ -36,7 +43,7 @@ function EntityNode({ id, data, selected }) {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [id, data.activeHandles, updateNodeInternals]);
+  }, [id, data.handles, updateNodeInternals]);
 
   const details = data.data || {};
 
@@ -51,46 +58,44 @@ function EntityNode({ id, data, selected }) {
     ?.toLowerCase()
     .replace(/\s+/g, '-');
 
+  // Optional analysis annotation supplied by a graph overlay (e.g. M1).
+  // The root change keeps its own styling, so it gets no impact badge.
+  const impact =
+    data.impact && data.role !== 'root'
+      ? data.impact
+      : null;
+
+  const impactTone = impact?.severity || 'path';
+
   return (
     <div
       className={[
         'cl-node',
         `cl-node--${data.role}`,
+        impact ? `cl-node--impact cl-node--impact-${impactTone}` : '',
+        data.dimmed ? 'cl-node--dimmed' : '',
         selected ? 'cl-node--selected' : ''
       ].join(' ')}
     >
-      {SIDES.map(([name, position]) => {
-        const sourceId = `${name}-out`;
-        const targetId = `${name}-in`;
-
-        const activeHandles = data.activeHandles || [];
+      {/* One connection point per edge end, spread along the side so that
+          edges never share an entry/exit point (see graphLayout.js). */}
+      {(data.handles || []).map(handle => {
+        const vertical = handle.side === 'left' || handle.side === 'right';
 
         return (
-          <React.Fragment key={name}>
-            <Handle
-              type="source"
-              position={position}
-              id={sourceId}
-              isConnectable={false}
-              className={
-                activeHandles.includes(sourceId)
-                  ? 'cl-port cl-port--active'
-                  : 'cl-port'
-              }
-            />
-
-            <Handle
-              type="target"
-              position={position}
-              id={targetId}
-              isConnectable={false}
-              className={
-                activeHandles.includes(targetId)
-                  ? 'cl-port cl-port--active'
-                  : 'cl-port'
-              }
-            />
-          </React.Fragment>
+          <Handle
+            key={handle.id}
+            id={handle.id}
+            type={handle.type}
+            position={SIDE_POSITIONS[handle.side]}
+            isConnectable={false}
+            className="cl-port cl-port--active"
+            style={
+              vertical
+                ? { top: `${handle.offset}%` }
+                : { left: `${handle.offset}%` }
+            }
+          />
         );
       })}
 
@@ -100,7 +105,7 @@ function EntityNode({ id, data, selected }) {
         <span className="cl-node-type">
           {data.role === 'root'
             ? 'Current change'
-            : TYPE_NAMES[data.type] || data.type}
+            : data.displayType || TYPE_NAMES[data.type] || data.type}
         </span>
 
         {data.role === 'blocker' && (
@@ -109,6 +114,18 @@ function EntityNode({ id, data, selected }) {
           </span>
         )}
       </div>
+
+      {impact && (
+        <div
+          className={`cl-impact-badge cl-impact-badge--${impactTone}`}
+          title={`Severity: ${impact.severity || 'n/a'}`}
+        >
+          {impact.label}
+          {impact.severity && impact.severity !== 'informational'
+            ? ` · ${impact.severity}`
+            : ''}
+        </div>
+      )}
 
       {details.key && (
         <div className="cl-node-key">
@@ -136,11 +153,7 @@ function EntityNode({ id, data, selected }) {
         {!status && (
 <span className="cl-node-source">
   {(data.sources || []).map(source =>
-    ({
-      jira: 'Jira',
-      teamworkGraph: 'Teamwork Graph',
-      confluence: 'Confluence'
-    })[source] || source
+    formatPrimitive(source) || source
   ).join(' · ')}
 </span>
         )}

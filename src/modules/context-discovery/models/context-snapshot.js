@@ -52,10 +52,6 @@ export function createContextSnapshot({
         status: 'not_integrated'
       },
 
-      bitbucket: {
-        status: 'not_integrated'
-      },
-
       jiraServiceManagement: {
         status: 'not_integrated'
       },
@@ -69,11 +65,38 @@ export function createContextSnapshot({
       jira: jiraContext,
       teamworkGraph: null,
       confluence: null,
-      bitbucket: null,
       jiraServiceManagement: null,
       historicalKnowledge: null
     },
 
     warnings
   };
+}
+
+/**
+ * Overall snapshot status, derived from its sources once discovery ends.
+ *
+ * - 'collected': every integrated source was fully collected and the graph
+ *   passed validation.
+ * - 'partial': anything less. Sources still marked 'not_integrated' (a
+ *   placeholder that was never collected) are not counted against the
+ *   snapshot. Code context (pull requests from Bitbucket, GitHub or GitLab)
+ *   is collected as 'developmentContext' through Jira's development panel,
+ *   so there is no separate Bitbucket source.
+ *
+ * The snapshot starts as 'partial' and keeps that value until discovery
+ * finishes, so a snapshot that is still being built never claims to be
+ * complete.
+ */
+export function summarizeSnapshotStatus(snapshot) {
+  const statuses = Object.values(snapshot.sources || {})
+    .map(source => source?.status)
+    .filter(status => status !== 'not_integrated');
+
+  const complete =
+    statuses.length > 0 &&
+    statuses.every(status => status === 'collected') &&
+    snapshot.validation?.status !== 'invalid';
+
+  return complete ? 'collected' : 'partial';
 }

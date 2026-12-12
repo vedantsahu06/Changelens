@@ -3,6 +3,14 @@ export function buildContextGraph(snapshot) {
   const nodes = new Map();
   const edges = new Map();
 
+  // Edges between each unordered pair of nodes, so "is there already a
+  // relationship between A and B?" is a lookup instead of a scan of every
+  // edge.
+  const edgesByPair = new Map();
+
+  const pairKey = (a, b) =>
+    a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+
   const jira = snapshot.context.jira;
   const graph = snapshot.context.teamworkGraph;
   
@@ -57,7 +65,7 @@ export function buildContextGraph(snapshot) {
       reference
     };
 
-    edges.set(id, {
+    const edge = {
       id,
       source,
       target,
@@ -67,7 +75,15 @@ export function buildContextGraph(snapshot) {
         ...(existing?.evidence || []),
         evidence
       ]
-    });
+    };
+
+    edges.set(id, edge);
+
+    const key = pairKey(source, target);
+    const pairEdges = edgesByPair.get(key) || new Map();
+
+    pairEdges.set(id, edge);
+    edgesByPair.set(key, pairEdges);
   }
 
   function addIssue(issue, source = 'jira') {
@@ -287,6 +303,15 @@ const relationshipLabels = {
   LINKED_DESIGN: 'Linked design'
 };
 
+// Pull requests are normally drawn from the development context, which
+// also covers connected issues. Only skip an issue-graph PR when the
+// development context really contains it; otherwise (for example when
+// development discovery failed) the root issue's PRs would vanish.
+const developmentPullRequestIds = new Set(
+  (snapshot.context.developmentContext?.pullRequests || [])
+    .map(pr => pr.id)
+);
+
 if (issueGraph?.relationships) {
   for (const collection of Object.values(
     issueGraph.relationships
@@ -297,12 +322,13 @@ if (issueGraph?.relationships) {
 
     for (const item of collection.items || []) {
 
-        if (
-  item.type === 'PULL_REQUEST' &&
-  snapshot.context.developmentContext
-) {
-  continue;
-}
+      if (
+        item.type === 'PULL_REQUEST' &&
+        developmentPullRequestIds.has(item.id)
+      ) {
+        continue;
+      }
+
       const entityId = addNode(
         `external:${item.id}`,
         item.type,
@@ -561,17 +587,13 @@ for (
       continue;
     }
 
-    const existingRelationship =
-      Array.from(edges.values()).find(edge =>
-        (
-          edge.source === linkedId &&
-          edge.target === incidentId
-        ) ||
-        (
-          edge.source === incidentId &&
-          edge.target === linkedId
-        )
-      );
+    const pairEdges = edgesByPair.get(
+      pairKey(linkedId, incidentId)
+    );
+
+    const existingRelationship = pairEdges
+      ? pairEdges.values().next().value
+      : undefined;
 
     if (existingRelationship) {
       existingRelationship.evidence = [

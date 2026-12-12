@@ -243,8 +243,8 @@ export default function TechnicalDiagnostics({ snapshot }) {
 
 
       <EvidenceDetails
-        title="Raw context snapshot"
-        data={snapshot}
+        title="Raw context snapshot (for developers)"
+        raw={snapshot}
       />
 
     </>

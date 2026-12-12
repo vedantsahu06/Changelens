@@ -1,20 +1,50 @@
-
 import {
-  createContextSnapshot
-} from '../models/context-snapshot';
-import { buildContextGraph } from '../graph/graph-builder';
+  createContextSnapshot,
+  summarizeSnapshotStatus
+} from '../models/context-snapshot.js';
+import { buildContextGraph } from '../graph/graph-builder.js';
 
 import {
   HistoricalSearchAdapter
-} from '../adapters/historical-search.adapter';
+} from '../adapters/historical-search.adapter.js';
 
 import {
   HistoricalKnowledgeService
-} from './historical-knowledge.service';
+} from './historical-knowledge.service.js';
 
 import {
   ContextValidationService
-} from './context-validation.service';
+} from './context-validation.service.js';
+
+/**
+ * Runs one collector and turns its outcome into a uniform record:
+ * `{ context, source, warnings }`. Collectors never throw out of here, so a
+ * failing source degrades the snapshot instead of aborting discovery.
+ *
+ * @param {string} name     Snapshot source name (e.g. 'confluence').
+ * @param {Function} run    Async function returning the collector record.
+ * @param {object} failure  Extra fields for the failed source entry.
+ */
+async function settle(name, run, failure = {}) {
+  try {
+    return await run();
+  } catch (error) {
+    return {
+      context: null,
+
+      source: {
+        status: 'failed',
+        ...failure.source?.(error)
+      },
+
+      warnings: [{
+        source: name,
+        code: failure.code || 'COLLECTION_FAILED',
+        message: error.message
+      }]
+    };
+  }
+}
 
 export class ContextDiscoveryService {
 
@@ -25,7 +55,9 @@ constructor({
   dependencyTraversalService,
   confluenceAdapter,
   developmentContextService,
-  jsmAdapter
+  jsmAdapter,
+  historicalKnowledgeService,
+  validationService
 }) {
   this.jiraAdapter = jiraAdapter;
 
@@ -45,9 +77,36 @@ constructor({
     developmentContextService;
 
   this.jsmAdapter = jsmAdapter;
+
+  // Stateless helpers are created once per service instance instead of
+  // once per discovery call.
+  this.historicalKnowledgeService =
+    historicalKnowledgeService ||
+    new HistoricalKnowledgeService({
+      historicalSearchAdapter:
+        new HistoricalSearchAdapter()
+    });
+
+  this.validationService =
+    validationService || new ContextValidationService();
 }
 
 
+  /**
+   * Collects every context source for an issue and returns the snapshot.
+   *
+   * Sources are gathered in three dependency-ordered waves. Sources inside a
+   * wave are independent, so they run concurrently:
+   *
+   *   1. Teamwork Graph, issue graph, dependency traversal, Confluence
+   *   2. Development context (needs 1) and JSM incidents (needs traversal
+   *      and the Confluence pages, whose postmortems name incidents)
+   *   3. Historical knowledge (needs JSM services and incidents)
+   *
+   * Results are applied to the snapshot in a fixed order, so warnings and
+   * sources come out in the same order regardless of which call finishes
+   * first.
+   */
   async discover(issueKey, cloudId) {
     if (!issueKey || typeof issueKey !== 'string') {
       throw new Error('A valid Jira issue key is required.');
@@ -61,66 +120,165 @@ constructor({
       jiraContext
     });
 
-    try {
-      const graphContext =
-        await this.teamworkGraphAdapter.collect(jiraContext);
+    const apply = (name, result) => {
+      snapshot.context[name] = result.context;
+      snapshot.sources[name] = result.source;
+      snapshot.warnings.push(...(result.warnings || []));
+    };
 
-      snapshot.context.teamworkGraph = graphContext;
+    // Wave 1: independent sources.
 
-      snapshot.sources.teamworkGraph = {
-        status: graphContext.status,
-        retrievedAt: graphContext.retrievedAt
-      };
+    const [
+      teamworkGraph,
+      issueGraph,
+      dependencyTraversal,
+      confluence
+    ] = await Promise.all([
+      settle('teamworkGraph', () =>
+        this.collectTeamworkGraph(jiraContext)
+      ),
 
-      if (graphContext.status === 'unavailable') {
-        snapshot.warnings.push({
-          source: 'teamworkGraph',
-          code: 'SOURCE_UNAVAILABLE',
-          message: graphContext.reason
-        });
+      settle('issueGraph', () =>
+        this.collectIssueGraph(jiraContext, cloudId)
+      ),
+
+      settle('dependencyTraversal', () =>
+        this.collectDependencyTraversal(jiraContext)
+      ),
+
+      settle('confluence', () =>
+        this.collectConfluence(jiraContext)
+      )
+    ]);
+
+    apply('teamworkGraph', teamworkGraph);
+    apply('issueGraph', issueGraph);
+    apply('dependencyTraversal', dependencyTraversal);
+    apply('confluence', confluence);
+
+    // Wave 2: sources that build on the issue graph and traversal.
+
+    const [
+      developmentContext,
+      jiraServiceManagement
+    ] = await Promise.all([
+      settle('developmentContext', () =>
+        this.collectDevelopmentContext({
+          jiraContext,
+          issueGraph: snapshot.context.issueGraph,
+          traversal: snapshot.context.dependencyTraversal,
+          cloudId
+        })
+      ),
+
+      settle('jiraServiceManagement', () =>
+        this.collectOperationalContext({
+          jiraContext,
+          traversal: snapshot.context.dependencyTraversal,
+          documents: snapshot.context.confluence?.documents || []
+        })
+      )
+    ]);
+
+    apply('developmentContext', developmentContext);
+    apply('jiraServiceManagement', jiraServiceManagement);
+
+    // Wave 3: historical knowledge uses the operational context.
+
+    const historicalKnowledge = await settle(
+      'historicalKnowledge',
+      () => this.collectHistoricalKnowledge(snapshot),
+      {
+        code: 'HISTORICAL_DISCOVERY_FAILED',
+        source: error => ({ error: error.message })
       }
+    );
 
-      if (graphContext.status === 'collected') {
-        const coverage = graphContext.coverage;
+    // Historical discovery historically left the context untouched on
+    // failure; keep that behaviour.
+    if (historicalKnowledge.context !== null) {
+      snapshot.context.historicalKnowledge =
+        historicalKnowledge.context;
+    }
 
-        if (
-          !coverage.assignedWorkComplete ||
-          !coverage.teamsComplete
-        ) {
-          snapshot.sources.teamworkGraph.status = 'partial';
+    snapshot.sources.historicalKnowledge =
+      historicalKnowledge.source;
 
-          snapshot.warnings.push({
-            source: 'teamworkGraph',
-            code: 'PARTIAL_COLLECTION',
-            message: 'Additional graph results are available.'
-          });
-        }
-      }
+    snapshot.warnings.push(...historicalKnowledge.warnings);
 
-    } catch (error) {
-      snapshot.sources.teamworkGraph = {
-        status: 'failed'
-      };
+    snapshot.graph = buildContextGraph(snapshot);
 
-      snapshot.context.teamworkGraph = null;
+    // Validate the completed context snapshot.
 
-      snapshot.warnings.push({
+    snapshot.validation =
+      this.validationService.validate(snapshot);
+
+    // The snapshot was created as 'partial'; now that every source has
+    // reported, record whether it really is complete.
+    snapshot.status = summarizeSnapshotStatus(snapshot);
+
+    return snapshot;
+  }
+
+
+  async collectTeamworkGraph(jiraContext) {
+    const graphContext =
+      await this.teamworkGraphAdapter.collect(jiraContext);
+
+    const source = {
+      status: graphContext.status,
+      retrievedAt: graphContext.retrievedAt
+    };
+
+    const warnings = [];
+
+    if (graphContext.status === 'unavailable') {
+      warnings.push({
         source: 'teamworkGraph',
-        code: 'COLLECTION_FAILED',
-        message: error.message
+        code: 'SOURCE_UNAVAILABLE',
+        message: graphContext.reason
       });
     }
 
+    if (graphContext.status === 'collected') {
+      const coverage = graphContext.coverage;
 
-if (cloudId && jiraContext.issue.id) {
-  const issueAri =
-    `ari:cloud:jira:${cloudId}:issue/${jiraContext.issue.id}`;
+      if (
+        !coverage.assignedWorkComplete ||
+        !coverage.teamsComplete
+      ) {
+        source.status = 'partial';
 
-  try {
+        warnings.push({
+          source: 'teamworkGraph',
+          code: 'PARTIAL_COLLECTION',
+          message: 'Additional graph results are available.'
+        });
+      }
+    }
+
+    return { context: graphContext, source, warnings };
+  }
+
+
+  async collectIssueGraph(jiraContext, cloudId) {
+    if (!cloudId || !jiraContext.issue.id) {
+      return {
+        context: null,
+        source: { status: 'unavailable' },
+        warnings: [{
+          source: 'issueGraph',
+          code: 'MISSING_IDENTIFIER',
+          message: 'Cloud ID or Jira issue ID unavailable.'
+        }]
+      };
+    }
+
+    const issueAri =
+      `ari:cloud:jira:${cloudId}:issue/${jiraContext.issue.id}`;
+
     const issueGraph =
       await this.issueGraphAdapter.collect(issueAri);
-
-    snapshot.context.issueGraph = issueGraph;
 
     const results = Object.values(
       issueGraph.relationships
@@ -134,28 +292,19 @@ if (cloudId && jiraContext.issue.id) {
       result => !result.complete
     );
 
-    snapshot.sources.issueGraph = {
-      status:
-        failed.length === results.length
-          ? 'failed'
-          : incomplete
-            ? 'partial'
-            : 'collected',
-
-      retrievedAt: issueGraph.retrievedAt
-    };
+    const warnings = [];
 
     for (const [name, result] of Object.entries(
       issueGraph.relationships
     )) {
       if (result.status === 'failed') {
-        snapshot.warnings.push({
+        warnings.push({
           source: `issueGraph.${name}`,
           code: 'COLLECTION_FAILED',
           message: result.error
         });
       } else if (!result.complete) {
-        snapshot.warnings.push({
+        warnings.push({
           source: `issueGraph.${name}`,
           code: 'PARTIAL_COLLECTION',
           message: 'Additional results are available.'
@@ -163,296 +312,175 @@ if (cloudId && jiraContext.issue.id) {
       }
     }
 
-  } catch (error) {
-    snapshot.context.issueGraph = null;
+    return {
+      context: issueGraph,
 
-    snapshot.sources.issueGraph = {
-      status: 'failed'
+      source: {
+        status:
+          failed.length === results.length
+            ? 'failed'
+            : incomplete
+              ? 'partial'
+              : 'collected',
+
+        retrievedAt: issueGraph.retrievedAt
+      },
+
+      warnings
     };
-
-    snapshot.warnings.push({
-      source: 'issueGraph',
-      code: 'COLLECTION_FAILED',
-      message: error.message
-    });
   }
 
-} else {
-  snapshot.context.issueGraph = null;
 
-  snapshot.sources.issueGraph = {
-    status: 'unavailable'
-  };
+  async collectDependencyTraversal(jiraContext) {
+    const traversal =
+      await this.dependencyTraversalService.traverse(
+        jiraContext,
+        {
+          maxDepth: 2,
+          maxIssues: 20,
+          concurrency: 4
+        }
+      );
 
-  snapshot.warnings.push({
-    source: 'issueGraph',
-    code: 'MISSING_IDENTIFIER',
-    message: 'Cloud ID or Jira issue ID unavailable.'
-  });
-}
+    const warnings = [...traversal.warnings];
 
+    if (traversal.statistics.truncated) {
+      warnings.push({
+        source: 'dependencyTraversal',
+        code: 'TRAVERSAL_LIMIT_REACHED',
+        message:
+          'Additional relationships exist outside the configured traversal limits.'
+      });
+    }
 
-try {
-  const traversal =
-    await this.dependencyTraversalService.traverse(
-      jiraContext,
-      {
-        maxDepth: 2,
-        maxIssues: 20,
-        concurrency: 4
-      }
-    );
+    return {
+      context: traversal,
 
-  snapshot.context.dependencyTraversal = traversal;
+      source: {
+        status: traversal.status,
+        retrievedAt: traversal.retrievedAt
+      },
 
-  snapshot.sources.dependencyTraversal = {
-    status: traversal.status,
-    retrievedAt: traversal.retrievedAt
-  };
-
-  snapshot.warnings.push(...traversal.warnings);
-
-  if (traversal.statistics.truncated) {
-    snapshot.warnings.push({
-      source: 'dependencyTraversal',
-      code: 'TRAVERSAL_LIMIT_REACHED',
-      message:
-        'Additional relationships exist outside the configured traversal limits.'
-    });
+      warnings
+    };
   }
 
-} catch (error) {
-  snapshot.context.dependencyTraversal = null;
 
-  snapshot.sources.dependencyTraversal = {
-    status: 'failed'
-  };
+  async collectConfluence(jiraContext) {
+    const confluenceContext =
+      await this.confluenceAdapter.collect(
+        jiraContext
+      );
 
-  snapshot.warnings.push({
-    source: 'dependencyTraversal',
-    code: 'COLLECTION_FAILED',
-    message: error.message
-  });
-}
+    // A bounded search (more matches than pages read) is reported as
+    // search coverage by the adapter, not as a collection warning.
+    const warnings = [
+      ...(confluenceContext.warnings || [])
+    ];
 
+    return {
+      context: confluenceContext,
 
-try {
-  const confluenceContext =
-    await this.confluenceAdapter.collect(
-      jiraContext
-    );
+      source: {
+        status: confluenceContext.status,
 
-  snapshot.context.confluence =
-    confluenceContext;
+        retrievedAt:
+          confluenceContext.retrievedAt ?? null
+      },
 
-  snapshot.sources.confluence = {
-    status: confluenceContext.status,
-
-    retrievedAt:
-      confluenceContext.retrievedAt ?? null
-  };
-
-  snapshot.warnings.push(
-    ...(confluenceContext.warnings || [])
-  );
-
-  if (confluenceContext.search?.truncated) {
-    snapshot.warnings.push({
-      source: 'confluence',
-      code: 'PARTIAL_COLLECTION',
-      message: 'Additional search results are available.'
-    });
+      warnings
+    };
   }
 
-} catch (error) {
-  snapshot.context.confluence = null;
 
-  snapshot.sources.confluence = {
-    status: 'failed'
-  };
+  async collectDevelopmentContext({
+    jiraContext,
+    issueGraph,
+    traversal,
+    cloudId
+  }) {
+    const developmentContext =
+      await this.developmentContextService.collect({
+        jiraContext,
+        issueGraph,
+        traversal,
+        cloudId,
 
-  snapshot.warnings.push({
-    source: 'confluence',
-    code: 'COLLECTION_FAILED',
-    message: error.message
-  });
-}
+        maxIssues: 10,
+        concurrency: 3
+      });
 
+    return {
+      context: developmentContext,
 
-try {
-  const developmentContext =
-    await this.developmentContextService.collect({
-      jiraContext,
+      source: {
+        status: developmentContext.status,
+        retrievedAt: developmentContext.retrievedAt
+      },
 
-      issueGraph:
-        snapshot.context.issueGraph,
-
-      traversal:
-        snapshot.context.dependencyTraversal,
-
-      cloudId,
-
-      maxIssues: 10,
-      concurrency: 3
-    });
-
-  snapshot.context.developmentContext =
-    developmentContext;
-
-  snapshot.sources.developmentContext = {
-    status: developmentContext.status,
-    retrievedAt: developmentContext.retrievedAt
-  };
-
-  snapshot.warnings.push(
-    ...developmentContext.warnings
-  );
-
-} catch (error) {
-  snapshot.context.developmentContext = null;
-
-  snapshot.sources.developmentContext = {
-    status: 'failed'
-  };
-
-  snapshot.warnings.push({
-    source: 'developmentContext',
-    code: 'COLLECTION_FAILED',
-    message: error.message
-  });
-}
-    // Operational incident discovery
-
-try {
-  const operationalContext =
-    await this.jsmAdapter.collect({
-      jiraContext,
-
-      traversal:
-        snapshot.context.dependencyTraversal,
-
-      projectKey: 'CLOPS'
-    });
-
-  snapshot.context.jiraServiceManagement =
-    operationalContext;
-
-  snapshot.sources.jiraServiceManagement = {
-    status: operationalContext.status,
-
-    retrievedAt:
-      operationalContext.retrievedAt,
-
-    collectionMethod: 'jira-rest'
-  };
-
-  snapshot.warnings.push(
-    ...operationalContext.warnings
-  );
-
-} catch (error) {
-  snapshot.context.jiraServiceManagement =
-    null;
-
-  snapshot.sources.jiraServiceManagement = {
-    status: 'failed'
-  };
-
-  snapshot.warnings.push({
-    source: 'jiraServiceManagement',
-    code: 'COLLECTION_FAILED',
-    message: error.message
-  });
-}
-
-// Historical knowledge discovery.
-
-try {
-
-  const historicalKnowledgeService =
-    new HistoricalKnowledgeService({
-
-      historicalSearchAdapter:
-        new HistoricalSearchAdapter()
-
-    });
-
-
-  const historicalKnowledge =
-    await historicalKnowledgeService.discover(
-      snapshot
-    );
-
-
-  snapshot.context.historicalKnowledge =
-    historicalKnowledge;
-
-
-
-
-  snapshot.sources.historicalKnowledge = {
-
-    status: historicalKnowledge.status,
-
-    collectedAt: new Date().toISOString(),
-
-    collectionMethod:
-      'jira-enhanced-jql-search'
-  };
-
-
-  for (
-    const message of
-    historicalKnowledge.warnings || []
-  ) {
-
-    snapshot.warnings.push({
-
-      source: 'historicalKnowledge',
-
-      code: 'HISTORICAL_SEARCH_PARTIAL',
-
-      message
-    });
-
+      warnings: developmentContext.warnings
+    };
   }
 
-} catch (error) {
 
-  snapshot.sources.historicalKnowledge = {
+  // Operational incident discovery.
 
-    status: 'failed',
+  async collectOperationalContext({
+    jiraContext,
+    traversal,
+    documents = []
+  }) {
+    const operationalContext =
+      await this.jsmAdapter.collect({
+        jiraContext,
+        traversal,
+        documents
+      });
 
-    error: error.message
-  };
+    return {
+      context: operationalContext,
 
+      source: {
+        status: operationalContext.status,
 
-  snapshot.warnings.push({
+        retrievedAt:
+          operationalContext.retrievedAt,
 
-    source: 'historicalKnowledge',
+        collectionMethod: 'jira-rest'
+      },
 
-    code: 'HISTORICAL_DISCOVERY_FAILED',
-
-    message: error.message
-  });
-
-}
-
-snapshot.graph = buildContextGraph(snapshot);
-
-
-// Validate the completed context snapshot.
-
-const validationService =
-  new ContextValidationService();
-
-snapshot.validation =
-  validationService.validate(snapshot);
-
-
-
-
-
-return snapshot;
+      warnings: operationalContext.warnings
+    };
   }
-} 
+
+
+  // Historical knowledge discovery.
+
+  async collectHistoricalKnowledge(snapshot) {
+    const historicalKnowledge =
+      await this.historicalKnowledgeService.discover(
+        snapshot
+      );
+
+    return {
+      context: historicalKnowledge,
+
+      source: {
+        status: historicalKnowledge.status,
+
+        collectedAt: new Date().toISOString(),
+
+        collectionMethod:
+          'jira-enhanced-jql-search'
+      },
+
+      warnings: (historicalKnowledge.warnings || []).map(
+        message => ({
+          source: 'historicalKnowledge',
+          code: 'HISTORICAL_SEARCH_PARTIAL',
+          message
+        })
+      )
+    };
+  }
+}

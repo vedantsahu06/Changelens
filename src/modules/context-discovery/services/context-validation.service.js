@@ -13,6 +13,17 @@ export class ContextValidationService {
     const nodeIds = new Set();
     const edgeIds = new Set();
 
+    // "source|target|type" for every edge, so dependency and historical
+    // checks below are lookups rather than a scan of all edges each time.
+    const edgeSignatures = new Set(
+      edges.map(edge =>
+        JSON.stringify([edge.source, edge.target, edge.type])
+      )
+    );
+
+    const hasEdge = (source, target, type) =>
+      edgeSignatures.has(JSON.stringify([source, target, type]));
+
 
     // 1. Validate root issue.
 
@@ -145,15 +156,10 @@ export class ContextValidationService {
 
     for (const dependency of serviceDependencies) {
 
-      const exists = edges.some(edge =>
-
-        edge.source ===
-          `service:${dependency.sourceServiceId}` &&
-
-        edge.target ===
-          `service:${dependency.targetServiceId}` &&
-
-        edge.type === 'DEPENDS_ON'
+      const exists = hasEdge(
+        `service:${dependency.sourceServiceId}`,
+        `service:${dependency.targetServiceId}`,
+        'DEPENDS_ON'
       );
 
       if (!exists) {
@@ -177,14 +183,10 @@ export class ContextValidationService {
 
       const targetId = `issue:${candidate.key}`;
 
-      const historicalEdge = edges.some(edge =>
-
-        edge.source === graph?.rootId &&
-
-        edge.target === targetId &&
-
-        edge.type ===
-          'POTENTIALLY_RELATED_HISTORICAL_ISSUE'
+      const historicalEdge = hasEdge(
+        graph?.rootId,
+        targetId,
+        'POTENTIALLY_RELATED_HISTORICAL_ISSUE'
       );
 
       if (

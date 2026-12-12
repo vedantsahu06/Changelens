@@ -14,7 +14,20 @@ import InfrastructureEvidence from './InfrastructureEvidence';
 import DevelopmentEvidence from './DevelopmentEvidence';
 import DocumentationEvidence from './DocumentationEvidence';
 import HistoricalEvidence from './HistoricalEvidence';
+import IncidentMemoryEvidence from './IncidentMemoryEvidence';
+import RemediationEvidence from './RemediationEvidence';
+import ReleaseConfidenceEvidence from './ReleaseConfidenceEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
+
+import GovernanceView from './governance/GovernanceView';
+
+import {
+  describeRemediation
+} from '../../utils/remediationSelectors';
+
+import {
+  describeReleaseConfidence
+} from '../../utils/releaseConfidenceSelectors';
 
 import '../../styles/evidence.css';
 
@@ -32,7 +45,104 @@ function formatCount(count, singular, plural) {
 }
 
 
-function createCategories(snapshot) {
+const RISK_WORDS = {
+  critical: 'critical',
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+  informational: 'low',
+  'none-detected': 'none found',
+  unknown: 'unknown'
+};
+
+
+/**
+ * Historical Knowledge subtitle. These are similar past issues found by
+ * search; linked past failures are counted under Incident Memory, so the
+ * two subtitles never seem to contradict each other.
+ */
+function describeHistorical(historical, incidentMemory) {
+
+  const count = historical?.candidates?.length;
+
+  if (count == null) return 'Unavailable';
+
+  const linkedPast = incidentMemory?.status === 'ready'
+    ? (incidentMemory.result?.summary?.historicalRecords ?? incidentMemory.result?.summary?.priorFailures ?? 0)
+    : 0;
+
+  if (count === 0) {
+    return linkedPast > 0
+      ? 'No other similar issues found by search · linked past failures are under Incident Memory'
+      : 'No similar past issues found by search';
+  }
+
+  return formatCount(count, 'similar past issue found by search', 'similar past issues found by search');
+
+}
+
+
+function describeIncidentMemory(incidentMemory) {
+
+  if (incidentMemory?.status === 'ready') {
+
+    const summary = incidentMemory.result?.summary || {};
+
+    const risk = summary.overallRisk || summary.historicalRisk || 'unknown';
+
+    const parts = [`Risk: ${RISK_WORDS[risk] || risk}`];
+
+    const past = summary.historicalRecords ?? summary.priorFailures;
+
+    if (past !== undefined) {
+      parts.push(formatCount(past, 'past failure', 'past failures'));
+    }
+
+    if (summary.downstreamRisks) {
+      parts.push(formatCount(summary.downstreamRisks, 'downstream issue', 'downstream issues'));
+    }
+
+    if (summary.openRelatedIssues) {
+      parts.push(formatCount(summary.openRelatedIssues, 'open related issue', 'open related issues'));
+    }
+
+    return parts.join(' · ');
+
+  }
+
+  if (incidentMemory?.status === 'loading' || incidentMemory?.status === 'idle') {
+    return 'Analysing incident history…';
+  }
+
+  return 'Unavailable';
+
+}
+
+
+/**
+ * Documentation subtitle: says when Confluence could not be searched
+ * instead of reporting "0 documents".
+ */
+function describeDocumentation(documentation, source) {
+
+  if (documentation?.access?.code === 'CONFLUENCE_ACCESS_DENIED') {
+    return 'Confluence not connected';
+  }
+
+  if (!documentation && source?.status === 'failed') {
+    return 'Confluence unavailable';
+  }
+
+  return formatCount(
+    documentation?.documents?.length,
+    'document',
+    'documents'
+  );
+
+}
+
+
+function createCategories(snapshot, incidentMemory, remediation, releaseConfidence) {
 
   const context = snapshot?.context || {};
 
@@ -164,10 +274,9 @@ function createCategories(snapshot) {
 
       title: 'Documentation',
 
-      subtitle: formatCount(
-        documentation?.documents?.length,
-        'document',
-        'documents'
+      subtitle: describeDocumentation(
+        documentation,
+        snapshot?.sources?.confluence
       ),
 
       component: DocumentationEvidence,
@@ -183,11 +292,7 @@ function createCategories(snapshot) {
 
       title: 'Historical Knowledge',
 
-      subtitle: formatCount(
-        historical?.candidates?.length,
-        'historical candidate',
-        'historical candidates'
-      ),
+      subtitle: describeHistorical(historical, incidentMemory),
 
       component: HistoricalEvidence,
 
@@ -196,6 +301,73 @@ function createCategories(snapshot) {
 
       searchData:
         historical?.candidates || []
+    },
+
+    {
+      id: 'incident-memory',
+
+      icon: 'historical',
+
+      title: 'Incident Memory Analysis',
+
+      subtitle: describeIncidentMemory(incidentMemory),
+
+      component: IncidentMemoryEvidence,
+
+      searchTerms:
+        'incident memory m2 recurrence root cause patterns postmortem lessons similar',
+
+      searchData: incidentMemory?.result
+        ? [
+            incidentMemory.result.findings,
+            incidentMemory.result.data?.historicalMatches
+          ]
+        : []
+    },
+
+    {
+      id: 'remediation',
+
+      icon: 'remediation',
+
+      title: 'Mitigation Plan',
+
+      subtitle: describeRemediation(remediation),
+
+      component: RemediationEvidence,
+
+      searchTerms:
+        'remediation mitigation plan m4 strategy fix safeguard rollout rollback owner actions',
+
+      searchData: remediation?.result
+        ? [
+            remediation.result.data?.actions,
+            remediation.result.data?.strategies,
+            remediation.result.data?.historicalFixes
+          ]
+        : []
+    },
+
+    {
+      id: 'release',
+
+      icon: 'release',
+
+      title: 'Release Confidence',
+
+      subtitle: describeReleaseConfidence(releaseConfidence),
+
+      component: ReleaseConfidenceEvidence,
+
+      searchTerms:
+        'release confidence readiness m5 verdict blocked ready score conditions approval verification',
+
+      searchData: releaseConfidence?.result
+        ? [
+            releaseConfidence.result.data?.conditions,
+            releaseConfidence.result.data?.nextSteps
+          ]
+        : []
     },
 
     {
@@ -226,6 +398,9 @@ function createCategories(snapshot) {
 
 export default function EvidenceTab({
   snapshot,
+  incidentMemory,
+  remediation,
+  releaseConfidence,
   focusRequest
 }) {
 
@@ -235,10 +410,21 @@ export default function EvidenceTab({
   const [expanded, setExpanded] =
     useState([]);
 
+  // "evidence" (engineering evidence) or "governance" (M3 validation and
+  // governance obligations).
+  const [view, setView] =
+    useState('evidence');
+
+  // Governance is evaluated against the persisted context snapshot.
+  const snapshotId =
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null;
+
 
   const categories = useMemo(
-    () => createCategories(snapshot),
-    [snapshot]
+    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence),
+    [snapshot, incidentMemory, remediation, releaseConfidence]
   );
 
 
@@ -300,6 +486,8 @@ export default function EvidenceTab({
 
     const categoryId =
       focusRequest.categoryId;
+
+    setView('evidence');
 
     if (!categories.some(
       category => category.id === categoryId
@@ -385,6 +573,57 @@ export default function EvidenceTab({
 
     <div className="cl-evidence-tab">
 
+      <div
+        className="cl-evidence-views"
+        role="group"
+        aria-label="Evidence view"
+      >
+
+        <button
+          type="button"
+          className="cl-evidence-view-button"
+          aria-pressed={view === 'evidence'}
+          onClick={() => setView('evidence')}
+        >
+          Engineering evidence
+        </button>
+
+        <button
+          type="button"
+          className="cl-evidence-view-button"
+          aria-pressed={view === 'governance'}
+          onClick={() => setView('governance')}
+        >
+          Validation &amp; governance
+        </button>
+
+      </div>
+
+
+      {view === 'governance' && (
+
+        <>
+
+          <div className="cl-evidence-heading">
+
+            <h3>Validation &amp; Governance</h3>
+
+            <p>
+              What must be validated, reviewed or resolved before
+              this change proceeds, and the evidence for it.
+            </p>
+
+          </div>
+
+          <GovernanceView snapshotId={snapshotId} />
+
+        </>
+
+      )}
+
+
+      {view === 'evidence' && (<>
+
       <div className="cl-evidence-heading">
 
         <h3>Engineering Evidence</h3>
@@ -421,7 +660,7 @@ export default function EvidenceTab({
         <span className="cl-evidence-count">
 
           {visibleCategories.length} of {' '}
-          {categories.length} categories
+          {categories.length} sections shown
 
         </span>
 
@@ -502,7 +741,7 @@ export default function EvidenceTab({
 
             icon={
               <EvidenceIcon
-                type={category.id}
+                type={category.icon || category.id}
               />
             }
 
@@ -516,7 +755,12 @@ export default function EvidenceTab({
 
             {isExpanded && (
 
-              <Component snapshot={snapshot} />
+              <Component
+                snapshot={snapshot}
+                incidentMemory={incidentMemory}
+                remediation={remediation}
+                releaseConfidence={releaseConfidence}
+              />
 
             )}
 
@@ -525,6 +769,8 @@ export default function EvidenceTab({
         );
 
       })}
+
+      </>)}
 
     </div>
 

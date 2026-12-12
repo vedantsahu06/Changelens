@@ -1,6 +1,8 @@
 
 import React from 'react';
 
+import { formatPrimitive } from '../../utils/evidenceFormat';
+
 export default function GraphInspector({
   selection,
   graph,
@@ -24,7 +26,7 @@ export default function GraphInspector({
 
   const properties = [
     ['Issue key', details.key],
-    ['Type', item.type],
+    ['Type', item.type && String(item.type).replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())],
     ['Status', details.status],
     ['Priority', details.priority],
     ['Name', details.displayName || details.name]
@@ -78,9 +80,7 @@ export default function GraphInspector({
             <div className="cl-source-list">
               {(item.sources || []).map(source => (
                 <span key={source} className="cl-source-chip">
-                  {source === 'teamworkGraph'
-                    ? 'Teamwork Graph'
-                    : source}
+                  {formatPrimitive(source) || source}
                 </span>
               ))}
             </div>

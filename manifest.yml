@@ -15,6 +15,18 @@ modules:
     - key: rovo-context-handler
       handler: index.discoverEngineeringContext
 
+    - key: rovo-memory-handler
+      handler: index.analyzeIncidentMemoryForRovo
+
+    - key: rovo-blast-handler
+      handler: index.analyzeBlastRadiusForRovo
+
+    - key: rovo-remedy-handler
+      handler: index.analyzeRemediationForRovo
+
+    - key: rovo-release-handler
+      handler: index.assessReleaseConfidenceForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -25,21 +37,92 @@ modules:
       prompt: resource:rovo-resources;prompts/changelens-agent.txt
       conversationStarters:
         - Explain the engineering context of this change
+        - What could this change affect?
         - What is blocking this engineering change?
-        - Which services are associated with this change?
         - Have similar engineering changes failed before?
+        - How should we reduce the risk of this change?
+        - Is this change ready to release?
       actions:
         - discover-engineering-context
+        - analyze-blast-radius
+        - analyze-incident-memory
+        - analyze-remediation
+        - assess-release-confidence
 
   action:
+    - key: analyze-blast-radius
+      name: Analyze blast radius
+      function: rovo-blast-handler
+      actionVerb: GET
+      description: >
+        Analyze what a Jira change could affect using ChangeLens M1:
+        work that must finish first, work waiting on it, associated
+        and dependent services, linked code, documents, releases and
+        stakeholders, with evidence basis and limitations.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
     - key: discover-engineering-context
       name: Discover engineering context
       function: rovo-context-handler
       actionVerb: GET
       description: >
-        Retrieve authorized Jira engineering context,
-        dependencies, incidents, services, pull requests,
-        documentation and historical evidence using ChangeLens M0.
+        Retrieve authorized engineering context for a Jira issue
+        (ChangeLens M0): links, multi-hop dependencies, incidents,
+        services, pull requests, documentation, historical issues,
+        source coverage and a Blast Radius (M1) headline.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-incident-memory
+      name: Analyze incident memory
+      function: rovo-memory-handler
+      actionVerb: GET
+      description: >
+        Analyze authorized incident history for a Jira issue using
+        ChangeLens M2: similar past incidents, recurring root causes,
+        postmortem lessons, regressions after fixes, prevention checks
+        and historical fix references.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-remediation
+      name: Plan remediation
+      function: rovo-remedy-handler
+      actionVerb: GET
+      description: >
+        Plan how to reduce the risk of a Jira change using ChangeLens M4:
+        prioritised mitigation actions, compared remediation strategies,
+        ranked previous fixes, approaches to avoid and a draft plan for
+        engineer approval. Read only.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: assess-release-confidence
+      name: Assess release confidence
+      function: rovo-release-handler
+      actionVerb: GET
+      description: >
+        Assess if a Jira change is ready to release using ChangeLens M5:
+        readiness verdict, blockers, open and unverified conditions,
+        readiness score by area, next steps and changes since the last
+        assessment. Read only; never approves a release.
       inputs:
         issueKey:
           title: Jira Issue Key
@@ -58,6 +141,10 @@ permissions:
   scopes:
     # Jira
     - read:jira-work
+    # M3 Change Governance: creating a governance mitigation task and
+    # linking it to the issue (POST /rest/api/3/issue and /issueLink).
+    # Always called as the user, only after explicit confirmation.
+    - write:jira-work
 
     # Teamwork Graph
     - read:graph:issue:jira

@@ -1,35 +1,35 @@
 
 import {
   JiraContextAdapter
-} from './adapters/jira.adapter';
+} from './adapters/jira.adapter.js';
 
 import {
   TeamworkGraphAdapter
-} from './adapters/teamwork-graph.adapter';
+} from './adapters/teamwork-graph.adapter.js';
 
 import {
   IssueGraphAdapter
-} from './adapters/issue-graph.adapter';
+} from './adapters/issue-graph.adapter.js';
 
 import {
   ContextDiscoveryService
-} from './services/context.service';
+} from './services/context.service.js';
 
 import {
   DependencyTraversalService
-} from './services/dependency-traversal.service';
+} from './services/dependency-traversal.service.js';
 
 import {
   ConfluenceContextAdapter
-} from './adapters/confluence.adapter';
+} from './adapters/confluence.adapter.js';
 
 import {
   DevelopmentContextService
-} from './services/development-context.service';
+} from './services/development-context.service.js';
 
 import {
   JsmContextAdapter
-} from './adapters/jsm.adapter';
+} from './adapters/jsm.adapter.js';
 
 const jiraAdapter = new JiraContextAdapter();
 

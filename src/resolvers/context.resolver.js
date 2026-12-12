@@ -8,6 +8,11 @@ import {
 
 import { kvs } from '@forge/kvs';
 
+import {
+  runAnalysis,
+  ANALYSIS_SCHEMA_VERSION
+} from '../orchestrator/analysis.orchestrator';
+
 // const snapshotRepository =
 //   new SnapshotRepository();
 
@@ -78,6 +83,38 @@ export function registerContextResolvers(resolver) {
       snapshot.warnings.push({
         source: 'snapshotPersistence',
         code: 'SNAPSHOT_STORAGE_FAILED',
+        message: error.message
+      });
+
+    }
+
+    // Run the snapshot-only analytical modules (M1) against the snapshot.
+    //
+    // This happens AFTER persistence, so the stored snapshot remains the
+    // immutable M0 context; the analysis is attached to the response
+    // only. Module failures are isolated inside the orchestrator; this
+    // guard covers unexpected orchestrator errors so context discovery
+    // is still returned to the user.
+
+    try {
+
+      // M2 is not requested here: the panel loads it from the dedicated
+      // analyzeIncidentMemory resolver, which also searches Confluence for
+      // postmortems. Running it here too would analyse the snapshot twice.
+      snapshot.analysis = runAnalysis(snapshot, { modules: ['M1'] });
+
+    } catch (error) {
+
+      snapshot.analysis = {
+        schemaVersion: ANALYSIS_SCHEMA_VERSION,
+        status: 'failed',
+        error: error.message,
+        modules: {}
+      };
+
+      snapshot.warnings.push({
+        source: 'analysis',
+        code: 'ANALYSIS_FAILED',
         message: error.message
       });
 

@@ -6,15 +6,34 @@ import ChangeAssessment from './ChangeAssessment';
 
 import KeyFindings from './KeyFindings';
 
+import RecommendedMitigations from './RecommendedMitigations';
+
+import ReleaseConfidence from './ReleaseConfidence';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
+
+import {
+  buildOverviewModel
+} from '../../utils/overviewModel';
+
+import {
+  selectRemediationOverview
+} from '../../utils/remediationSelectors';
+
+import {
+  selectReleaseOverview
+} from '../../utils/releaseConfidenceSelectors';
 
 import '../../styles/overview.css';
 
 
 export default function OverviewTab({
   snapshot,
+  incidentMemory,
+  remediation,
+  releaseConfidence,
   onTabChange,
   onExploreEvidence
 }) {
@@ -27,7 +46,54 @@ export default function OverviewTab({
   const { metrics } = overview;
 
 
-function exploreFinding(finding) {
+  // Heading, tiles and findings are derived together from M0 context and
+  // the M2 Incident Memory result, and the heading is reconciled with the
+  // M5 release verdict, so they can never contradict each other (see
+  // utils/overviewModel.js).
+
+  const model = useMemo(
+    () => buildOverviewModel(overview, incidentMemory, releaseConfidence),
+    [overview, incidentMemory, releaseConfidence]
+  );
+
+
+  // M5 — release readiness verdict.
+
+  const release = useMemo(
+    () => selectReleaseOverview(releaseConfidence),
+    [releaseConfidence]
+  );
+
+
+  // M4 — prioritised mitigation actions.
+
+  const mitigations = useMemo(
+    () => selectRemediationOverview(remediation),
+    [remediation]
+  );
+
+
+  function openPlan(evidenceIds = []) {
+
+    onExploreEvidence?.({
+      categoryId: 'remediation',
+      evidenceIds
+    });
+
+  }
+
+
+  function openAssessment(evidenceIds = []) {
+
+    onExploreEvidence?.({
+      categoryId: 'release',
+      evidenceIds
+    });
+
+  }
+
+
+  function exploreFinding(finding) {
 
   if (
     finding.destination === 'evidence' &&
@@ -60,69 +126,54 @@ function exploreFinding(finding) {
     <div className="cl-overview">
 
       <ChangeAssessment
-        overview={overview}
+        assessment={model.assessment}
+      />
+
+
+      <ReleaseConfidence
+
+        model={release}
+
+        onExplore={condition => openAssessment(condition.evidence)}
+
+        onOpenAssessment={() => openAssessment()}
+
       />
 
 
       <div className="cl-metric-grid">
 
-        <MetricCard
+        {model.metrics.map(metric => (
 
-          label="Direct blockers"
+          <MetricCard
+            key={metric.id}
+            label={metric.label}
+            value={metric.value}
+            tone={metric.tone}
+            description={metric.description}
+          />
 
-          value={metrics.directBlockers}
-
-          tone={
-            metrics.unresolvedBlockers > 0
-              ? 'danger'
-              : metrics.unknownBlockers > 0
-                ? 'warning'
-                : 'neutral'
-          }
-
-        />
-
-
-        <MetricCard
-
-          label="Critical services associated"
-
-          value={metrics.criticalServices}
-
-        />
-
-
-        <MetricCard
-
-          label="Unresolved incidents"
-
-          value={metrics.unresolvedIncidents}
-
-          tone={
-            metrics.unresolvedIncidents > 0
-              ? 'warning'
-              : 'neutral'
-          }
-
-        />
-
-
-        <MetricCard
-
-          label="Historical matches"
-
-          value={metrics.historicalMatches}
-
-        />
+        ))}
 
       </div>
 
 
       <KeyFindings
 
-        findings={overview.findings}
+        findings={model.findings}
 
         onExplore={exploreFinding}
+
+      />
+
+
+      <RecommendedMitigations
+
+        model={mitigations}
+
+        onExplore={action => openPlan(action.evidence)}
+
+        onOpenPlan={() => openPlan()}
 
       />
 
@@ -166,8 +217,10 @@ function exploreFinding(finding) {
 
           <span>
 
+            {/* Data sources M0 queried (Jira, Confluence, ...), not the
+                Evidence tab's sections, which also include analyses. */}
             {metrics.collectedSources} of {' '}
-            {metrics.totalSources} context categories collected
+            {metrics.totalSources} data sources collected
 
           </span>
 

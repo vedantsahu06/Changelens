@@ -1,5 +1,10 @@
 import React from 'react';
 
+import {
+  formatPrimitive,
+  itemTitle
+} from '../../utils/evidenceFormat';
+
 export default function EvidenceField({
   label,
   value,
@@ -11,12 +16,10 @@ export default function EvidenceField({
   if (Array.isArray(value)) {
 
     displayValue = value.length
-      ? value.join(', ')
+      ? value
+        .map(item => formatPrimitive(item) ?? itemTitle(item) ?? '—')
+        .join(', ')
       : 'None';
-
-  } else if (typeof value === 'boolean') {
-
-    displayValue = value ? 'Yes' : 'No';
 
   } else if (
     value === null ||
@@ -28,7 +31,13 @@ export default function EvidenceField({
 
   } else if (typeof value === 'object') {
 
-    displayValue = JSON.stringify(value);
+    // Objects are summarised by their best title, never printed as JSON.
+    displayValue = itemTitle(value) || fallback;
+
+  } else {
+
+    // Dates, booleans and enum values become readable text.
+    displayValue = formatPrimitive(value) ?? fallback;
 
   }
 

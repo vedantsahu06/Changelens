@@ -56,6 +56,23 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Shield with a check mark: mitigation plan (M4).
+  remediation: (
+    <>
+      <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" />
+      <path d="m8.5 12 2.5 2.5 4.5-5" />
+    </>
+  ),
+
+  // Gauge: release readiness (M5).
+  release: (
+    <>
+      <path d="M4 17a8 8 0 1 1 16 0" />
+      <path d="m12 17 4-5" />
+      <circle cx="12" cy="17" r="1.5" fill="currentColor" />
+    </>
+  ),
+
   diagnostics: (
     <>
       <path d="M3 6h18" />

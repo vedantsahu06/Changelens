@@ -1,3 +1,5 @@
+import { mapWithConcurrency } from '../utils/concurrency.js';
+
 export class DevelopmentContextService {
   constructor({ issueGraphAdapter }) {
     this.issueGraphAdapter = issueGraphAdapter;
@@ -28,7 +30,15 @@ export class DevelopmentContextService {
       depth: 0
     });
 
-    for (const issue of traversal?.issues || []) {
+    // The parent and subtasks are part of the same change: subtasks often
+    // carry the actual pull requests. They come straight from the root
+    // issue, so they are queried even if dependency traversal failed.
+    const hierarchy = [
+      jiraContext.relationships?.parent,
+      ...(jiraContext.relationships?.subtasks || [])
+    ].filter(Boolean);
+
+    for (const issue of [...hierarchy, ...(traversal?.issues || [])]) {
       if (!issue.key || candidates.has(issue.key)) {
         continue;
       }
@@ -101,55 +111,48 @@ export class DevelopmentContextService {
       }
     }
 
-    for (
-      let i = 0;
-      i < selectedIssues.length;
-      i += concurrency
-    ) {
-      const batch = selectedIssues.slice(
-        i,
-        i + concurrency
-      );
+    // Query linked pull requests through a bounded worker pool, then
+    // consume the results in issue order so the output is deterministic.
+    const results = await mapWithConcurrency(
+      selectedIssues,
+      concurrency,
+      async issue => {
+        if (
+          issue.key === root.key &&
+          issueGraph?.relationships?.pullRequests
+        ) {
+          return {
+            issue,
+            result:
+              issueGraph.relationships.pullRequests
+          };
+        }
 
-      const results = await Promise.all(
-        batch.map(async issue => {
-          if (
-            issue.key === root.key &&
-            issueGraph?.relationships?.pullRequests
-          ) {
-            return {
-              issue,
-              result:
-                issueGraph.relationships.pullRequests
-            };
-          }
+        if (!cloudId || !issue.id) {
+          return {
+            issue,
+            result: {
+              status: 'unavailable',
+              items: null,
+              complete: false,
+              error: 'Missing issue identifier'
+            }
+          };
+        }
 
-          if (!cloudId || !issue.id) {
-            return {
-              issue,
-              result: {
-                status: 'unavailable',
-                items: null,
-                complete: false,
-                error: 'Missing issue identifier'
-              }
-            };
-          }
+        const ari =
+          `ari:cloud:jira:${cloudId}:issue/${issue.id}`;
 
-          const ari =
-            `ari:cloud:jira:${cloudId}:issue/${issue.id}`;
+        const result =
+          await this.issueGraphAdapter
+            .collectPullRequests(ari);
 
-          const result =
-            await this.issueGraphAdapter
-              .collectPullRequests(ari);
-
-          return { issue, result };
-        })
-      );
-
-      for (const { issue, result } of results) {
-        consume(issue, result);
+        return { issue, result };
       }
+    );
+
+    for (const { issue, result } of results) {
+      consume(issue, result);
     }
 
     for (const pr of pullRequests.values()) {

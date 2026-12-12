@@ -1,6 +1,12 @@
+import { kvs } from '@forge/kvs';
+
 import {
   contextDiscoveryService
 } from '../../modules/context-discovery';
+
+import {
+  SnapshotRepository
+} from '../../modules/context-discovery/repositories/snapshot.repository';
 
 import {
   RovoAuthorizationService
@@ -23,6 +29,10 @@ const evidenceSerializer =
   new RovoEvidenceSerializer();
 
 
+// Rovo action: discover-engineering-context (M0 — Context Discovery).
+// The snapshot is persisted for the calling user so the Blast Radius and
+// Incident Memory actions can reuse it in the same conversation.
+
 export const discoverEngineeringContext =
   createContextAction({
 
@@ -30,6 +40,9 @@ export const discoverEngineeringContext =
 
     contextDiscoveryService,
 
-    evidenceSerializer
+    evidenceSerializer,
+
+    snapshotRepository:
+      new SnapshotRepository({ storage: kvs })
 
   });

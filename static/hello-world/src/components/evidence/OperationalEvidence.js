@@ -264,8 +264,17 @@ export default function OperationalEvidence({ snapshot }) {
           />
 
           <EvidenceDetails
-            title="Complete incident record"
+            title="All incident fields"
             data={incident}
+            exclude={[
+              'key',
+              'summary',
+              'description',
+              'nativeJsm',
+              'affectedServices',
+              'relationships',
+              'discovery'
+            ]}
           />
 
         </EvidenceCard>

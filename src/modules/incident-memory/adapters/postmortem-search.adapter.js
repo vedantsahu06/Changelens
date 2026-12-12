@@ -75,8 +75,11 @@ export class PostmortemSearchAdapter {
     }
 
 
+    // Each key is searched as an exact phrase. A bare `text ~ "OPS-1"` is
+    // tokenised by Confluence into "OPS" and "1", which matches almost any
+    // page (the M0 Confluence adapter uses the same quoting).
     const cql =
-      `type = page AND (${keys.map(key => `text ~ "${key}"`).join(' OR ')})`;
+      `type = page AND (${keys.map(key => `text ~ "\\"${key}\\""`).join(' OR ')})`;
 
     const response = await this.requester(
       route`/wiki/rest/api/search?cql=${cql}&limit=10`,

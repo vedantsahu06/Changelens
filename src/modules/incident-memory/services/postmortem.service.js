@@ -8,7 +8,9 @@
  *   - mentions a relevant historical record (for example an incident key),
  *   - mentions the change itself, or
  *   - is titled as a postmortem and shares a failure mechanism with the
- *     change.
+ *     change, or
+ *   - is a postmortem by its content and shares at least two failure
+ *     mechanisms with the change.
  *
  * Documented lessons and root-cause statements are extracted verbatim
  * (bounded) so that engineers can see exactly what the source says.
@@ -133,7 +135,15 @@ export function identifyPostmortems(
       relevance = 'mentions-historical-record';
     } else if (mentionsChange) {
       relevance = 'mentions-change';
-    } else if (markerLocation === 'title' && sharedMechanisms.length > 0) {
+    } else if (
+      (markerLocation === 'title' && sharedMechanisms.length > 0) ||
+      // A page that only calls itself a postmortem in its body (for
+      // example "Orders are getting duplicated", whose text is a
+      // post-incident review) is relevant when it shares at least two
+      // failure mechanisms with the change. Requiring two keeps
+      // incidental mentions out.
+      (markerLocation === 'content' && sharedMechanisms.length >= 2)
+    ) {
       relevance = 'shared-failure-mechanism';
     }
 

@@ -217,8 +217,10 @@ export default function OverviewTab({
 
           <span>
 
+            {/* Data sources M0 queried (Jira, Confluence, ...), not the
+                Evidence tab's sections, which also include analyses. */}
             {metrics.collectedSources} of {' '}
-            {metrics.totalSources} context categories collected
+            {metrics.totalSources} data sources collected
 
           </span>
 

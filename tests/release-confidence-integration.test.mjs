@@ -42,8 +42,14 @@ import {
   selectReleaseOverlay,
   describeReleaseConfidence,
   describeBlockers,
-  describeReassessment
+  describeReassessment,
+  selectUnmappedConditions
 } from '../static/hello-world/src/utils/releaseConfidenceSelectors.js';
+
+import {
+  pageExcerpt,
+  formatPrimitive
+} from '../static/hello-world/src/utils/evidenceFormat.js';
 
 import {
   selectRemediationOverview
@@ -763,5 +769,83 @@ test('The Overview heading never contradicts the release verdict', () => {
   const danger = buildOverviewModel(overview, neutralMemory, releaseState('ready')).assessment;
 
   assert.deepEqual(danger, buildOverviewModel(overview, neutralMemory).assessment);
+
+});
+
+
+test('Areas without any risk say so instead of showing a bare 100%', () => {
+
+  const model = selectReleaseOverview({
+    status: 'ready',
+    result: {
+      status: 'partial',
+      summary: { verdict: 'blocked', readinessScore: 50 },
+      data: {
+        dimensions: [
+          { id: 'impact', label: 'Impact mitigation', weight: 30, completion: 100, contribution: 30, conditions: 0, blockers: 0, warnings: 0, unknown: 0, advisories: 0 },
+          { id: 'historical', label: 'Historical risk', weight: 25, completion: 20, contribution: 5, conditions: 2, blockers: 1, warnings: 1, unknown: 0, advisories: 0 }
+        ],
+        conditions: []
+      }
+    }
+  });
+
+  assert.equal(model.dimensions[0].valueLabel, 'Nothing found');
+
+  assert.equal(model.dimensions[0].tone, 'neutral');
+
+  assert.match(model.dimensions[0].hint, /No risks were found/);
+
+  assert.equal(model.dimensions[1].valueLabel, '20%');
+
+  assert.equal(model.dimensions[1].tone, 'danger');
+
+});
+
+
+test('Open conditions without a graph entity are listed for the graph view', () => {
+
+  const result = m5Analysis().modules.M5;
+
+  const graph = { nodes: [{ id: 'issue:PAY-10' }] };
+
+  const unmapped = selectUnmappedConditions(result, graph);
+
+  const open = result.data.conditions.filter(item => item.gate !== 'passed');
+
+  // Only the root is in this graph, so every open condition is listed.
+  assert.equal(unmapped.length, open.length);
+
+  assert.ok(unmapped.some(item => /reviews and approvals/.test(item.title)));
+
+  assert.equal(unmapped[0].gateLabel, 'Blocks release');
+
+  // With every entity present, only conditions without entities remain.
+  const full = { nodes: open.flatMap(item => item.entityIds).map(id => ({ id })) };
+
+  assert.ok(selectUnmappedConditions(result, full).every(item =>
+    open.find(condition => condition.id === item.id).entityIds.length === 0
+  ));
+
+});
+
+
+test('Confluence page text is shown as a short excerpt, and discovery methods in words', () => {
+
+  const text = '🔥 Overview\nName\nCheckout Error: Linked Value\n\nStatus\nACTIVE\nVersion\n2.8\n' + 'detail '.repeat(200);
+
+  const excerpt = pageExcerpt(text);
+
+  assert.match(excerpt, /^🔥 Overview · Name · Checkout Error: Linked Value · Status · ACTIVE/);
+
+  assert.ok(excerpt.length <= 421);
+
+  assert.ok(excerpt.endsWith('…'));
+
+  assert.equal(pageExcerpt(''), null);
+
+  assert.equal(formatPrimitive('cql_search'), 'Confluence keyword search');
+
+  assert.equal(formatPrimitive('jira_remote_link'), 'Linked from the Jira issue');
 
 });

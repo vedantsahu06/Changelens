@@ -594,7 +594,7 @@ export default function EvidenceTab({
         <span className="cl-evidence-count">
 
           {visibleCategories.length} of {' '}
-          {categories.length} categories
+          {categories.length} sections shown
 
         </span>
 

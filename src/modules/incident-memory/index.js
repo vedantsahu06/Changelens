@@ -12,7 +12,8 @@ export {
 } from './services/incident-memory.service.js';
 
 export {
-  IncidentMemoryInputError
+  IncidentMemoryInputError,
+  isValidSnapshotId
 } from './services/input-validation.service.js';
 
 export {
@@ -26,3 +27,9 @@ export {
 export {
   ResolutionKnowledgeRepository
 } from './repositories/resolution-knowledge.repository.js';
+
+// Failure-mechanism vocabulary, shared with M4 (Remediation Intelligence)
+// so both modules name mechanisms the same way.
+export {
+  getMechanismLabel
+} from './services/text-analysis.service.js';

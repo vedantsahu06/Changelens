@@ -17,6 +17,13 @@
  *      store the new one (best effort; storage problems never fail the
  *      analysis).
  *
+ * When an S1 workflow loader is supplied, the approved mitigation plan
+ * and the live status of its Jira work are loaded first and passed to the
+ * same run: M4 counts the tracked work in its coverage, S1 builds the
+ * plan tracker and M5 reports the plan's progress. The response then also
+ * carries S1 (`mitigation`) and the user's plan permissions
+ * (`mitigationAccess`).
+ *
  * The response carries the M4 result of the same run as well, so the
  * panel shows the mitigation plan and the readiness verdict from one
  * request and both always describe the same risks.
@@ -85,6 +92,7 @@ export function createReleaseConfidenceRequestHandler({
   knowledgeRepository = null,
   incidentMemoryHandler = null,
   analyze = runAnalysis,
+  loadWorkflow = null,
   logger = console
 }) {
 
@@ -212,14 +220,32 @@ export function createReleaseConfidenceRequestHandler({
         }
       };
 
+      let workflowState = null;
+
+      if (loadWorkflow) {
+        try {
+          workflowState = await loadWorkflow(issueKey);
+        } catch (error) {
+          logger.warn?.('[ChangeLens M5] Mitigation plan state unavailable.', error?.message);
+        }
+      }
+
       const analysis = analyze(snapshot, {
         modules: ['M5'],
-        precomputed: { M2: incidentMemory.result }
+        precomputed: { M2: incidentMemory.result },
+        ...(workflowState?.S1 ? { workflow: { S1: workflowState.S1 } } : {})
       });
 
       const modules = analysis?.modules || {};
 
       const remediation = USABLE.has(modules.M4?.status) ? modules.M4 : null;
+
+      const mitigationExtras = loadWorkflow
+        ? {
+            mitigation: modules.S1 || null,
+            mitigationAccess: workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, checked: false }
+          }
+        : {};
 
       const upstream = {
         M1: modules.M1?.status || 'unavailable',
@@ -231,7 +257,7 @@ export function createReleaseConfidenceRequestHandler({
       const result = modules.M5;
 
       if (!result) {
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream, ...mitigationExtras });
       }
 
       if (result.status === 'not_executed') {
@@ -239,7 +265,7 @@ export function createReleaseConfidenceRequestHandler({
         return failure(
           'DEPENDENCY_UNAVAILABLE',
           upstreamFailureMessage(missing, modules[missing]),
-          { remediation, upstream }
+          { remediation, upstream, ...mitigationExtras }
         );
       }
 
@@ -248,7 +274,7 @@ export function createReleaseConfidenceRequestHandler({
           '[ChangeLens M5] Release confidence analysis failed.',
           (result.limitations || []).map(item => item.code).join(',')
         );
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream, ...mitigationExtras });
       }
 
       return {
@@ -256,7 +282,8 @@ export function createReleaseConfidenceRequestHandler({
         module: 'M5',
         result: await withReassessment(result, accountId, issueKey),
         remediation,
-        upstream
+        upstream,
+        ...mitigationExtras
       };
 
     } catch (error) {

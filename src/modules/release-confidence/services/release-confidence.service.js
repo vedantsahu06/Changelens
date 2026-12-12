@@ -332,6 +332,43 @@ function buildEvidence({ conditions, dimensions, score, verdict }) {
 }
 
 
+/**
+ * Approved-plan progress from S1, or the state that no plan is approved
+ * yet (the architecture's "human approval of the mitigation plan" step).
+ */
+function mitigationPlanSummary(s1, openActions) {
+
+  if (!s1) {
+    return {
+      approved: false,
+      planId: null,
+      stage: null,
+      message: openActions.length > 0
+        ? 'No mitigation plan has been approved yet. Approve the proposed plan to track its actions in Jira.'
+        : null
+    };
+  }
+
+  const counts = s1.summary?.counts || {};
+
+  return {
+    approved: true,
+    planId: s1.summary?.planId || null,
+    stage: s1.summary?.stage || null,
+    stageLabel: s1.summary?.stageLabel || null,
+    done: counts.progressDone ?? 0,
+    total: counts.progressTotal ?? 0,
+    mustDoOpen: counts.mustDoOpen ?? 0,
+    overdue: counts.overdue ?? 0,
+    notTracked: counts.notTracked ?? 0,
+    acceptedRisks: s1.summary?.riskCoverage?.accepted ?? 0,
+    newActionsSinceApproval: s1.summary?.drift?.newActions ?? 0,
+    message: null
+  };
+
+}
+
+
 function decisionRecord({ snapshotId, change, verdict, score, conditions }) {
 
   const digest = createHash('sha256')
@@ -413,6 +450,11 @@ export function analyzeReleaseConfidence({
   const m3 = dependencies.M3 || null;
 
   const m4 = dependencies.M4 || null;
+
+  // S1 (optional): progress of the approved mitigation plan. Its Jira
+  // work already reaches the conditions through M4's coverage; here it is
+  // only reported, so the verdict never counts the same work twice.
+  const s1 = isUsable(dependencies.S1) ? dependencies.S1 : null;
 
   const inputs = describeInputs({ m1, m2, m3, m4 });
 
@@ -540,6 +582,8 @@ export function analyzeReleaseConfidence({
     ['conditions', 'verdict']
   ));
 
+  const mitigationPlan = mitigationPlanSummary(s1, openActions);
+
   limitations.push(limitation(
     'SCORE_IS_NOT_PROBABILITY',
     'The readiness score is a weighted completion measure that ranks how much known work is done. It is not a probability that the release will succeed.',
@@ -602,6 +646,7 @@ export function analyzeReleaseConfidence({
       ),
       nextSteps: nextSteps.map(step => step.title),
       governanceAssessed: isUsable(m3),
+      mitigationPlan,
       requiresHumanApproval: true,
       decisionId: record.id
     },
@@ -634,7 +679,9 @@ export function analyzeReleaseConfidence({
 
       targetReleases: readTargetReleases(m1),
 
-      decisionRecord: record,
+      decisionRecord: { ...record, mitigationPlanId: mitigationPlan.planId },
+
+      mitigationPlan,
 
       // Filled in by the request handler when a previous assessment for
       // the same user and issue exists (see reassessment.service.js).

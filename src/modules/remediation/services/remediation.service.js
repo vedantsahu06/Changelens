@@ -70,6 +70,11 @@ import {
   buildGraphOverlay
 } from './graph-overlay.service.js';
 
+import {
+  applyPlanTracking,
+  removeTrackedWorkRisks
+} from './plan-tracking.service.js';
+
 
 export const REMEDIATION_MODULE_ID = 'M4';
 
@@ -408,14 +413,21 @@ function failedResult(snapshotId, code, message, startedAt, inputs) {
  * @param {object} params.dependencies Upstream results by module ID
  *                                     ({ M1, M2, M3? }).
  * @param {object} [params.metadata]   Extra execution metadata.
+ * @param {object} [params.workflow]   Workflow state by module ID. When an
+ *                                     approved plan exists, workflow.S1
+ *                                     .tracking carries the status of its
+ *                                     Jira work (see plan-tracking).
  * @returns A module result following the shared contract.
  */
 export function analyzeRemediation({
   snapshot,
   snapshotId,
   dependencies = {},
-  metadata = {}
+  metadata = {},
+  workflow = null
 } = {}) {
+
+  const tracking = workflow?.S1?.tracking || null;
 
   const startedAt = Date.now();
 
@@ -471,7 +483,9 @@ export function analyzeRemediation({
 
   // 2. Risk register.
 
-  const register = buildRiskRegister({ m1, m2, m3 });
+  // Jira work created for the approved plan is the mitigation itself,
+  // never a new risk.
+  const register = removeTrackedWorkRisks(buildRiskRegister({ m1, m2, m3 }), tracking);
 
 
   // 3. Previous fixes.
@@ -481,13 +495,16 @@ export function analyzeRemediation({
 
   // 4-5. Actions, priorities and risk coverage.
 
-  const generated = generateActions({
+  // Work tracked for the approved plan (S1) counts like any other
+  // connected Jira work: done covers the action, in progress counts as
+  // in progress, a task that has not started changes nothing.
+  const generated = applyPlanTracking(generateActions({
     risks: register,
     m1,
     m2,
     change,
     historical
-  });
+  }), tracking);
 
   const actions = prioritizeActions(generated, register);
 

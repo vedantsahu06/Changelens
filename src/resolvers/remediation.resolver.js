@@ -12,6 +12,10 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
+import {
+  mitigationWorkflowLoader
+} from '../modules/mitigation-management/runtime';
+
 
 // M4 reads the snapshot M0 persisted and plans remediation from M1 and M2
 // (and M3 once it is available). It makes no product API calls of its
@@ -28,7 +32,11 @@ const handleRemediationRequest =
       }),
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    // S1: the approved mitigation plan and its tracked Jira work.
+    loadWorkflow:
+      mitigationWorkflowLoader
 
   });
 

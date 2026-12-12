@@ -28,8 +28,12 @@
  *     not prevent independent modules from running.
  *   - Every result must follow the contract and carry the same module and
  *     snapshot identity it was asked for.
- *   - Workflow modules (S1-S3) need human-approved prerequisites and are
- *     reported as "not_executed" with those prerequisites.
+ *   - Workflow modules (S1-S3) need human-approved prerequisites. They
+ *     run only when the caller supplies their workflow state (for S1 the
+ *     approved mitigation plan, options.workflow.S1) and an implementation
+ *     exists; otherwise they are reported as "not_executed" with those
+ *     prerequisites. Workflow state is passed read-only to every analyzer
+ *     (M4 uses the approved plan's tracked Jira work for its coverage).
  *   - An invalid snapshot is not analysed at all.
  *
  * The same output is intended for the frontend, Rovo and MCP.
@@ -63,6 +67,10 @@ import {
   analyzeReleaseConfidence
 } from '../modules/release-confidence/index.js';
 
+import {
+  analyzeMitigationManagement
+} from '../modules/mitigation-management/index.js';
+
 
 export const ANALYSIS_SCHEMA_VERSION = '1.0.0';
 
@@ -80,8 +88,10 @@ export const DEFAULT_ANALYZERS = Object.freeze({
     analyzeIncidentMemory({ snapshot, snapshotId }),
   // M4 uses M1 and M2 (required) and M3 (optional) from `dependencies`.
   M4: analyzeRemediation,
-  // M5 uses M1, M2 and M4 (required) and M3 (optional).
-  M5: analyzeReleaseConfidence
+  // M5 uses M1, M2 and M4 (required) and M3 and S1 (optional).
+  M5: analyzeReleaseConfidence,
+  // S1 tracks the approved mitigation plan (workflow module).
+  S1: analyzeMitigationManagement
 });
 
 
@@ -190,6 +200,10 @@ export function resolveSnapshotId(snapshot) {
  *                                     follow the contract, carry the same
  *                                     snapshot ID and be usable; otherwise
  *                                     the module runs normally.
+ * @param {object} [options.workflow]  Human-approved workflow state by
+ *                                     module ID (for example the approved
+ *                                     plan for S1). Passed read-only to
+ *                                     every analyzer.
  */
 export function runAnalysis(
   snapshot,
@@ -197,7 +211,8 @@ export function runAnalysis(
     analyzers = DEFAULT_ANALYZERS,
     modules: requested = null,
     registry = MODULE_REGISTRY,
-    precomputed = {}
+    precomputed = {},
+    workflow = null
   } = {}
 ) {
   const { snapshotId, persisted } = resolveSnapshotId(snapshot);
@@ -217,7 +232,10 @@ export function runAnalysis(
     // M0 is the snapshot itself.
     if (moduleId === 'M0') continue;
 
-    if (definition.type === 'workflow') {
+    if (
+      definition.type === 'workflow' &&
+      (typeof analyzers[moduleId] !== 'function' || !workflow?.[moduleId])
+    ) {
       modules[moduleId] = notExecuted(
         moduleId,
         snapshotId,
@@ -298,6 +316,7 @@ export function runAnalysis(
         snapshot,
         snapshotId,
         dependencies,
+        workflow,
         metadata: { snapshotPersisted: persisted }
       });
 

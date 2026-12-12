@@ -16,6 +16,10 @@ import {
   registerReleaseConfidenceResolvers
 } from './resolvers/release-confidence.resolver';
 
+import {
+  registerMitigationResolvers
+} from './resolvers/mitigation.resolver';
+
 
 const resolver = new Resolver();
 
@@ -29,6 +33,9 @@ registerRemediationResolvers(resolver);
 
 // M5 — Release Confidence (readiness verdict; also returns the M4 plan).
 registerReleaseConfidenceResolvers(resolver);
+
+// S1 — Mitigation Management (approve the plan, create and track Jira work).
+registerMitigationResolvers(resolver);
 
 
 export const handler =
@@ -56,3 +63,8 @@ export {
 export {
   assessReleaseConfidenceForRovo
 } from './rovo/actions/release-confidence.action';
+
+export {
+  getMitigationPlanForRovo,
+  trackMitigationWorkForRovo
+} from './rovo/actions/mitigation.action';

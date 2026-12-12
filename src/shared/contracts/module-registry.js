@@ -38,8 +38,10 @@ export const MODULE_REGISTRY = Object.freeze({
     name: 'Release Confidence',
     dependencies: ['M0', 'M1', 'M2', 'M4'],
     // Like M4, M5 uses M3 when it is implemented and usable, and reports
-    // governance as "not verified" (never as passed) until then.
-    optionalDependencies: ['M3'],
+    // governance as "not verified" (never as passed) until then. S1 (the
+    // approved plan's progress) is reported alongside the verdict when an
+    // approved plan exists; its Jira work already reaches M5 through M4.
+    optionalDependencies: ['M3', 'S1'],
     type: 'analytical'
   },
 
@@ -47,6 +49,8 @@ export const MODULE_REGISTRY = Object.freeze({
     name: 'Mitigation Management',
     dependencies: ['M4'],
     type: 'workflow',
+    // Runs only when the caller supplies the approved plan (workflow.S1);
+    // otherwise it is reported as not executed with this prerequisite.
     prerequisites: ['APPROVED_MITIGATION_PLAN']
   },
 

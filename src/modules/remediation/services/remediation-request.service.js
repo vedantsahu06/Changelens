@@ -77,6 +77,10 @@ export function createRemediationRequestHandler({
   knowledgeRepository = null,
   incidentMemoryHandler = null,
   analyze = runAnalysis,
+  // Optional S1 workflow loader: (issueKey) => { S1, access, warnings }.
+  // When given, the approved plan's tracked Jira work counts in M4's
+  // coverage, exactly as in the panel's release analysis.
+  loadWorkflow = null,
   logger = console
 }) {
 
@@ -179,9 +183,12 @@ export function createRemediationRequestHandler({
         }
       };
 
+      const workflowState = loadWorkflow ? await loadWorkflow(issueKey).catch(() => null) : null;
+
       const analysis = analyze(snapshot, {
         modules: ['M4'],
-        precomputed: { M2: incidentMemory.result }
+        precomputed: { M2: incidentMemory.result },
+        ...(workflowState?.S1 ? { workflow: { S1: workflowState.S1 } } : {})
       });
 
       const result = analysis?.modules?.M4;

@@ -370,17 +370,11 @@ constructor({
         jiraContext
       );
 
+    // A bounded search (more matches than pages read) is reported as
+    // search coverage by the adapter, not as a collection warning.
     const warnings = [
       ...(confluenceContext.warnings || [])
     ];
-
-    if (confluenceContext.search?.truncated) {
-      warnings.push({
-        source: 'confluence',
-        code: 'PARTIAL_COLLECTION',
-        message: 'Additional search results are available.'
-      });
-    }
 
     return {
       context: confluenceContext,
@@ -436,8 +430,7 @@ constructor({
     const operationalContext =
       await this.jsmAdapter.collect({
         jiraContext,
-        traversal,
-        projectKey: 'CLOPS'
+        traversal
       });
 
     return {

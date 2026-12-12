@@ -367,3 +367,88 @@ test('snapshot status reflects source coverage instead of always being partial',
   const { snapshot: complete } = await discover(site);
   assert.equal(complete.status, 'collected');
 });
+
+test('incident search is not limited to a hard-coded project', async () => {
+  const { site } = await discover();
+
+  assert.ok(site.incidentQueries.length > 0);
+
+  for (const jql of site.incidentQueries) {
+    assert.doesNotMatch(jql, /project\s*=/);
+    assert.match(jql, /issuetype = "\[System\] Incident"/);
+  }
+});
+
+test('incident search uses the incident issue types that exist on the site', async () => {
+  const site = createSite();
+
+  const routes = [
+    ['/rest/api/3/issuetype', () => new Response(JSON.stringify([
+      { id: '1', name: 'Story' },
+      { id: '2', name: '[System] Incident' },
+      { id: '3', name: 'Incident' },
+      { id: '4', name: '[System] Post-incident review' }
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } })],
+    ...site.routes()
+  ];
+
+  installForge(routes);
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+  const jsm = snapshot.context.jiraServiceManagement;
+
+  assert.deepEqual(jsm.coverage.incidentIssueTypes, ['Incident', '[System] Incident']);
+  assert.equal(jsm.coverage.projectKey, null);
+  assert.match(
+    site.incidentQueries[0],
+    /issuetype in \("Incident", "\[System\] Incident"\)/
+  );
+  assert.ok(jsm.incidents.some(incident => incident.key === 'CLOPS-7'));
+});
+
+test('a site without an incident issue type reports it instead of failing', async () => {
+  const site = createSite();
+
+  const routes = [
+    ['/rest/api/3/issuetype', () => new Response(JSON.stringify([
+      { id: '1', name: 'Story' },
+      { id: '2', name: 'Bug' }
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } })],
+    ...site.routes()
+  ];
+
+  installForge(routes);
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+  const jsm = snapshot.context.jiraServiceManagement;
+
+  assert.equal(site.incidentQueries.length, 0);
+  assert.deepEqual(jsm.incidents, []);
+  assert.ok(
+    snapshot.warnings.some(warning => warning.code === 'INCIDENT_TYPE_UNAVAILABLE')
+  );
+});
+
+test('a bounded Confluence search is coverage, not a partial collection', async () => {
+  const site = createSite();
+
+  const routes = [
+    ['/wiki/rest/api/search', () => new Response(JSON.stringify({
+      results: site.confluenceSearchResults,
+      totalSize: 37,
+      _links: { next: '/wiki/rest/api/search?cursor=abc' }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })],
+    ...site.routes()
+  ];
+
+  installForge(routes);
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.equal(snapshot.context.confluence.search.truncated, true);
+  assert.equal(snapshot.context.confluence.search.totalMatches, 37);
+  assert.equal(snapshot.sources.confluence.status, 'collected');
+  assert.ok(!snapshot.warnings.some(warning =>
+    warning.source === 'confluence' && warning.code === 'PARTIAL_COLLECTION'
+  ));
+});

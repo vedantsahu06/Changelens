@@ -70,10 +70,38 @@ export function selectSearchKeys(jiraContext, traversal) {
 }
 
 /**
+ * Quotes a value for use inside JQL double quotes.
+ */
+function jqlQuote(value) {
+  return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * JQL clause restricting results to the incident issue type(s).
+ */
+function incidentTypeClause(incidentTypes) {
+  const types = incidentTypes.length > 0 ? incidentTypes : [INCIDENT_ISSUE_TYPE];
+
+  return types.length === 1
+    ? `issuetype = ${jqlQuote(types[0])}`
+    : `issuetype in (${types.map(jqlQuote).join(", ")})`;
+}
+
+/**
  * Builds the JQL for incidents linked to any connected issue, being one of
  * the connected issues, or sharing one of the root issue's labels.
+ *
+ * Incidents usually live in a separate Jira Service Management project
+ * (for example "ITO" or "OPS"), so the search is NOT limited to a project
+ * unless a project key is given explicitly. The issue type and the link,
+ * key or label conditions keep it targeted.
  */
-export function buildTargetedIncidentJql(projectKey, keys, labels = []) {
+export function buildTargetedIncidentJql(
+  projectKey,
+  keys,
+  labels = [],
+  incidentTypes = [INCIDENT_ISSUE_TYPE],
+) {
   const conditions = keys.map((key) => `issue in linkedIssues("${key}")`);
 
   if (keys.length > 0) {
@@ -87,18 +115,66 @@ export function buildTargetedIncidentJql(projectKey, keys, labels = []) {
   }
 
   if (conditions.length === 0) {
-    return buildRecentIncidentJql(projectKey);
+    return buildRecentIncidentJql(projectKey, incidentTypes);
   }
 
   return [
-    `project = "${projectKey}"`,
-    `issuetype = "${INCIDENT_ISSUE_TYPE}"`,
+    ...(projectKey ? [`project = "${projectKey}"`] : []),
+    incidentTypeClause(incidentTypes),
     `(${conditions.join(" OR ")})`,
   ].join(" AND ") + " ORDER BY updated DESC";
 }
 
-export function buildRecentIncidentJql(projectKey) {
-  return `project = "${projectKey}" AND issuetype = "${INCIDENT_ISSUE_TYPE}" ORDER BY updated DESC`;
+export function buildRecentIncidentJql(
+  projectKey,
+  incidentTypes = [INCIDENT_ISSUE_TYPE],
+) {
+  return [
+    ...(projectKey ? [`project = "${projectKey}"`] : []),
+    incidentTypeClause(incidentTypes),
+  ].join(" AND ") + " ORDER BY updated DESC";
+}
+
+/**
+ * Finds the incident issue type names visible to the user.
+ *
+ * Jira Service Management names its incident type "[System] Incident", but
+ * sites also use a plain "Incident" type. Querying a type that does not
+ * exist makes JQL fail, so the names are discovered first.
+ *
+ * Returns { types, discovered }. When discovery itself fails, the standard
+ * JSM type is assumed so incident search still runs.
+ */
+export async function discoverIncidentTypes(
+  requestJira = (path) => api.asUser().requestJira(path),
+) {
+  try {
+    const response = await requestJira(route`/rest/api/3/issuetype`);
+
+    if (!response.ok) {
+      return { types: [INCIDENT_ISSUE_TYPE], discovered: false };
+    }
+
+    const issueTypes = await response.json();
+
+    const types = [
+      ...new Set(
+        (Array.isArray(issueTypes) ? issueTypes : [])
+          .map((type) => type?.name)
+          .filter(
+            (name) =>
+              typeof name === "string" &&
+              /\bincident\b/i.test(name) &&
+              // Post-incident reviews are documents about incidents.
+              !/post[\s-]?incident|review/i.test(name),
+          ),
+      ),
+    ].sort();
+
+    return { types, discovered: true };
+  } catch {
+    return { types: [INCIDENT_ISSUE_TYPE], discovered: false };
+  }
 }
 
 function searchIncidents(jql, fields) {
@@ -121,7 +197,13 @@ function searchIncidents(jql, fields) {
 }
 
 export class JsmContextAdapter {
-  async collect({ jiraContext, traversal, projectKey = "CLOPS" }) {
+  /**
+   * @param {object} input
+   * @param {string|null} [input.projectKey] Optional service project to
+   *        limit the incident search to. By default every project the user
+   *        can see is searched.
+   */
+  async collect({ jiraContext, traversal, projectKey = null }) {
     const retrievedAt = new Date().toISOString();
 
     const warnings = [];
@@ -140,7 +222,7 @@ export class JsmContextAdapter {
       )
       .slice(0, 8);
 
-    if (!/^[A-Z][A-Z0-9_-]*$/.test(projectKey)) {
+    if (projectKey !== null && !/^[A-Z][A-Z0-9_-]*$/.test(projectKey)) {
       throw new Error("Invalid service project key.");
     }
 
@@ -184,36 +266,57 @@ export class JsmContextAdapter {
     // back to the most recently updated incidents.
     const searchKeys = selectSearchKeys(jiraContext, traversal);
 
-    const targetedJql = buildTargetedIncidentJql(
-      projectKey,
-      searchKeys,
-      labels,
-    );
+    const incidentTypeDiscovery = await discoverIncidentTypes();
+
+    const incidentTypes = incidentTypeDiscovery.types;
 
     let searchStrategy = "targeted";
 
-    let response = await searchIncidents(targetedJql, requestedFields);
+    let response = null;
 
-    if (!response.ok) {
+    if (incidentTypes.length === 0) {
+      // No incident type exists on this site, so there is nothing to
+      // search; reporting it is more accurate than a failed query.
+      searchStrategy = "not-searched";
+
       warnings.push({
         source: "jiraServiceManagement",
-        code: "TARGETED_SEARCH_FALLBACK",
-        message: `Targeted incident search returned ${response.status}; using recent incidents instead.`,
+        code: "INCIDENT_TYPE_UNAVAILABLE",
+        message:
+          "No incident issue type is visible on this site, so incidents could not be searched.",
       });
-
-      searchStrategy = "recent";
-
-      response = await searchIncidents(
-        buildRecentIncidentJql(projectKey),
-        requestedFields,
+    } else {
+      const targetedJql = buildTargetedIncidentJql(
+        projectKey,
+        searchKeys,
+        labels,
+        incidentTypes,
       );
+
+      response = await searchIncidents(targetedJql, requestedFields);
+
+      if (!response.ok) {
+        warnings.push({
+          source: "jiraServiceManagement",
+          code: "TARGETED_SEARCH_FALLBACK",
+          message:
+            "The targeted incident search was rejected; recent incidents were checked instead.",
+        });
+
+        searchStrategy = "recent";
+
+        response = await searchIncidents(
+          buildRecentIncidentJql(projectKey, incidentTypes),
+          requestedFields,
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(`Incident search failed: ${response.status}`);
+      }
     }
 
-    if (!response.ok) {
-      throw new Error(`Incident search failed: ${response.status}`);
-    }
-
-    const result = await response.json();
+    const result = response ? await response.json() : { issues: [] };
 
     const candidates = result.issues || [];
 
@@ -326,7 +429,7 @@ export class JsmContextAdapter {
 
         labels: fields.labels || [],
 
-        projectKey: fields.project?.key || projectKey,
+        projectKey: fields.project?.key || projectKey || null,
 
         assignee: fields.assignee
           ? {
@@ -557,6 +660,8 @@ warnings.push(...enrichmentWarnings.flat());
 
       coverage: {
         projectKey,
+        incidentIssueTypes: incidentTypes,
+        incidentTypesDiscovered: incidentTypeDiscovery.discovered,
         truncated,
 
         searchStrategy,

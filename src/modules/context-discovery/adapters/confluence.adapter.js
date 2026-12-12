@@ -193,15 +193,15 @@ export class ConfluenceContextAdapter {
       (a, b) => b.relevanceScore - a.relevanceScore
     );
 
+    // More pages can match than are read. That is a deliberate bound (the
+    // most relevant pages are read), not a collection failure, so it does
+    // not make the source "partial"; it is reported as search coverage.
     const truncated = Boolean(search._links?.next);
 
     return {
       source: 'confluence',
 
-      status:
-        warnings.length || truncated
-          ? 'partial'
-          : 'collected',
+      status: warnings.length ? 'partial' : 'collected',
 
       retrievedAt: new Date().toISOString(),
 
@@ -209,6 +209,9 @@ export class ConfluenceContextAdapter {
         cql,
         terms: uniqueTerms,
         truncated,
+        totalMatches: Number.isFinite(search.totalSize)
+          ? search.totalSize
+          : null,
         linkedPages: linked.candidates.length
       },
 

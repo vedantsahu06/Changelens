@@ -291,6 +291,15 @@ function buildSummary({
 
   const blocking = byLevel('P1');
 
+  // "Before release" counts only work that happens before release; a
+  // required rollout step (a P1 action during rollout) is stated apart,
+  // so the headline agrees with M5's release blockers.
+  const mustDoBefore = open.filter(
+    action => action.priority.level === 'P1' && action.phase !== 'during-release'
+  ).length;
+
+  const mustDoDuring = blocking - mustDoBefore;
+
   let headline;
 
   if (risks.length === 0) {
@@ -301,9 +310,14 @@ function buildSummary({
     headline = `All ${count(risks.length, 'identified risk')} are covered by completed work; verify it before release.`;
   } else {
     const parts = [
-      blocking > 0
-        ? `${count(blocking, 'action')} must be done before release`
-        : `${count(open.length, 'mitigation action')} recommended`,
+      mustDoBefore > 0
+        ? `${count(mustDoBefore, 'action')} must be done before release`
+        : mustDoDuring > 0
+          ? `${count(mustDoDuring, 'action')} must be done during rollout`
+          : `${count(open.length, 'mitigation action')} recommended`,
+      mustDoBefore > 0 && mustDoDuring > 0
+        ? `${count(mustDoDuring, 'more')} during rollout`
+        : null,
       recommended && recommended.kind === 'fix'
         ? `recommended approach: ${recommended.name.charAt(0).toLowerCase()}${recommended.name.slice(1)}`
         : null
@@ -338,6 +352,8 @@ function buildSummary({
     actionsTotal: actions.length,
     openActions: open.length,
     releaseBlockingActions: blocking,
+    mustDoBeforeRelease: mustDoBefore,
+    mustDoDuringRollout: mustDoDuring,
     actionsByPriority: {
       P1: blocking,
       P2: byLevel('P2'),

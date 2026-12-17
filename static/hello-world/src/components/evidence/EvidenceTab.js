@@ -21,6 +21,8 @@ import MitigationEvidence from './MitigationEvidence';
 import VerificationEvidence from './VerificationEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
+import GovernanceView from './governance/GovernanceView';
+
 import {
   describeRemediation
 } from '../../utils/remediationSelectors';
@@ -464,6 +466,17 @@ export default function EvidenceTab({
   const [expanded, setExpanded] =
     useState([]);
 
+  // "evidence" (engineering evidence) or "governance" (M3 validation and
+  // governance obligations).
+  const [view, setView] =
+    useState('evidence');
+
+  // Governance is evaluated against the persisted context snapshot.
+  const snapshotId =
+    snapshot?.persistence?.status === 'persisted'
+      ? snapshot.persistence.snapshotId
+      : null;
+
 
   const categories = useMemo(
     () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification),
@@ -529,6 +542,8 @@ export default function EvidenceTab({
 
     const categoryId =
       focusRequest.categoryId;
+
+    setView('evidence');
 
     if (!categories.some(
       category => category.id === categoryId
@@ -613,6 +628,57 @@ export default function EvidenceTab({
   return (
 
     <div className="cl-evidence-tab">
+
+      <div
+        className="cl-evidence-views"
+        role="group"
+        aria-label="Evidence view"
+      >
+
+        <button
+          type="button"
+          className="cl-evidence-view-button"
+          aria-pressed={view === 'evidence'}
+          onClick={() => setView('evidence')}
+        >
+          Engineering evidence
+        </button>
+
+        <button
+          type="button"
+          className="cl-evidence-view-button"
+          aria-pressed={view === 'governance'}
+          onClick={() => setView('governance')}
+        >
+          Validation &amp; governance
+        </button>
+
+      </div>
+
+
+      {view === 'governance' && (
+
+        <>
+
+          <div className="cl-evidence-heading">
+
+            <h3>Validation &amp; Governance</h3>
+
+            <p>
+              What must be validated, reviewed or resolved before
+              this change proceeds, and the evidence for it.
+            </p>
+
+          </div>
+
+          <GovernanceView snapshotId={snapshotId} />
+
+        </>
+
+      )}
+
+
+      {view === 'evidence' && (<>
 
       <div className="cl-evidence-heading">
 
@@ -761,6 +827,8 @@ export default function EvidenceTab({
         );
 
       })}
+
+      </>)}
 
     </div>
 

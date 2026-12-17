@@ -29,7 +29,8 @@ import {
 } from '../src/rovo/services/authorization.service.js';
 
 import {
-  runAnalysis
+  runAnalysis,
+  DEFAULT_ANALYZERS
 } from '../src/orchestrator/analysis.orchestrator.js';
 
 import {
@@ -161,7 +162,11 @@ function m5Analysis() {
     persistence: { status: 'persisted', snapshotId: TEST_SNAPSHOT_ID }
   };
 
-  return runAnalysis(snapshot, { modules: ['M5'] });
+  // Without governance results (M3 unavailable): these tests cover how
+  // unverified governance is reported to Rovo and the graph view.
+  const { M3, ...withoutGovernance } = DEFAULT_ANALYZERS;
+
+  return runAnalysis(snapshot, { modules: ['M5'], analyzers: withoutGovernance });
 
 }
 
@@ -191,7 +196,8 @@ test('The request handler returns the verdict and the M4 plan of the same run', 
   // Same run: M5's risk count is the plan's.
   assert.equal(response.result.summary.risks.total, response.remediation.summary.risksIdentified);
 
-  assert.equal(response.upstream.M3, 'not_implemented');
+  // No stored governance state: the stateless M3 evaluation is used.
+  assert.ok(['completed', 'partial'].includes(response.upstream.M3));
 
   assert.equal(response.upstream.M4, 'partial');
 

@@ -76,6 +76,11 @@ export function createRemediationRequestHandler({
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
   incidentMemoryHandler = null,
+  // Optional: async (request, snapshotId) => stored M3 result or null.
+  // When it returns a result, M4 uses the team's governance state
+  // (verified evidence, waivers, project policy) instead of the stateless
+  // M3 evaluation.
+  governanceProvider = null,
   analyze = runAnalysis,
   // Optional S1 workflow loader: (issueKey) => { S1, access, warnings }.
   // When given, the approved plan's tracked Jira work counts in M4's
@@ -183,13 +188,41 @@ export function createRemediationRequestHandler({
         }
       };
 
-      const workflowState = loadWorkflow ? await loadWorkflow(issueKey).catch(() => null) : null;
+      // Load the approved mitigation plan and its verification state (S1 + S2).
+      const workflowState = loadWorkflow
+        ? await loadWorkflow(issueKey).catch(() => null)
+        : null;
+
+      // Stored governance state (M3), when available.
+      // If unavailable, the orchestrator can fall back to stateless M3 evaluation.
+      let governance = null;
+
+      if (governanceProvider) {
+        try {
+          governance = await governanceProvider(request, stored.snapshotId);
+        } catch (error) {
+          logger.warn?.(
+            '[ChangeLens M4] Governance state unavailable.',
+            error?.message
+          );
+        }
+      }
 
       const analysis = analyze(snapshot, {
         modules: ['M4'],
-        precomputed: { M2: incidentMemory.result },
+        precomputed: {
+          M2: incidentMemory.result,
+          ...(governance ? { M3: governance } : {})
+        },
         ...(workflowState?.S1
-          ? { workflow: { S1: workflowState.S1, ...(workflowState.S2 ? { S2: workflowState.S2 } : {}) } }
+          ? {
+              workflow: {
+                S1: workflowState.S1,
+                ...(workflowState.S2
+                  ? { S2: workflowState.S2 }
+                  : {})
+              }
+            }
           : {})
       });
 

@@ -13,6 +13,10 @@ import {
 } from './resolvers/remediation.resolver';
 
 import {
+  registerGovernanceResolvers
+} from './resolvers/governance.resolver';
+
+import {
   registerReleaseConfidenceResolvers
 } from './resolvers/release-confidence.resolver';
 
@@ -34,6 +38,9 @@ registerIncidentMemoryResolvers(resolver);
 
 // M4 — Remediation Intelligence (prioritised mitigation plan).
 registerRemediationResolvers(resolver);
+
+// M3 — Change Governance (obligations, evidence, waivers, mitigation tasks).
+registerGovernanceResolvers(resolver);
 
 // M5 — Release Confidence (readiness verdict; also returns the M4 plan).
 registerReleaseConfidenceResolvers(resolver);

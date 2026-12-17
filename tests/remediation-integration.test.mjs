@@ -41,6 +41,15 @@ import {
 
 import { createSnapshot, TEST_SNAPSHOT_ID } from './fixtures/incident-memory-snapshot.mjs';
 
+import {
+  evaluatePolicies,
+  normalizePolicy,
+  generateObligations,
+  buildGovernanceResult
+} from '../src/modules/governance/index.js';
+
+import { governanceSnapshot, governanceM1, governanceM2 } from './fixtures/governance-inputs.mjs';
+
 
 const QUIET = { warn() {}, error() {}, log() {} };
 
@@ -123,7 +132,8 @@ test('The request handler plans remediation from the stored snapshot', async () 
 
   assert.equal(response.result.snapshotId, TEST_SNAPSHOT_ID);
 
-  assert.equal(response.upstream.M3, 'not_implemented');
+  // No stored governance state: the stateless M3 evaluation is used.
+  assert.ok(['completed', 'partial'].includes(response.upstream.M3));
 
   assert.ok(['completed', 'partial'].includes(response.upstream.M1));
 
@@ -132,6 +142,84 @@ test('The request handler plans remediation from the stored snapshot', async () 
 
   // The stored snapshot is not mutated with the persistence record.
   assert.equal(repo.state.stored.snapshot.persistence, undefined);
+
+});
+
+
+// Stored (stateful) M3 governance supplied to M4.
+
+function storedGovernance(snapshotId, { verified = false } = {}) {
+
+  const evaluation = evaluatePolicies({
+    snapshot: governanceSnapshot(),
+    m1: governanceM1(),
+    m2: governanceM2(),
+    policy: normalizePolicy(null).policy,
+    now: '2026-06-01T00:00:00.000Z'
+  });
+
+  const obligations = generateObligations(
+    evaluation.requirements.filter(item => item.ruleKey === 'MISSING_VALIDATION_EVIDENCE'),
+    { now: '2026-06-01T00:00:00.000Z' }
+  ).map(obligation => (verified ? { ...obligation, status: 'VERIFIED' } : obligation));
+
+  return buildGovernanceResult({ snapshotId, obligations, metadata: { stateful: true } });
+
+}
+
+test('M4 uses the stored governance state when it is available', async () => {
+
+  const provided = [];
+
+  const handler = createRemediationRequestHandler({
+    snapshotRepository: repository(),
+    logger: QUIET,
+    governanceProvider: async (req, snapshotId) => {
+      provided.push([req.context.accountId, snapshotId]);
+      return storedGovernance(snapshotId);
+    }
+  });
+
+  const response = await handler(request());
+
+  assert.equal(response.success, true);
+  assert.deepEqual(provided, [['test-account', TEST_SNAPSHOT_ID]]);
+  assert.equal(response.result.data.inputs.M3.used, true);
+
+  const governanceRisks = response.result.data.risks.filter(risk => risk.source === 'M3');
+
+  assert.equal(governanceRisks.length, 1);
+  assert.match(governanceRisks[0].sourceFindingId, /^m3:missing-validation-evidence:/);
+
+});
+
+test('M4 does not plan work for verified governance obligations', async () => {
+
+  const handler = createRemediationRequestHandler({
+    snapshotRepository: repository(),
+    logger: QUIET,
+    governanceProvider: async (req, snapshotId) => storedGovernance(snapshotId, { verified: true })
+  });
+
+  const response = await handler(request());
+
+  assert.equal(response.success, true);
+  assert.equal(response.result.data.risks.filter(risk => risk.source === 'M3').length, 0);
+
+});
+
+test('A failing governance provider falls back to the stateless evaluation', async () => {
+
+  const handler = createRemediationRequestHandler({
+    snapshotRepository: repository(),
+    logger: QUIET,
+    governanceProvider: async () => { throw new Error('storage down'); }
+  });
+
+  const response = await handler(request());
+
+  assert.equal(response.success, true);
+  assert.ok(['completed', 'partial'].includes(response.upstream.M3));
 
 });
 

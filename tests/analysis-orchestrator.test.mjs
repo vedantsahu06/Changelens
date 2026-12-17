@@ -23,7 +23,7 @@ import {
 const ANALYTICAL_AND_WORKFLOW = ['M1', 'M2', 'M3', 'M4', 'M5', 'S1', 'S2', 'S3'];
 
 
-test('Runs M1, M2, M4 and M5 and reports the other modules honestly', () => {
+test('Runs M1, M2, M3, M4 and M5 and reports the other modules honestly', () => {
   const analysis = runAnalysis(buildFixtureSnapshot());
 
   // Every module is reported once (S1 runs before M5, which uses it
@@ -33,20 +33,21 @@ test('Runs M1, M2, M4 and M5 and reports the other modules honestly', () => {
   assert.equal(analysis.modules.M1.status, 'completed');
   assert.ok(['completed', 'partial'].includes(analysis.modules.M2.status));
 
-  // M4 runs without M3 (an optional dependency) and says so.
-  assert.equal(analysis.modules.M4.status, 'partial');
+  // M3 runs statelessly (default policy) and M4 uses it.
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M3.status));
+  assert.equal(analysis.modules.M3.metadata.stateful, false);
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M4.status));
+  assert.equal(analysis.modules.M4.data.inputs.M3.used, true);
   assert.ok(
-    analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
+    !analysis.modules.M4.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
   );
 
-  // M5 also runs without M3 and lists governance as not verified.
-  assert.equal(analysis.modules.M5.status, 'partial');
+  // M5 runs after M4 and also uses the (optional) M3 governance result.
+  assert.ok(['completed', 'partial'].includes(analysis.modules.M5.status));
+  assert.equal(analysis.modules.M5.data.inputs.M3.used, true);
   assert.ok(
-    analysis.modules.M5.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
+    !analysis.modules.M5.limitations.some(item => item.code === 'GOVERNANCE_UNAVAILABLE')
   );
-
-  assert.equal(analysis.modules.M3.status, 'not_implemented');
-  assert.deepEqual(analysis.modules.M3.findings, []);
 
   // Workflow modules need human-approved prerequisites.
   for (const id of ['S1', 'S2', 'S3']) {

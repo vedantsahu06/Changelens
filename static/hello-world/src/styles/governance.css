@@ -1,0 +1,411 @@
+/* =========================================
+   M3 — Validation & Governance view
+   Uses the shared --cl-* tokens (Atlassian design tokens with fallbacks),
+   so it follows the light and dark themes like the rest of the panel.
+========================================= */
+
+/* View switch at the top of the Evidence tab */
+
+.cl-evidence-views {
+  display: inline-flex;
+  margin-bottom: 12px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cl-evidence-view-button {
+  padding: 6px 12px;
+  border: none;
+  background: var(--cl-surface);
+  color: var(--cl-text-secondary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cl-evidence-view-button + .cl-evidence-view-button {
+  border-left: 1px solid var(--cl-border);
+}
+
+.cl-evidence-view-button[aria-pressed='true'] {
+  background: var(--cl-surface-selected);
+  color: var(--cl-primary);
+}
+
+.cl-evidence-view-button:focus-visible {
+  outline: 2px solid var(--cl-primary);
+  outline-offset: -2px;
+}
+
+
+.cl-gov {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cl-gov-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cl-gov-state {
+  margin: 0;
+  color: var(--cl-text);
+  font-weight: 650;
+}
+
+.cl-gov-muted {
+  margin: 2px 0 0;
+  color: var(--cl-text-muted);
+  font-size: 12px;
+}
+
+
+/* Messages */
+
+.cl-gov-message {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--cl-border);
+  background: var(--cl-surface);
+  color: var(--cl-text);
+  font-size: 13px;
+}
+
+.cl-gov-message-error {
+  border-left-color: var(--cl-danger);
+}
+
+.cl-gov-message-warning {
+  border-left-color: var(--cl-warning);
+}
+
+.cl-gov-message-success {
+  border-left-color: var(--cl-success);
+}
+
+
+/* Summary counters */
+
+.cl-gov-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.cl-gov-counter {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-surface);
+}
+
+.cl-gov-counter-value {
+  color: var(--cl-text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cl-gov-counter-label {
+  color: var(--cl-text-secondary);
+  font-size: 12px;
+}
+
+.cl-gov-counter-danger .cl-gov-counter-value {
+  color: var(--cl-danger);
+}
+
+.cl-gov-counter-warning .cl-gov-counter-value {
+  color: var(--cl-warning);
+}
+
+.cl-gov-counter-success .cl-gov-counter-value {
+  color: var(--cl-success);
+}
+
+
+/* Filters and form controls */
+
+.cl-gov-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cl-gov-input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 4px;
+  background: var(--cl-bg);
+  color: var(--cl-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+textarea.cl-gov-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.cl-gov-input:focus-visible {
+  outline: 2px solid var(--cl-primary);
+  outline-offset: 1px;
+}
+
+.cl-gov-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--cl-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cl-gov-radio-group {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.cl-gov-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cl-text);
+  font-size: 13px;
+}
+
+
+/* Obligation cards */
+
+.cl-gov-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cl-gov-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cl-gov-card-heading {
+  min-width: 0;
+}
+
+.cl-gov-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cl-gov-severity {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-transform: uppercase;
+  background: var(--ds-background-neutral, #091e420f);
+  color: var(--cl-text-secondary);
+}
+
+.cl-gov-severity-critical,
+.cl-gov-severity-high {
+  background: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.cl-gov-severity-medium {
+  background: var(--ds-background-warning, #fff7d6);
+  color: var(--ds-text-warning, #a54800);
+}
+
+.cl-gov-severity-unknown {
+  background: var(--ds-background-discovery, #f3f0ff);
+  color: var(--ds-text-discovery, #5e4db2);
+}
+
+.cl-gov-category {
+  color: var(--cl-text-muted);
+  font-size: 12px;
+}
+
+.cl-gov-description {
+  margin: 8px 0;
+  color: var(--cl-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cl-gov-meta,
+.cl-gov-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 12px;
+}
+
+
+/* Details */
+
+.cl-gov-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cl-border);
+}
+
+.cl-gov-section {
+  margin-top: 12px;
+}
+
+.cl-gov-section h5 {
+  margin: 0 0 4px;
+  color: var(--cl-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.cl-gov-section p {
+  margin: 0 0 4px;
+  color: var(--cl-text);
+  font-size: 13px;
+}
+
+.cl-gov-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--cl-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cl-gov-list li + li {
+  margin-top: 4px;
+}
+
+.cl-gov-history {
+  padding: 8px 8px 8px 24px;
+}
+
+
+/* Actions */
+
+.cl-gov-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cl-gov-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cl-gov-button-subtle-danger {
+  color: var(--cl-danger);
+}
+
+.cl-gov-verify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cl-gov-verify-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--cl-text);
+  font-size: 13px;
+}
+
+.cl-gov-link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--cl-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cl-gov-link-button:focus-visible {
+  outline: 2px solid var(--cl-primary);
+  outline-offset: 2px;
+}
+
+
+/* Confirmation */
+
+.cl-gov-confirm {
+  padding: 12px;
+  border: 1px solid var(--cl-border);
+  border-left: 3px solid var(--cl-primary);
+  border-radius: 6px;
+  background: var(--cl-surface);
+}
+
+.cl-gov-confirm-danger {
+  border-left-color: var(--cl-danger);
+}
+
+.cl-gov-confirm:focus {
+  outline: 2px solid var(--cl-primary);
+  outline-offset: 1px;
+}
+
+.cl-gov-confirm-title {
+  margin: 0;
+  color: var(--cl-text);
+  font-weight: 650;
+}
+
+.cl-gov-confirm-description {
+  margin: 4px 0 0;
+  color: var(--cl-text-secondary);
+  font-size: 13px;
+}
+
+.cl-gov-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cl-gov-button {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cl-gov-button-danger {
+  background: var(--ds-background-danger-bold, #c9372c);
+  color: var(--ds-text-inverse, #ffffff);
+}
+
+.cl-gov-button:disabled,
+.cl-primary-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

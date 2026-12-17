@@ -12,11 +12,15 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
-// Approved plan (S1) plus its verification (S2): the one workflow
-// loader every analysis uses.
+// S1 + S2: Approved mitigation plan and verification state.
 import {
   workflowLoader
 } from '../modules/verification/runtime';
+
+// M3: Persisted governance state.
+import {
+  governanceRequests
+} from './governance.resolver';
 
 
 // M4 reads the snapshot M0 persisted and plans remediation from M1 and M2
@@ -36,9 +40,13 @@ const handleRemediationRequest =
     postmortemSearchAdapter:
       new PostmortemSearchAdapter(),
 
-    // S1: the approved mitigation plan and its tracked Jira work.
+    // S1 + S2: Approved mitigation plan and tracked verification work.
     loadWorkflow:
-      workflowLoader
+      workflowLoader,
+
+    // M3: Governance state, filtered according to user access.
+    governanceProvider: (request, snapshotId) =>
+      governanceRequests.moduleResultFor(request, snapshotId)
 
   });
 

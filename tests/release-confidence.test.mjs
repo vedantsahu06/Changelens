@@ -224,7 +224,8 @@ test('The orchestrator runs every upstream module once and reuses precomputed M2
     precomputed: { M2: first.modules.M2 }
   });
 
-  assert.deepEqual(calls.sort(), ['M1', 'M4', 'M5']);
+  // M3 (an optional dependency of M4 and M5) now runs too, once.
+  assert.deepEqual(calls.sort(), ['M1', 'M3', 'M4', 'M5']);
 
   assert.equal(analysis.modules.M2, first.modules.M2);
 
@@ -239,7 +240,11 @@ test('The orchestrator runs every upstream module once and reuses precomputed M2
 
 test('On the payment fixture M5 is blocked and agrees with the M4 plan', () => {
 
-  const analysis = runAnalysis(createSnapshot(), { modules: ['M5'] });
+  // Without governance results (M3 unavailable), so governance is reported
+  // as not verified.
+  const { M3, ...withoutGovernance } = DEFAULT_ANALYZERS;
+
+  const analysis = runAnalysis(createSnapshot(), { modules: ['M5'], analyzers: withoutGovernance });
 
   const plan = analysis.modules.M4;
 

@@ -207,11 +207,37 @@ permissions:
   scopes:
     # Jira
     - read:jira-work
-    # S1 Mitigation Management: create mitigation work (subtasks or linked
-    # tasks) for an approved plan, only when a user asks for it.
+
+    # S1 Mitigation Management:
+    # Create mitigation work for an approved plan.
     - write:jira-work
-    # S1: owner picker (people who can be assigned on the issue).
+
+    # S1: Owner picker (people who can be assigned on the issue).
     - read:jira-user
+
+    # Teamwork Graph
+    - read:graph:issue:jira
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:issue-status:jira
+    - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
+    - read:graph:design:external
+
+    # Confluence
+    - search:confluence
+    - read:page:confluence
+
+    # Jira Service Management
+    - read:ops-config:jira-service-management
+    - read:servicedesk-request
+
+    # Assets
+    - read:cmdb-object:jira
+
+    # Forge Storage
+    - storage:app
 
     # Teamwork Graph
     - read:graph:issue:jira

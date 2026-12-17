@@ -305,6 +305,31 @@ test('End to end: finished must-do work keeps release blocked until verified wit
   }
 
   const after = await h.analysis();
+  console.log('\n========== S2 GRAPH DEBUG ==========');
+
+console.log('S2 stage:', after.modules.S2.summary.stage);
+
+console.log('S2 risks:', JSON.stringify(
+  after.modules.S2.data.risks.map(risk => ({
+    riskId: risk.riskId,
+    status: risk.status,
+    entityIds: risk.entityIds
+  })),
+  null,
+  2
+));
+
+console.log('S2 annotations:', JSON.stringify(
+  after.modules.S2.graphOverlay.annotations,
+  null,
+  2
+));
+
+console.log('S2 highlighted nodes:',
+  after.modules.S2.graphOverlay.highlightedNodeIds
+);
+
+console.log('====================================\n');
   assert.equal(after.modules.S2.summary.counts.verified, 2);
   assert.equal(after.modules.M4.data.actions.find(action => action.id === h.actions[0]).status, 'done');
   assert.ok(after.modules.M5.data.readinessScore > before.modules.M5.data.readinessScore);

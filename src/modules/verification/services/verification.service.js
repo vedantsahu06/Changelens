@@ -413,17 +413,19 @@ export function buildRiskVerification({ m4, s1, rows }) {
 // Graph overlay
 // ---------------------------------------------------------------------
 
+
 export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, m4 }) {
-
   const nodes = new Set((snapshot?.graph?.nodes || []).map(node => node.id));
-
   const checkNodes = nodes.size > 0;
 
   const perNode = new Map();
 
-  for (const risk of risks) {
+  // Only risks with planned actions participate in the verification
+  // overlay. Other M4 risks remain available in S2.data.risks.
+  const verifiableRisks = risks.filter(risk => risk.actionIds.length > 0);
+
+  for (const risk of verifiableRisks) {
     for (const nodeId of risk.entityIds) {
-      if (nodeId === rootNodeId) continue;
       if (checkNodes && !nodes.has(nodeId)) continue;
       if (!perNode.has(nodeId)) perNode.set(nodeId, []);
       perNode.get(nodeId).push(risk);
@@ -433,10 +435,11 @@ export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, 
   const annotations = [];
 
   for (const [nodeId, nodeRisks] of perNode) {
-
     const worst = nodeRisks
       .map(risk => risk.status)
-      .sort((left, right) => RISK_STATUS_ORDER.indexOf(left) - RISK_STATUS_ORDER.indexOf(right))[0];
+      .sort((left, right) =>
+        RISK_STATUS_ORDER.indexOf(left) - RISK_STATUS_ORDER.indexOf(right)
+      )[0];
 
     const verified = nodeRisks.filter(risk => risk.status === 'verified').length;
 
@@ -446,7 +449,9 @@ export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, 
       nodeId,
       kind: 'verification-status',
       tone: RISK_STATUS[worst].tone,
-      severity: nodeRisks.map(risk => risk.severity).sort((a, b) => severityRank(a) - severityRank(b))[0] || 'unknown',
+      severity: nodeRisks
+        .map(risk => risk.severity)
+        .sort((a, b) => severityRank(a) - severityRank(b))[0] || 'unknown',
       label: nodeRisks.length > 1 && worst !== 'verified'
         ? `${RISK_STATUS[worst].label} · ${verified}/${nodeRisks.length} risks verified`
         : RISK_STATUS[worst].label,
@@ -455,7 +460,6 @@ export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, 
       riskTitles: nodeRisks.map(risk => risk.title).slice(0, 3),
       actionIds: [...new Set(nodeRisks.flatMap(risk => risk.actionIds))]
     });
-
   }
 
   if (rootNodeId && (!checkNodes || nodes.has(rootNodeId))) {
@@ -464,16 +468,18 @@ export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, 
       targetId: rootNodeId,
       nodeId: rootNodeId,
       kind: 'verification-plan-status',
-      tone: stage === VERIFICATION_STAGES.VERIFIED ? 'passed' : stage === VERIFICATION_STAGES.NEEDS_REASSESSMENT ? 'high' : 'medium',
+      tone: stage === VERIFICATION_STAGES.VERIFIED
+        ? 'passed'
+        : stage === VERIFICATION_STAGES.NEEDS_REASSESSMENT
+          ? 'high'
+          : 'medium',
       severity: 'informational',
       label: `${counts.verified}/${counts.total} verified`
     });
   }
 
   const highlightedNodeIds = annotations.map(annotation => annotation.nodeId);
-
   const highlighted = new Set(highlightedNodeIds);
-
   const edges = new Map((snapshot?.graph?.edges || []).map(edge => [edge.id, edge]));
 
   const highlightedEdgeIds = (m4?.graphOverlay?.highlightedEdgeIds || []).filter(id => {
@@ -482,8 +488,8 @@ export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, 
   });
 
   return { highlightedNodeIds, highlightedEdgeIds, annotations };
-
 }
+
 
 
 // ---------------------------------------------------------------------

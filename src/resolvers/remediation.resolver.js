@@ -12,10 +12,12 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
-// S1 + S2: Approved mitigation plan and verification state.
+// S1 + S2 + S3: approved mitigation plan, verification and retained
+// verified outcomes.
 import {
-  workflowLoader
-} from '../modules/verification/runtime';
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../modules/knowledge-retention/runtime';
 
 // M3: Persisted governance state.
 import {
@@ -40,9 +42,12 @@ const handleRemediationRequest =
     postmortemSearchAdapter:
       new PostmortemSearchAdapter(),
 
-    // S1 + S2: Approved mitigation plan and tracked verification work.
+    // S1 + S2 + S3: approved plan, tracked verification work and
+    // retained verified outcomes.
     loadWorkflow:
       workflowLoader,
+
+    retainedOutcomesProvider,
 
     // M3: Governance state, filtered according to user access.
     governanceProvider: (request, snapshotId) =>

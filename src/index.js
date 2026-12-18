@@ -28,6 +28,10 @@ import {
   registerVerificationResolvers
 } from './resolvers/verification.resolver';
 
+import {
+  registerKnowledgeResolvers
+} from './resolvers/knowledge.resolver';
+
 
 const resolver = new Resolver();
 
@@ -50,6 +54,9 @@ registerMitigationResolvers(resolver);
 
 // S2 — Verification Engine (record verification with proof).
 registerVerificationResolvers(resolver);
+
+// S3 — Knowledge Retention (retain verified outcomes and lessons).
+registerKnowledgeResolvers(resolver);
 
 
 export const handler =
@@ -86,3 +93,7 @@ export {
 export {
   getVerificationStatusForRovo
 } from './rovo/actions/verification.action';
+
+export {
+  getRetainedKnowledgeForRovo
+} from './rovo/actions/knowledge.action';

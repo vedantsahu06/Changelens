@@ -414,15 +414,26 @@ export function buildRiskVerification({ m4, s1, rows }) {
 // ---------------------------------------------------------------------
 
 
-export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, m4 }) {
+export function buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, m4, rows = [] }) {
   const nodes = new Set((snapshot?.graph?.nodes || []).map(node => node.id));
   const checkNodes = nodes.size > 0;
 
   const perNode = new Map();
 
-  // Only risks with planned actions participate in the verification
-  // overlay. Other M4 risks remain available in S2.data.risks.
-  const verifiableRisks = risks.filter(risk => risk.actionIds.length > 0);
+  // Only risks with planned actions that have been tracked or verified
+  // participate in the verification overlay. Planned actions nobody has
+  // started yet are shown by S1 ("Not tracked"); they have no verification
+  // state to colour. Other M4 risks remain available in S2.data.risks.
+  const rowsByAction = new Map((rows || []).map(row => [row.actionId, row]));
+
+  const hasVerificationWork = actionId => {
+    const row = rowsByAction.get(actionId);
+    return Boolean(row && (row.work?.issueKey || row.state !== 'not-ready' || row.current));
+  };
+
+  const verifiableRisks = risks.filter(risk =>
+    (risk.actionIds || []).some(hasVerificationWork)
+  );
 
   for (const risk of verifiableRisks) {
     for (const nodeId of risk.entityIds) {
@@ -737,7 +748,7 @@ export function analyzeVerification({
 
   const rootNodeId = snapshot?.graph?.rootId || m4.data?.change?.nodeId || null;
 
-  const graphOverlay = buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, m4 });
+  const graphOverlay = buildGraphOverlay({ risks, rootNodeId, counts, stage, snapshot, m4, rows });
 
   const findings = buildFindings({ rows, counts, stage, risks });
 

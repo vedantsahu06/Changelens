@@ -16,11 +16,12 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
-// Approved plan (S1) plus its verification (S2): the one workflow
-// loader every analysis uses.
+// Approved plan (S1), verification (S2) and retained knowledge (S3): the
+// one workflow loader every analysis uses.
 import {
-  workflowLoader
-} from '../modules/verification/runtime';
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../modules/knowledge-retention/runtime';
 
 
 // M5 reads the snapshot M0 persisted and assesses release readiness from
@@ -45,10 +46,12 @@ const handleReleaseConfidenceRequest =
     postmortemSearchAdapter:
       new PostmortemSearchAdapter(),
 
-    // S1 + S2: the approved mitigation plan, its tracked Jira work and
-    // its verification.
+    // S1 + S2 + S3: the approved mitigation plan, its tracked Jira work,
+    // its verification and retained verified outcomes.
     loadWorkflow:
-      workflowLoader
+      workflowLoader,
+
+    retainedOutcomesProvider
 
   });
 

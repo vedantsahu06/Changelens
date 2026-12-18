@@ -13,8 +13,9 @@ import {
 } from '../../modules/incident-memory/adapters/postmortem-search.adapter';
 
 import {
-  workflowLoader
-} from '../../modules/verification/runtime';
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../../modules/knowledge-retention/runtime';
 
 import {
   RovoAuthorizationService
@@ -33,5 +34,6 @@ export const getVerificationStatusForRovo =
     snapshotRepository: new SnapshotRepository({ storage: kvs }),
     contextDiscoveryService,
     postmortemSearchAdapter: new PostmortemSearchAdapter(),
+    retainedOutcomesProvider,
     loadWorkflow: workflowLoader
   });

@@ -48,6 +48,8 @@ export function createReleaseConfidenceAction({
   // Optional S1 workflow loader, so Rovo sees the approved plan's tracked
   // Jira work exactly like the panel.
   loadWorkflow = null,
+  // Optional S3 provider for retained verified outcomes in M2/M4.
+  retainedOutcomesProvider = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   logger = console
@@ -57,6 +59,7 @@ export function createReleaseConfidenceAction({
     snapshotRepository,
     assessmentRepository,
     postmortemSearchAdapter,
+    retainedOutcomesProvider,
     loadWorkflow,
     logger
   });

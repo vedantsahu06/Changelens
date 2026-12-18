@@ -81,6 +81,8 @@ export function createRemediationRequestHandler({
   // (verified evidence, waivers, project policy) instead of the stateless
   // M3 evaluation.
   governanceProvider = null,
+  // Optional S3 provider for retained verified outcomes in M2/M4.
+  retainedOutcomesProvider = null,
   analyze = runAnalysis,
   // Optional S1 workflow loader: (issueKey) => { S1, access, warnings }.
   // When given, the approved plan's tracked Jira work counts in M4's
@@ -99,6 +101,7 @@ export function createRemediationRequestHandler({
       snapshotRepository,
       postmortemSearchAdapter,
       knowledgeRepository,
+      retainedOutcomesProvider,
       logger
     });
 
@@ -220,6 +223,9 @@ export function createRemediationRequestHandler({
                 S1: workflowState.S1,
                 ...(workflowState.S2
                   ? { S2: workflowState.S2 }
+                  : {}),
+                ...(workflowState.S3
+                  ? { S3: workflowState.S3 }
                   : {})
               }
             }

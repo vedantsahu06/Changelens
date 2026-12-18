@@ -36,6 +36,7 @@ export function createGetVerificationStatusAction({
   snapshotRepository,
   contextDiscoveryService,
   postmortemSearchAdapter = null,
+  retainedOutcomesProvider = null,
   loadWorkflow,
   requestHandler = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
@@ -45,6 +46,7 @@ export function createGetVerificationStatusAction({
   const handleRequest = requestHandler || createReleaseConfidenceRequestHandler({
     snapshotRepository,
     postmortemSearchAdapter,
+    retainedOutcomesProvider,
     loadWorkflow,
     logger
   });

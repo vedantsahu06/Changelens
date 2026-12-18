@@ -17,6 +17,8 @@ import MitigationTrackerView from './MitigationTrackerView';
 
 import VerificationView from './VerificationView';
 
+import KnowledgeView from './KnowledgeView';
+
 
 // Analytical views backed by an implemented module (M0 context, M1
 // Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
@@ -29,7 +31,8 @@ const AVAILABLE_MODES = new Set([
   'mitigation',
   'mitigation-tracker',
   'release',
-  'verification'
+  'verification',
+  'knowledge'
 ]);
 
 
@@ -89,6 +92,13 @@ const GRAPH_MODES = [
     module: 'S2',
     description:
       'Explore which risks are verified and which are still unresolved.'
+  },
+  {
+    id: 'knowledge',
+    label: 'Knowledge Retention',
+    module: 'S3',
+    description:
+      'Explore which verified outcomes are retained for future changes and how retained historical knowledge connects to this change.'
   }
 ];
 
@@ -99,7 +109,8 @@ export default function GraphTab({
   remediation,
   releaseConfidence,
   mitigation,
-  verification
+  verification,
+  knowledge
 }) {
 
   const [activeMode, setActiveMode] =
@@ -196,6 +207,10 @@ export default function GraphTab({
       ) : activeMode === 'verification' ? (
 
         <VerificationView graph={graph} verification={verification} mitigation={mitigation} />
+
+      ) : activeMode === 'knowledge' ? (
+
+        <KnowledgeView graph={graph} knowledge={knowledge} mitigation={mitigation} />
 
       ) : activeMode === 'release' ? (
 

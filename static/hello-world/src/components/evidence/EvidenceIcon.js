@@ -85,6 +85,14 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Bookmark with a check: retained verified knowledge (S3).
+  knowledge: (
+    <>
+      <path d="M6 3h12v18l-6-4-6 4z" />
+      <path d="m9 9 2 2 4-4" />
+    </>
+  ),
+
   // Gauge: release readiness (M5).
   release: (
     <>

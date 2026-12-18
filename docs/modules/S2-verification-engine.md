@@ -118,10 +118,11 @@ The combined loader writes each action's state into
   other work ready to verify, stale verifications, unreadable work,
   self-verified work, all verified.
 * `graphOverlay` ("verified and unresolved risks"): entities carrying a
-  risk, coloured by the worst risk status (failed, unresolved, accepted,
-  work not finished, awaiting verification, covered by other work,
-  verified). A risk is verified once one of its planned actions is,
-  the same rule M4 and M5 use.
+  risk whose actions are tracked or verified, coloured by the worst risk
+  status (failed, unresolved, accepted, work not finished, awaiting
+  verification, covered by other work, verified). Planned actions nobody
+  has tracked yet stay in S1 ("Not tracked"). A risk is verified once one
+  of its planned actions is, the same rule M4 and M5 use.
 * `evidence`: every attempt (including withdrawn ones) with proof.
 * `data`: revision, items, risks, accepted actions, history, policy.
 * `limitations`: storage or proof checks unavailable, links not checked,

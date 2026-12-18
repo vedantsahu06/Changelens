@@ -91,6 +91,8 @@ export function createReleaseConfidenceRequestHandler({
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
   incidentMemoryHandler = null,
+  // Optional S3 provider for retained verified outcomes in M2/M4.
+  retainedOutcomesProvider = null,
   analyze = runAnalysis,
   loadWorkflow = null,
   logger = console
@@ -106,6 +108,7 @@ export function createReleaseConfidenceRequestHandler({
       snapshotRepository,
       postmortemSearchAdapter,
       knowledgeRepository,
+      retainedOutcomesProvider,
       logger
     });
 
@@ -231,10 +234,18 @@ export function createReleaseConfidenceRequestHandler({
       }
 
       const analysis = analyze(snapshot, {
-        modules: ['M5'],
+        // S3 shares the same orchestrator run: it needs S1/S2 and must not
+        // trigger a second analysis.
+        modules: ['M5', 'S3'],
         precomputed: { M2: incidentMemory.result },
         ...(workflowState?.S1
-          ? { workflow: { S1: workflowState.S1, ...(workflowState.S2 ? { S2: workflowState.S2 } : {}) } }
+          ? {
+              workflow: {
+                S1: workflowState.S1,
+                ...(workflowState.S2 ? { S2: workflowState.S2 } : {}),
+                ...(workflowState.S3 ? { S3: workflowState.S3 } : {})
+              }
+            }
           : {})
       });
 
@@ -246,7 +257,11 @@ export function createReleaseConfidenceRequestHandler({
         ? {
             mitigation: modules.S1 || null,
             verification: modules.S2 || null,
-            mitigationAccess: workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false }
+            knowledge: modules.S3 || null,
+            mitigationAccess: {
+              ...(workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false }),
+              canRetain: Boolean(workflowState?.access?.canRetain ?? workflowState?.access?.canApprove)
+            }
           }
         : {};
 

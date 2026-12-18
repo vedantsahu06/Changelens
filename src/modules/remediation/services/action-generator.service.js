@@ -35,6 +35,11 @@ import {
 } from './historical-fix.service.js';
 
 import {
+  buildVerifiedOutcomeRefs,
+  buildVerifiedOutcomeByMechanism
+} from './verified-outcome.service.js';
+
+import {
   getMechanismLabel
 } from '../../incident-memory/index.js';
 
@@ -318,6 +323,47 @@ function reuseFixAction(reference, fix, change, owners) {
 }
 
 
+function verifiedOutcomeAction(reference, change, owners) {
+
+  const steps = [
+    `Review the verified outcome from ${reference.sourceIssueKey}: ${clip(reference.actionTitle, 220)}.`,
+    reference.lesson
+      ? `Apply the retained lesson: ${clip(reference.lesson, 240)}`
+      : null,
+    reference.completionCriteria
+      ? `Meet the same definition of done: ${clip(reference.completionCriteria, 220)}`
+      : null,
+    `Confirm it applies to ${change.key}: same failure mechanism and context.`
+  ].filter(Boolean);
+
+  return {
+    id: reference.actionId,
+    type: 'fix-reuse',
+    title: `Reuse the verified outcome from ${reference.sourceIssueKey}`,
+    description: `${reference.sourceIssueKey} verified "${clip(reference.actionTitle, 110)}" for ${(reference.sharedMechanisms.length > 0 ? reference.sharedMechanisms : reference.mechanisms).map(lowerLabel).join(', ') || 'the same failure mechanism'}.`,
+    steps,
+    completionCriteria: reference.completionCriteria
+      ? `${clip(reference.completionCriteria, 240)} (as verified for ${reference.sourceIssueKey}).`
+      : `The verified approach from ${reference.sourceIssueKey} is applied to ${change.key} and covered by a passing regression test.`,
+    expectedEvidence: reference.expectedEvidence
+      || `Evidence that the verified approach works for ${change.key}, like the proof used for ${reference.sourceIssueKey}.`,
+    mechanisms: reference.mechanisms,
+    basis: 'verified-outcome',
+    historicalBasis: [reference.sourceIssueKey],
+    evidenceRefs: [reference.evidenceRef],
+    entityIds: [`issue:${reference.sourceIssueKey}`],
+    verifiedOutcomeId: reference.id,
+    cautions: [
+      'Verified for an earlier change; confirm it fits this change before reusing it.',
+      ...(reference.cautions || [])
+    ],
+    status: STATUS.PROPOSED,
+    owner: owners.forChange()
+  };
+
+}
+
+
 function safeguardAction(mechanism, change, owners, historicalKeys) {
 
   const playbook = SAFEGUARD_PLAYBOOK[mechanism];
@@ -374,6 +420,11 @@ export function generateActions({ risks, m1, m2, change, historical }) {
 
   const references = fixCoverage.references;
 
+  // S3 retained verified outcomes, grouped by failure mechanism.
+  const verifiedOutcomes = buildVerifiedOutcomeRefs(m2);
+
+  const verifiedByMechanism = buildVerifiedOutcomeByMechanism(verifiedOutcomes);
+
   const recordKeysByMechanism = new Map();
 
   for (const match of data.historicalMatches || []) {
@@ -405,6 +456,21 @@ export function generateActions({ risks, m1, m2, change, historical }) {
         });
         ids.push(action.id);
       }
+
+      return ids;
+
+    }
+
+    const verified = (verifiedByMechanism.get(mechanism) || [])[0];
+
+    if (verified) {
+
+      const action = collector.add({
+        ...verifiedOutcomeAction(verified, change, owners),
+        mitigates: [riskId]
+      });
+
+      ids.push(action.id);
 
       return ids;
 
@@ -639,6 +705,48 @@ export function generateActions({ risks, m1, m2, change, historical }) {
           owner: owners.forChange(),
           mitigates: [risk.id]
         });
+
+        break;
+
+      }
+
+      case 'verified-outcome': {
+
+        for (const reference of verifiedOutcomes) {
+
+          if (reference.id && risk.outcomeIds?.length > 0 && !risk.outcomeIds.includes(reference.id)) {
+            continue;
+          }
+
+          collector.add({
+            ...verifiedOutcomeAction(reference, change, owners),
+            mitigates: [risk.id]
+          });
+
+        }
+
+        if (collector.list().filter(action => action.mitigates.includes(risk.id)).length === 0) {
+
+          collector.add({
+            id: 'M4:action:review-verified-outcomes',
+            type: 'investigation',
+            title: 'Review retained verified outcomes from earlier changes',
+            description: 'Knowledge Retention has verified outcomes that may apply to this change.',
+            steps: [
+              'Open the retained outcomes in the Knowledge Retention section.',
+              `Confirm which verified mitigation fits ${change.key}, or record why none applies.`
+            ],
+            completionCriteria: 'It is recorded whether a retained verified outcome applies to this change.',
+            expectedEvidence: 'Plan item or review note referencing the retained outcome.',
+            basis: 'verified-outcome',
+            evidenceRefs: [],
+            entityIds: risk.entityIds || [],
+            status: STATUS.PROPOSED,
+            owner: owners.forChange(),
+            mitigates: [risk.id]
+          });
+
+        }
 
         break;
 

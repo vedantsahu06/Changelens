@@ -18,14 +18,16 @@ const IDLE_STATE = {
   remediation: IDLE,
   releaseConfidence: IDLE,
   mitigation: { ...IDLE, access: NO_ACCESS },
-  verification: IDLE
+  verification: IDLE,
+  knowledge: IDLE
 };
 
 const LOADING_STATE = {
   remediation: LOADING,
   releaseConfidence: LOADING,
   mitigation: { ...LOADING, access: NO_ACCESS },
-  verification: LOADING
+  verification: LOADING,
+  knowledge: LOADING
 };
 
 
@@ -124,7 +126,14 @@ export function useReleaseAnalysis(snapshotId) {
         error: null
       };
 
-      next = { remediation, releaseConfidence, mitigation, verification };
+      // S3 — retained verified outcomes and lessons (same run).
+      const knowledge = {
+        status: remediation.status === 'ready' ? 'ready' : 'unavailable',
+        result: response?.knowledge?.module === 'S3' ? response.knowledge : null,
+        error: null
+      };
+
+      next = { remediation, releaseConfidence, mitigation, verification, knowledge };
 
       // Only complete answers are cached; a failure is retried next time.
       if (remediation.status === 'ready' && releaseConfidence.status === 'ready') {
@@ -145,7 +154,8 @@ export function useReleaseAnalysis(snapshotId) {
         remediation: { status: 'unavailable', result: null, error: 'Remediation planning is unavailable.' },
         releaseConfidence: { status: 'unavailable', result: null, error: 'Release readiness is unavailable.' },
         mitigation: { status: 'unavailable', result: null, access: NO_ACCESS, error: 'The mitigation plan is unavailable.' },
-        verification: { status: 'unavailable', result: null, error: 'Verification is unavailable.' }
+        verification: { status: 'unavailable', result: null, error: 'Verification is unavailable.' },
+        knowledge: { status: 'unavailable', result: null, error: 'Knowledge retention is unavailable.' }
       };
 
     }

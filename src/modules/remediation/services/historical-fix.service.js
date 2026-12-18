@@ -80,7 +80,10 @@ export function resolveTargetMechanisms(m2) {
       .filter(pattern => pattern.presentInChange)
       .map(pattern => pattern.id),
     ...(strategy.references || []).flatMap(reference => reference.coveredMechanisms || []),
-    ...(strategy.uncoveredMechanisms || [])
+    ...(strategy.uncoveredMechanisms || []),
+    // Mechanisms covered by S3 retained verified outcomes also belong to
+    // the change's remediation targets.
+    ...(data.verifiedOutcomes || []).flatMap(outcome => outcome.mechanisms || [])
   ]);
 
 }

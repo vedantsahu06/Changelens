@@ -49,6 +49,10 @@ import {
 } from './historical-fix.service.js';
 
 import {
+  buildVerifiedOutcomeRefs
+} from './verified-outcome.service.js';
+
+import {
   generateActions
 } from './action-generator.service.js';
 
@@ -492,6 +496,10 @@ export function analyzeRemediation({
 
   const historical = evaluateHistoricalFixes(m2);
 
+  // S3 retained verified outcomes (already ranked and permission-filtered
+  // by M2) inform the plan and strategies.
+  const verifiedOutcomes = buildVerifiedOutcomeRefs(m2);
+
 
   // 4-5. Actions, priorities and risk coverage.
 
@@ -645,6 +653,22 @@ export function analyzeRemediation({
       strategyRationale: strategyComparison.rationale,
 
       historicalFixes: historical.fixes,
+
+      verifiedOutcomes: verifiedOutcomes.map(outcome => ({
+        id: outcome.id,
+        actionId: outcome.actionId,
+        sourceIssueKey: outcome.sourceIssueKey,
+        actionTitle: outcome.actionTitle,
+        lesson: outcome.lesson,
+        completionCriteria: outcome.completionCriteria,
+        mechanisms: outcome.mechanisms,
+        sharedMechanisms: outcome.sharedMechanisms,
+        relevanceScore: outcome.relevanceScore,
+        relevanceTier: outcome.relevanceTier,
+        confidence: outcome.confidence,
+        evidenceRef: outcome.evidenceRef,
+        provenance: outcome.provenance
+      })),
 
       approachesToAvoid: historical.avoid,
 

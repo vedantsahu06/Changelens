@@ -36,6 +36,9 @@ modules:
     - key: rovo-verify-handler
       handler: index.getVerificationStatusForRovo
 
+    - key: rovo-know-handler
+      handler: index.getRetainedKnowledgeForRovo
+
   rovo:agent:
     - key: changelens-agent
       name: ChangeLens
@@ -53,6 +56,7 @@ modules:
         - Is this change ready to release?
         - How is the mitigation plan going?
         - Is the mitigation work verified?
+        - What verified outcomes can we reuse from earlier changes?
       actions:
         - discover-engineering-context
         - analyze-blast-radius
@@ -62,6 +66,7 @@ modules:
         - get-mitigation-plan
         - track-mitigation-work
         - get-verification-status
+        - get-retained-knowledge
 
   action:
     - key: analyze-blast-radius
@@ -189,6 +194,22 @@ modules:
         verified (ChangeLens S2): outstanding checks, failed or stale
         verifications and why, proof, and verified versus unresolved
         risks. Read only.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: get-retained-knowledge
+      name: Get retained knowledge
+      function: rovo-know-handler
+      actionVerb: GET
+      description: >
+        Read verified mitigation outcomes retained for future changes
+        (ChangeLens S3): outcomes signed off for this change, verified
+        outcomes awaiting sign-off, retained lessons, and retained
+        outcomes from earlier changes that relate to this one. Read only.
       inputs:
         issueKey:
           title: Jira Issue Key

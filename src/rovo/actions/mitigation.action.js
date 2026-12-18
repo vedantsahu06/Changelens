@@ -21,11 +21,12 @@ import {
   jiraClient
 } from '../../modules/mitigation-management/runtime';
 
-// Approved plan (S1) plus its verification (S2): the one workflow
-// loader every analysis uses.
+// Approved plan (S1), verification (S2) and retained knowledge (S3): the
+// one workflow loader every analysis uses.
 import {
-  workflowLoader
-} from '../../modules/verification/runtime';
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../../modules/knowledge-retention/runtime';
 
 import {
   createMitigationRequestHandler
@@ -54,6 +55,7 @@ export const getMitigationPlanForRovo =
     snapshotRepository,
     contextDiscoveryService,
     postmortemSearchAdapter,
+    retainedOutcomesProvider,
     loadWorkflow: workflowLoader
   });
 
@@ -71,6 +73,7 @@ export const trackMitigationWorkForRovo =
       analyzeChange: createReleaseConfidenceRequestHandler({
         snapshotRepository,
         postmortemSearchAdapter,
+        retainedOutcomesProvider,
         loadWorkflow: workflowLoader
       })
     })

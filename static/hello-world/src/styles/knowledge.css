@@ -1,0 +1,76 @@
+/* S3 — Knowledge Retention (card, items, shared outcomes, evidence) */
+
+
+.cl-knowledge-form {
+  gap: 8px;
+}
+
+.cl-knowledge-form .cl-textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.4;
+}
+
+.cl-knowledge-form .cl-verify-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cl-knowledge-form .cl-verify-confirm input {
+  margin-top: 2px;
+}
+
+.cl-knowledge-retained {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  padding: 8px 10px;
+
+  border-left: 3px solid var(--cl-success);
+  border-radius: 4px;
+
+  font-size: 12px;
+
+  background: var(--cl-surface-hover);
+}
+
+.cl-knowledge-lesson {
+  margin: 0;
+
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-knowledge-shared-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.cl-knowledge-shared-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  padding: 8px 10px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 4px;
+
+  font-size: 12px;
+}
+
+.cl-knowledge-shared-item .cl-tracker-text {
+  margin: 0;
+}

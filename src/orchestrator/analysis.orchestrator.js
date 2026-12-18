@@ -79,6 +79,10 @@ import {
   analyzeVerification
 } from '../modules/verification/index.js';
 
+import {
+  analyzeKnowledgeRetention
+} from '../modules/knowledge-retention/index.js';
+
 
 export const ANALYSIS_SCHEMA_VERSION = '1.0.0';
 
@@ -106,7 +110,9 @@ export const DEFAULT_ANALYZERS = Object.freeze({
   // S1 tracks the approved mitigation plan (workflow module).
   S1: analyzeMitigationManagement,
   // S2 verifies the outcome of the plan's finished work (workflow module).
-  S2: analyzeVerification
+  S2: analyzeVerification,
+  // S3 retains verified outcomes and post-release lessons (workflow module).
+  S3: analyzeKnowledgeRetention
 });
 
 

@@ -20,7 +20,8 @@ export function buildGraphOverlay({
   change,
   matches,
   postmortems,
-  patterns
+  patterns,
+  verifiedOutcomes = []
 }) {
 
   const overlay = {
@@ -154,6 +155,27 @@ export function buildGraphOverlay({
     highlight(postmortem.nodeId, {
       kind: 'postmortem',
       label: 'Relevant postmortem'
+    });
+
+  }
+
+
+  // S3 verified outcomes from earlier changes are connections to retained
+  // knowledge, highlighted only when the source issue is already in the
+  // graph (the graph is never extended with invented nodes).
+  for (const outcome of verifiedOutcomes) {
+
+    const nodeId = outcome.sourceIssueKey ? `issue:${outcome.sourceIssueKey}` : null;
+
+    if (!nodeId || !nodeIds.has(nodeId)) continue;
+
+    if (highlighted.has(nodeId)) continue;
+
+    highlight(nodeId, {
+      kind: 'retained-knowledge',
+      label: 'Retained verified outcome from an earlier change',
+      outcomeId: outcome.id,
+      relevanceScore: outcome.relevanceScore
     });
 
   }

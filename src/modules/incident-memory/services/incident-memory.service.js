@@ -86,6 +86,10 @@ import {
   buildGraphOverlay
 } from './graph-overlay.service.js';
 
+import {
+  buildVerifiedOutcomeReport
+} from './verified-outcome-memory.service.js';
+
 
 
 export const INCIDENT_MEMORY_MODULE_ID = 'M2';
@@ -220,7 +224,8 @@ function buildSummary({
   coverage,
   prevention,
   strategy,
-  recurrences
+  recurrences,
+  verifiedOutcomes = []
 }) {
 
   const highestOf = list => [...list]
@@ -389,6 +394,10 @@ function buildSummary({
 
     resolutionStrategy: strategy.mode,
 
+    verifiedOutcomes: verifiedOutcomes.length,
+
+    verifiedOutcomesStrong: verifiedOutcomes.filter(outcome => outcome.relevanceTier === 'strong').length,
+
     findingCount: findings.length
 
   };
@@ -446,7 +455,11 @@ export function analyzeIncidentMemory({
   snapshotId,
   supplementalDocuments = [],
   supplementalSearch = null,
-  weights = null
+  weights = null,
+  // S3 — Knowledge Retention: verified outcomes already filtered for the
+  // current user's Jira access by the S3 loader (never from the client).
+  retainedOutcomes = [],
+  retentionInfo = null
 } = {}) {
 
   const startedAt = Date.now();
@@ -544,10 +557,34 @@ export function analyzeIncidentMemory({
     strategy
   });
 
+  // Verified outcomes retained by S3 (permission-filtered before this
+  // pure analysis). They are kept apart from historical Jira records so
+  // provenance is always explicit.
+  const verifiedOutcomeReport = buildVerifiedOutcomeReport({
+    snapshot,
+    retainedOutcomes
+  });
+
 
   // 8. Evidence, findings and graph overlay.
 
   const evidence = buildEvidence(matches, postmortems);
+
+  for (const outcome of verifiedOutcomeReport.outcomes) {
+    evidence.push({
+      id: outcome.evidenceRef,
+      type: 'VERIFIED_OUTCOME',
+      sources: ['knowledgeRetention'],
+      reference: outcome.id,
+      nodeId: `issue:${outcome.sourceIssueKey}`,
+      title: outcome.actionTitle,
+      relationship: 'VERIFIED_OUTCOME',
+      provenance: outcome.provenance,
+      relevanceScore: outcome.relevanceScore,
+      reasons: outcome.reasons,
+      cautions: outcome.cautions
+    });
+  }
 
   const findings = buildFindings({
     change,
@@ -559,12 +596,32 @@ export function analyzeIncidentMemory({
     preventionChecks: prevention.checks
   });
 
+  if (verifiedOutcomeReport.outcomes.length > 0) {
+    const graphNodeIds = new Set((snapshot?.graph?.nodes || []).map(node => node.id));
+    findings.push({
+      id: 'M2:verified-outcomes',
+      category: 'verified-outcome',
+      title: `${count(verifiedOutcomeReport.outcomes.length, 'retained verified outcome')} from earlier changes ${verifiedOutcomeReport.outcomes.length === 1 ? 'is' : 'are'} relevant`,
+      severity: 'informational',
+      description: verifiedOutcomeReport.outcomes
+        .slice(0, 4)
+        .map(outcome => `${outcome.sourceIssueKey}: ${outcome.actionTitle}${outcome.lesson ? ` — ${outcome.lesson}` : ''}`)
+        .join('; '),
+      recommendation: 'Review these verified outcomes as candidates to reuse or adapt; confirm they fit this change before relying on them.',
+      evidenceRefs: verifiedOutcomeReport.outcomes.map(outcome => outcome.evidenceRef),
+      graphNodeIds: verifiedOutcomeReport.outcomes
+        .map(outcome => `issue:${outcome.sourceIssueKey}`)
+        .filter(nodeId => graphNodeIds.has(nodeId))
+    });
+  }
+
   const { overlay, unresolvedNodeIds } = buildGraphOverlay({
     graph: snapshot.graph,
     change,
     matches,
     postmortems,
-    patterns
+    patterns,
+    verifiedOutcomes: verifiedOutcomeReport.outcomes
   });
 
 
@@ -610,6 +667,22 @@ export function analyzeIncidentMemory({
     'Semantic similarity uses TF-IDF over words, phrases and synonyms; embedding-based semantic search is not available.'
   );
 
+  // S3 — Knowledge Retention integration. Only reported when a retention
+  // provider was consulted, so analyses without S3 stay unchanged.
+  if (retentionInfo?.checked) {
+    for (const warning of retentionInfo.warnings || []) {
+      limitations.push(
+        typeof warning === 'string' ? warning : warning?.message || 'Retained verified outcomes could not be loaded.'
+      );
+    }
+    if (retentionInfo.hiddenCount > 0) {
+      limitations.push('Some retained outcomes come from changes you cannot open and were not considered.');
+    }
+    limitations.push(
+      'Retained verified outcomes come from ChangeLens Knowledge Retention; their relevance is inferred and is evidence to consider, not proof they apply to this change.'
+    );
+  }
+
 
   // 9. Contract-compliant result.
 
@@ -631,7 +704,8 @@ export function analyzeIncidentMemory({
       coverage,
       prevention,
       strategy,
-      recurrences
+      recurrences,
+      verifiedOutcomes: verifiedOutcomeReport.outcomes
     }),
 
     findings,
@@ -692,6 +766,12 @@ export function analyzeIncidentMemory({
 
       // Kept for backward compatibility with earlier consumers.
       resolutionRelationships: knowledge.relationships,
+
+      // S3 retained verified outcomes relevant to this change, with their
+      // provenance (source change, verification, sign-off).
+      verifiedOutcomes: verifiedOutcomeReport.outcomes,
+
+      verifiedOutcomesIgnored: verifiedOutcomeReport.ignored,
 
       sourceCoverage: {
         ...coverage.sources,

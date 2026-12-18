@@ -83,7 +83,8 @@ const BASIS_WORDING = {
   inferred: 'Based on similarity, not on a Jira link',
   potential: 'Based on a possible, unconfirmed impact',
   playbook: 'Based on general engineering practice for this failure mode',
-  containment: 'Limits impact; does not remove the cause'
+  containment: 'Limits impact; does not remove the cause',
+  'verified-outcome': 'Based on a verified outcome retained from an earlier change (confirm it fits this change)'
 };
 
 

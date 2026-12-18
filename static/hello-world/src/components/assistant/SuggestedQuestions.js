@@ -102,6 +102,20 @@ const QUESTIONS = [
   },
 
   {
+    id: 'knowledge',
+
+    category: 'Knowledge Retention',
+
+    question:
+      'What verified outcomes can we reuse from earlier changes?',
+
+    description:
+      'Read retained verified outcomes and lessons that relate to this change.',
+
+    module: 'S3'
+  },
+
+  {
     id: 'limitations',
 
     category: 'Evidence Quality',

@@ -19,6 +19,7 @@ import RemediationEvidence from './RemediationEvidence';
 import ReleaseConfidenceEvidence from './ReleaseConfidenceEvidence';
 import MitigationEvidence from './MitigationEvidence';
 import VerificationEvidence from './VerificationEvidence';
+import KnowledgeRetentionEvidence from './KnowledgeRetentionEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
 import GovernanceView from './governance/GovernanceView';
@@ -38,6 +39,10 @@ import {
 import {
   describeVerification
 } from '../../utils/verificationSelectors';
+
+import {
+  describeKnowledge
+} from '../../utils/knowledgeSelectors';
 
 import '../../styles/evidence.css';
 
@@ -152,7 +157,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification) {
+function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge) {
 
   const context = snapshot?.context || {};
 
@@ -403,6 +408,29 @@ function createCategories(snapshot, incidentMemory, remediation, releaseConfiden
     },
 
     {
+      id: 'knowledge',
+
+      icon: 'knowledge',
+
+      title: 'Knowledge Retention',
+
+      subtitle: describeKnowledge(knowledge, mitigation),
+
+      component: KnowledgeRetentionEvidence,
+
+      searchTerms:
+        'knowledge retention s3 verified outcomes lessons retained reuse mitigation verification sign-off provenance',
+
+      searchData: knowledge?.result
+        ? [
+            knowledge.result.data?.items,
+            knowledge.result.data?.needsReview,
+            knowledge.result.data?.outcomes
+          ]
+        : []
+    },
+
+    {
       id: 'release',
 
       icon: 'release',
@@ -457,6 +485,7 @@ export default function EvidenceTab({
   releaseConfidence,
   mitigation,
   verification,
+  knowledge,
   focusRequest
 }) {
 
@@ -479,8 +508,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification),
-    [snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification]
+    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge),
+    [snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge]
   );
 
 
@@ -818,6 +847,7 @@ export default function EvidenceTab({
                 releaseConfidence={releaseConfidence}
                 mitigation={mitigation}
                 verification={verification}
+                knowledge={knowledge}
               />
 
             )}

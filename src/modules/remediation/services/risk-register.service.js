@@ -338,6 +338,21 @@ function collectIncidentMemoryRisks(m2, risks) {
         break;
       }
 
+      case 'verified-outcome': {
+        // Retained verified outcomes from S3 are opportunities to reuse a
+        // proven mitigation, not a failure. They are kept as low risks so
+        // the plan includes a concrete action to review and reuse them.
+        risks.push({
+          ...base,
+          id: 'M4:risk:verified-outcome',
+          category: 'verified-outcome',
+          severity: 'low',
+          mechanisms: unique((data.verifiedOutcomes || []).flatMap(outcome => outcome.mechanisms || [])),
+          outcomeIds: (data.verifiedOutcomes || []).map(outcome => outcome.id)
+        });
+        break;
+      }
+
       case 'downstream-risk':
       case 'open-related-bug': {
         const key = finding.id.replace(/^M2:(downstream-risk|open-related-bug):/, '');

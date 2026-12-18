@@ -14,6 +14,8 @@ import MitigationPlanCard from '../mitigation/MitigationPlanCard';
 
 import VerificationCard from '../verification/VerificationCard';
 
+import KnowledgeRetentionCard from '../knowledge/KnowledgeRetentionCard';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -40,6 +42,7 @@ export default function OverviewTab({
   releaseConfidence,
   mitigation,
   verification,
+  knowledge,
   onAnalysisChanged,
   onTabChange,
   onExploreEvidence
@@ -211,6 +214,21 @@ export default function OverviewTab({
         onChanged={onAnalysisChanged}
 
         onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'verification', evidenceIds: [] })}
+
+      />
+
+
+      {/* S3 — retain verified outcomes and post-release lessons. */}
+
+      <KnowledgeRetentionCard
+
+        knowledge={knowledge}
+
+        mitigation={mitigation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'knowledge', evidenceIds: [] })}
 
       />
 

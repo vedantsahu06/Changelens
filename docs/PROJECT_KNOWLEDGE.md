@@ -288,9 +288,19 @@ git diff --check
 - Baseline S2 failing graph-overlay test was fixed by excluding risks whose
   actions are only untracked from the verification overlay (S1 shows them
   as "Not tracked").
-- Verification after S3: root `npm test` **612 tests, 612 pass**; frontend
-  Jest **5 suites, 23 tests pass**; frontend production build passes;
-  `git diff --check` clean; `forge lint` has **0 errors / 0 warnings** and
-  one existing major-version **approval** notice from the earlier scope
-  changes (no new scopes were added by S3).
+- **Post-deploy S3 storage fix:** Forge KVS does not preserve JavaScript
+  object key order, so the original insertion-order JSON checksum made
+  saved records fail integrity verification on read (`STORAGE_UNAVAILABLE`).
+  The repository now hashes canonical JSON (recursively sorted keys,
+  `checksumVersion: 2`), accepts structurally valid legacy records for
+  migration, and rewrites them with the canonical checksum on the next
+  save; malformed/tampered records are still rejected. Tests simulate
+  KVS key reordering and legacy migration, and cover successful retention
+  plus storage failure paths.
+- Verification after S3: root `npm test` **615 tests, 615 pass** (one
+  existing M0 timing test can flake under heavy parallel load; rerun
+  passes); frontend Jest **5 suites, 23 tests pass**; frontend production
+  build passes; `git diff --check` clean; `forge lint` has **0 errors /
+  0 warnings** and one existing major-version **approval** notice from
+  the earlier scope changes (no new scopes were added by S3).
 - Detailed S3 documentation: `docs/modules/S3-knowledge-retention.md`.

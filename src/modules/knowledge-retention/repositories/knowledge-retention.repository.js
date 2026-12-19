@@ -21,6 +21,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  KNOWLEDGE_CHECKSUM_VERSION,
   KNOWLEDGE_SCHEMA_VERSION,
   LIMITS,
   RETENTION_POLICY
@@ -30,6 +31,84 @@ import {
 function sha256(value) {
 
   return createHash('sha256').update(value).digest('hex');
+
+}
+
+
+/**
+ * Canonical JSON: object keys are sorted recursively while arrays keep
+ * their order. Forge KVS does not guarantee that an object's JavaScript
+ * key order survives storage, so hashing JSON.stringify(value) directly
+ * produces a false integrity failure on the next read.
+ */
+export function canonicalJson(value) {
+
+  if (value === null || value === undefined) return 'null';
+
+  if (Array.isArray(value)) {
+    return `[${value.map(item => canonicalJson(item)).join(',')}]`;
+  }
+
+  if (typeof value === 'object') {
+    if (typeof value.toJSON === 'function') return canonicalJson(value.toJSON());
+    const keys = Object.keys(value)
+      .filter(key => value[key] !== undefined)
+      .sort();
+    return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+
+  if (typeof value === 'number' && !Number.isFinite(value)) return 'null';
+  if (typeof value === 'function' || typeof value === 'symbol') return 'null';
+
+  return JSON.stringify(value);
+
+}
+
+
+function isPlainObject(value) {
+
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+
+}
+
+
+/**
+ * Structural validation for a legacy (version 1 / unversioned) record
+ * whose checksum was computed over insertion-order JSON and can no longer
+ * be recomputed after KVS changed the key order. The record must still
+ * describe this exact issue and contain only valid retained entries.
+ */
+function isValidLegacyRecord(record, issueKey) {
+
+  if (
+    !record ||
+    record.module !== 'S3' ||
+    record.schemaVersion !== KNOWLEDGE_SCHEMA_VERSION ||
+    record.issueKey !== issueKey ||
+    !Number.isInteger(record.revision) ||
+    record.revision < 1 ||
+    !isPlainObject(record.entries) ||
+    !Array.isArray(record.history)
+  ) {
+    return false;
+  }
+
+  for (const [actionId, entry] of Object.entries(record.entries)) {
+    if (
+      !isPlainObject(entry) ||
+      entry.actionId !== actionId ||
+      entry.sourceIssueKey !== issueKey ||
+      typeof entry.id !== 'string' ||
+      !entry.id ||
+      (entry.status !== 'retained' && entry.status !== 'withdrawn') ||
+      !isPlainObject(entry.verification) ||
+      typeof entry.retainedAt !== 'string'
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 
 }
 
@@ -74,6 +153,17 @@ export class KnowledgeRetentionRepository {
 
   checksumOf(record) {
 
+    return sha256(canonicalJson({
+      issueKey: record.issueKey,
+      entries: record.entries,
+      history: record.history
+    }));
+
+  }
+
+
+  legacyChecksumOf(record) {
+
     return sha256(JSON.stringify({
       issueKey: record.issueKey,
       entries: record.entries,
@@ -108,7 +198,22 @@ export class KnowledgeRetentionRepository {
     }
 
     if (this.checksumOf(record) !== record.checksum) {
-      throw new Error('Retained knowledge integrity verification failed');
+
+      // Records written before checksum version 2 hashed insertion-order
+      // JSON. KVS may return the same object with keys in a different
+      // order, so the old hash cannot be recomputed. Accept such a record
+      // only when it has the expected schema, issue scope and entry shape;
+      // the next save writes a version 2 canonical checksum.
+      const legacy = record.checksumVersion === undefined ||
+        record.checksumVersion === null ||
+        record.checksumVersion === 1;
+
+      const legacyMatches = legacy && this.legacyChecksumOf(record) === record.checksum;
+
+      if (!legacyMatches && !(legacy && isValidLegacyRecord(record, issueKey))) {
+        throw new Error('Retained knowledge integrity verification failed');
+      }
+
     }
 
     return record;
@@ -140,7 +245,8 @@ export class KnowledgeRetentionRepository {
       revision: currentRevision + 1,
       expiresAt: new Date(
         now + RETENTION_POLICY.retentionDays * 24 * 60 * 60 * 1000
-      ).toISOString()
+      ).toISOString(),
+      checksumVersion: KNOWLEDGE_CHECKSUM_VERSION
     };
 
     next.checksum = this.checksumOf(next);

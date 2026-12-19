@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 import {
   createIncidentMemoryRequestHandler
@@ -76,6 +77,36 @@ function snapshotForAnotherIssue(issueKey = 'PAY-20') {
       }
     }
   };
+
+}
+
+
+function reorderKeysDeep(value) {
+
+  if (Array.isArray(value)) return value.map(reorderKeysDeep);
+
+  if (value && typeof value === 'object') {
+    const next = {};
+    for (const key of Object.keys(value).sort().reverse()) {
+      next[key] = reorderKeysDeep(value[key]);
+    }
+    return next;
+  }
+
+  return value;
+
+}
+
+
+function legacyChecksum(record) {
+
+  return createHash('sha256')
+    .update(JSON.stringify({
+      issueKey: record.issueKey,
+      entries: record.entries,
+      history: record.history
+    }))
+    .digest('hex');
 
 }
 
@@ -213,6 +244,99 @@ test('Withdraw needs a reason, checks the revision and keeps the audit entry', a
 });
 
 
+test('Sign-off succeeds when Forge KVS returns keys in a different order, and migrates legacy records', async () => {
+
+  const h = await setup({ tracked: 2 });
+  const [first, second] = h.actions;
+  await h.call({ operation: 'verify', actionId: first, outcome: 'verified', criteriaConfirmed: true, proofs: PROOF, revision: 0 });
+  await h.call({ operation: 'verify', actionId: second, outcome: 'verified', criteriaConfirmed: true, proofs: PROOF, revision: 1 });
+
+  // Store a legacy S3 record (old insertion-order checksum, no checksumVersion)
+  // the way Forge KVS returns it: with object keys reordered.
+  const issueKey = 'PAY-10';
+  const legacy = {
+    module: 'S3',
+    schemaVersion: 1,
+    issueKey,
+    entries: {},
+    history: [],
+    createdAt: '2026-12-12T09:00:00.000Z',
+    updatedAt: '2026-12-12T09:00:00.000Z',
+    revision: 1,
+    expiresAt: '2027-12-12T09:00:00.000Z'
+  };
+  legacy.checksum = legacyChecksum(legacy);
+  h.storage.values.set(h.knowledgeRepository.recordKey(issueKey), reorderKeysDeep(legacy));
+
+  // The loader reads the legacy record instead of reporting STORAGE_UNAVAILABLE.
+  const state = await h.workflowLoader('PAY-10');
+  assert.equal(state.S3.storageAvailable, true);
+  assert.equal(state.S3.record.revision, 1);
+
+  const retained = await h.callKnowledge({
+    operation: 'retain',
+    actionId: first,
+    lesson: 'Keep retries idempotent.',
+    signOff: true,
+    revision: 1
+  });
+  assert.equal(retained.success, true, JSON.stringify(retained.error));
+  assert.equal(retained.revision, 2);
+
+  const stored = await h.knowledgeRepository.get(issueKey);
+  assert.equal(stored.checksumVersion, 2);
+  assert.equal(stored.entries[first].lesson, 'Keep retries idempotent.');
+
+  // Re-save and reload through a KVS that reorders keys: still valid.
+  const reordered = reorderKeysDeep(stored);
+  h.storage.values.set(h.knowledgeRepository.recordKey(issueKey), reordered);
+  assert.equal((await h.knowledgeRepository.get(issueKey)).revision, 2);
+
+  const analysis = await h.analysis();
+  assert.equal(analysis.modules.S3.summary.counts.retained, 1);
+  assert.equal(analysis.modules.S3.summary.counts.verified, 2);
+
+  // Simulate the legacy record again and repeat the exact same retain:
+  // the idempotent path still upgrades it to checksum version 2.
+  const again = {
+    module: 'S3',
+    schemaVersion: 1,
+    issueKey,
+    entries: stored.entries,
+    history: stored.history,
+    createdAt: stored.createdAt,
+    updatedAt: stored.updatedAt,
+    revision: 2,
+    expiresAt: stored.expiresAt
+  };
+  again.checksum = legacyChecksum(again);
+  h.storage.values.set(h.knowledgeRepository.recordKey(issueKey), reorderKeysDeep(again));
+
+  const repeated = await h.callKnowledge({
+    operation: 'retain',
+    actionId: first,
+    lesson: 'Keep retries idempotent.',
+    signOff: true,
+    revision: 2
+  });
+  assert.equal(repeated.success, true, JSON.stringify(repeated.error));
+  assert.equal(repeated.alreadyRetained, true);
+  assert.equal((await h.knowledgeRepository.get(issueKey)).checksumVersion, 2);
+
+  // Retain the second outcome too: persistent record with both entries.
+  const secondRetained = await h.callKnowledge({
+    operation: 'retain',
+    actionId: second,
+    signOff: true,
+    revision: repeated.revision
+  });
+  assert.equal(secondRetained.success, true, JSON.stringify(secondRetained.error));
+  const finalRecord = await h.knowledgeRepository.get(issueKey);
+  assert.equal(Object.keys(finalRecord.entries).length, 2);
+  assert.equal(finalRecord.checksumVersion, 2);
+});
+
+
 test('Storage problems change nothing and never expose internal errors', async () => {
 
   const h = await setup({ tracked: 1 });
@@ -221,12 +345,14 @@ test('Storage problems change nothing and never expose internal errors', async (
 
   h.knowledgeRepository.save = async () => { throw new Error('secret storage detail'); };
   const failed = await h.callKnowledge({ operation: 'retain', actionId, signOff: true, revision: 0 });
+  assert.equal(failed.success, false);
   assert.equal(failed.error.code, 'OPERATION_FAILED');
   assert.doesNotMatch(failed.error.message, /secret/);
 
   const originalGet = h.knowledgeRepository.get.bind(h.knowledgeRepository);
   h.knowledgeRepository.get = async () => { throw new Error('kvs down'); };
   const unavailable = await h.callKnowledge({ operation: 'retain', actionId, signOff: true, revision: 0 });
+  assert.equal(unavailable.success, false);
   assert.equal(unavailable.error.code, 'STORAGE_UNAVAILABLE');
   h.knowledgeRepository.get = originalGet;
 

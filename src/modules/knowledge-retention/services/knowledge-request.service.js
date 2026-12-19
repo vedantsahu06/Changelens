@@ -22,6 +22,7 @@
  */
 
 import {
+  KNOWLEDGE_CHECKSUM_VERSION,
   KNOWLEDGE_RETENTION_VERSION,
   LIMITS,
   RETENTION_STATES
@@ -230,6 +231,23 @@ export function createKnowledgeRetentionRequestHandler({
     const result = applyRetain(next, entry, { actor, nowIso });
 
     if (!result.changed) {
+
+      // If the record was read through the legacy checksum path, rewrite
+      // it with the canonical checksum so future reads verify normally.
+      if (record && record.checksumVersion !== KNOWLEDGE_CHECKSUM_VERSION) {
+        const migrated = await save(issueKey, result.record, currentRevision);
+        if (!migrated.saved) return migrated.response;
+        return {
+          success: true,
+          module: 'S3',
+          revision: migrated.record.revision,
+          actionId: item.actionId,
+          outcomeId: result.entry.id,
+          alreadyRetained: true,
+          message: `"${item.title}" is already retained for future changes.`
+        };
+      }
+
       return {
         success: true,
         module: 'S3',

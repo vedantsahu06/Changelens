@@ -66,7 +66,12 @@ deleted.
 * **Shared store, permission-aware reads.** One KVS record per source
   issue (`knowledge:retention:record:<sha256>`), plus a bounded index.
   Every record has a `revision`, `expiresAt` (365-day retention policy),
-  SHA-256 checksum over entries and history, and a 230 KB cap.
+  SHA-256 checksum over canonical JSON (sorted object keys; `checksumVersion: 2`)
+  of entries and history, and a 230 KB cap. Canonical JSON is required
+  because Forge KVS does not guarantee JavaScript object key order survives
+  storage. Legacy version-1 records are accepted only after schema/scope
+  validation and are rewritten with the canonical checksum on the next
+  save; tampered version-2 records are still rejected.
 * **Access filtering.** Before shared outcomes are returned for a change,
   the loader calls Jira `fetchWork` as the current user for every source
   issue; issues absent from the response are hidden entirely (fail closed
@@ -150,11 +155,12 @@ The combined loader is used by the panel resolvers and Rovo actions.
 ## Tests
 
 * `tests/knowledge-retention.test.mjs`: model, repository integrity and
-  revisions, permission-aware loader, analyzer contract, needs-review
+  revisions, canonical checksum under KVS key reordering, legacy record
+  migration, permission-aware loader, analyzer contract, needs-review
   after verification changes, shared outcome relevance and filtering.
 * `tests/knowledge-retention-integration.test.mjs`: request handler
-  validation and idempotency, release response, M2/M4 ingestion and
-  provenance, M4 strategy, Rovo serializer/action, manifest/prompt, panel
-  selectors.
+  validation and idempotency, KVS key-reorder sign-off and legacy
+  migration, release response, M2/M4 ingestion and provenance, M4
+  strategy, Rovo serializer/action, manifest/prompt, panel selectors.
 * `tests/helpers/s3-fixture.mjs`: approved plan + Jira work + S2
   verification + S3 repository/loader/handler fixture.

@@ -17,6 +17,11 @@ export const KNOWLEDGE_RETENTION_RULE_SET = 's3-knowledge-retention-v1';
 
 export const KNOWLEDGE_SCHEMA_VERSION = 1;
 
+// Version of the record checksum scheme. Version 2 hashes canonical JSON
+// (object keys sorted recursively), so the checksum stays valid when Forge
+// KVS returns an object with its keys in a different order.
+export const KNOWLEDGE_CHECKSUM_VERSION = 2;
+
 
 /**
  * Lifecycle state of one retained outcome record.

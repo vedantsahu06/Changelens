@@ -5,6 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 import {
   KnowledgeRetentionRepository
@@ -124,6 +125,39 @@ function seedEntry(overrides = {}) {
   };
 
   return entry;
+
+}
+
+
+/**
+ * Simulates Forge KVS not preserving JavaScript object insertion order:
+ * every stored object is returned with its keys reversed/moved.
+ */
+export function reorderKeysDeep(value) {
+
+  if (Array.isArray(value)) return value.map(reorderKeysDeep);
+
+  if (value && typeof value === 'object') {
+    const sorted = Object.keys(value).sort().reverse();
+    const next = {};
+    for (const key of sorted) next[key] = reorderKeysDeep(value[key]);
+    return next;
+  }
+
+  return value;
+
+}
+
+
+function legacyChecksum(record) {
+
+  return createHash('sha256')
+    .update(JSON.stringify({
+      issueKey: record.issueKey,
+      entries: record.entries,
+      history: record.history
+    }))
+    .digest('hex');
 
 }
 
@@ -312,6 +346,113 @@ test('Repository: revisions, checksums, expiry and index', async () => {
   // Corrupted records are skipped when listing, never trusted.
   storage.values.set(key, { ...stored, checksum: 'bad' });
   assert.deepEqual(await repository.listActiveRecords(), []);
+});
+
+
+test('Repository: canonical checksums survive KVS reordering object keys', async () => {
+
+  const inner = memoryStorage();
+
+  // KVS that reorders every object's keys on save and on read.
+  const storage = {
+    values: inner.values,
+    async get(key) {
+      const value = await inner.get(key);
+      return value === undefined ? undefined : reorderKeysDeep(value);
+    },
+    async set(key, value) {
+      await inner.set(key, reorderKeysDeep(value));
+    }
+  };
+
+  const repository = new KnowledgeRetentionRepository({ storage });
+  const issueKey = 'PAY-10';
+  const nowIso = '2026-12-12T10:00:00.000Z';
+  const first = seedEntry({ issueKey, retainedAt: nowIso });
+  const second = seedEntry({ issueKey, actionId: 'M4:action:test:timeout', retainedAt: nowIso });
+
+  const base = applyRetain(emptyRecord(issueKey, nowIso), first, {
+    actor: { accountId: 'user-1', displayName: 'Riley' },
+    nowIso
+  });
+
+  const saved = await repository.save(issueKey, base.record, 0);
+  assert.equal(saved.saved, true);
+  assert.equal(saved.record.checksumVersion, 2);
+
+  const loaded = await repository.get(issueKey);
+  assert.ok(loaded);
+  assert.equal(loaded.entries[first.actionId].actionTitle, 'Retry policy test');
+
+  // A second sign-off updates and re-saves the record; it still verifies.
+  const updatedRecord = applyRetain(loaded, second, {
+    actor: { accountId: 'user-1', displayName: 'Riley' },
+    nowIso
+  });
+  const savedAgain = await repository.save(issueKey, updatedRecord.record, 1);
+  assert.equal(savedAgain.saved, true);
+  assert.equal(savedAgain.record.revision, 2);
+
+  const reloaded = await repository.get(issueKey);
+  assert.equal(Object.keys(reloaded.entries).length, 2);
+});
+
+
+test('Repository: legacy insertion-order records are accepted safely and migrated on save', async () => {
+
+  const inner = memoryStorage();
+  const storage = {
+    values: inner.values,
+    async get(key) {
+      const value = await inner.get(key);
+      return value === undefined ? undefined : reorderKeysDeep(value);
+    },
+    async set(key, value) {
+      await inner.set(key, reorderKeysDeep(value));
+    }
+  };
+
+  const repository = new KnowledgeRetentionRepository({ storage });
+  const issueKey = 'PAY-10';
+  const nowIso = '2026-12-12T10:00:00.000Z';
+  const entry = seedEntry({ issueKey, retainedAt: nowIso });
+
+  const base = applyRetain(emptyRecord(issueKey, nowIso), entry, {
+    actor: { accountId: 'user-1', displayName: 'Riley' },
+    nowIso
+  }).record;
+
+  // Simulates a record written by the previous checksum scheme.
+  const legacy = {
+    ...base,
+    module: 'S3',
+    schemaVersion: 1,
+    issueKey,
+    revision: 1,
+    expiresAt: '2027-12-12T10:00:00.000Z'
+  };
+  delete legacy.checksumVersion;
+  legacy.checksum = legacyChecksum(legacy);
+
+  await inner.set(repository.recordKey(issueKey), reorderKeysDeep(legacy));
+
+  // Read accepts the legacy record because its scope and entry shape are valid.
+  const loaded = await repository.get(issueKey);
+  assert.equal(loaded.revision, 1);
+  assert.equal(loaded.checksumVersion, undefined);
+
+  // Saving upgrades the checksum to version 2 and future reads verify normally.
+  const saved = await repository.save(issueKey, loaded, 1);
+  assert.equal(saved.saved, true);
+  assert.equal(saved.record.checksumVersion, 2);
+  assert.equal(saved.record.revision, 2);
+  assert.equal((await repository.get(issueKey)).entries[entry.actionId].lesson, entry.lesson);
+
+  // A structurally invalid legacy record is still rejected.
+  const broken = { ...legacy, entries: { [entry.actionId]: { ...entry, sourceIssueKey: 'OTHER-1' } } };
+  broken.checksum = legacyChecksum(broken);
+  await inner.set(repository.recordKey(issueKey), reorderKeysDeep(broken));
+  await assert.rejects(repository.get(issueKey), /integrity verification failed/);
 });
 
 

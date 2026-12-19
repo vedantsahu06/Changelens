@@ -21,6 +21,9 @@ modules:
     - key: rovo-blast-handler
       handler: index.analyzeBlastRadiusForRovo
 
+    - key: rovo-govern-handler
+      handler: index.analyzeGovernanceForRovo
+
     - key: rovo-remedy-handler
       handler: index.analyzeRemediationForRovo
 
@@ -52,6 +55,7 @@ modules:
         - What could this change affect?
         - What is blocking this engineering change?
         - Have similar engineering changes failed before?
+        - What governance requirements apply to this change?
         - How should we reduce the risk of this change?
         - Is this change ready to release?
         - How is the mitigation plan going?
@@ -61,6 +65,7 @@ modules:
         - discover-engineering-context
         - analyze-blast-radius
         - analyze-incident-memory
+        - analyze-governance
         - analyze-remediation
         - assess-release-confidence
         - get-mitigation-plan
@@ -110,6 +115,21 @@ modules:
         ChangeLens M2: similar past incidents, recurring root causes,
         postmortem lessons, regressions after fixes, prevention checks
         and historical fix references.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-governance
+      name: Analyze change governance
+      function: rovo-govern-handler
+      actionVerb: GET
+      description: >
+        Analyze governance requirements for a Jira change (M3): review,
+        validation, approvals, documentation, obligations, evidence and
+        waivers using current context and saved governance state. Read only.
       inputs:
         issueKey:
           title: Jira Issue Key

@@ -1,3 +1,4 @@
+import { governanceProvider } from '../../resolvers/governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -35,5 +36,6 @@ export const getVerificationStatusForRovo =
     contextDiscoveryService,
     postmortemSearchAdapter: new PostmortemSearchAdapter(),
     retainedOutcomesProvider,
+    governanceProvider,
     loadWorkflow: workflowLoader
   });

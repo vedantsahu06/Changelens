@@ -78,6 +78,7 @@ export function createGetMitigationPlanAction({
   contextDiscoveryService,
   postmortemSearchAdapter = null,
   retainedOutcomesProvider = null,
+  governanceProvider = null,
   loadWorkflow,
   requestHandler = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
@@ -88,6 +89,7 @@ export function createGetMitigationPlanAction({
     snapshotRepository,
     postmortemSearchAdapter,
     retainedOutcomesProvider,
+    governanceProvider,
     loadWorkflow,
     logger
   });

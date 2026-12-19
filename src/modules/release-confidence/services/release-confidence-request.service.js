@@ -95,6 +95,7 @@ export function createReleaseConfidenceRequestHandler({
   retainedOutcomesProvider = null,
   analyze = runAnalysis,
   loadWorkflow = null,
+  governanceProvider = null,
   logger = console
 }) {
 
@@ -233,11 +234,15 @@ export function createReleaseConfidenceRequestHandler({
         }
       }
 
+      const governance = governanceProvider
+        ? await governanceProvider(request, stored.snapshotId, incidentMemory.result)
+        : null;
+
       const analysis = analyze(snapshot, {
         // S3 shares the same orchestrator run: it needs S1/S2 and must not
         // trigger a second analysis.
         modules: ['M5', 'S3'],
-        precomputed: { M2: incidentMemory.result },
+        precomputed: { M2: incidentMemory.result, ...(governance ? { M3: governance } : {}) },
         ...(workflowState?.S1
           ? {
               workflow: {

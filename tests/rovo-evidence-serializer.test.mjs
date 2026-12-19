@@ -568,9 +568,8 @@ test('Reports accurate module availability without raw labels', () => {
 
   assert.match(capabilities.remediation, /analyze-remediation/);
 
-  for (const module of ['governance', 'releaseConfidence']) {
-    assert.equal(capabilities[module], 'Not yet available in ChangeLens.');
-  }
+  assert.match(capabilities.governance, /analyze-governance/);
+  assert.match(capabilities.releaseConfidence, /assess-release-confidence/);
 
   assert.doesNotMatch(JSON.stringify(capabilities), /not_integrated/);
 

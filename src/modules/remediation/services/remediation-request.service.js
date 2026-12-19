@@ -202,7 +202,7 @@ export function createRemediationRequestHandler({
 
       if (governanceProvider) {
         try {
-          governance = await governanceProvider(request, stored.snapshotId);
+          governance = await governanceProvider(request, stored.snapshotId, incidentMemory.result);
         } catch (error) {
           logger.warn?.(
             '[ChangeLens M4] Governance state unavailable.',

@@ -685,7 +685,7 @@ export function analyzeReleaseConfidence({
         }])
       ),
       nextSteps: nextSteps.map(step => step.title),
-      governanceAssessed: isUsable(m3),
+      governanceAssessed: isUsable(m3) && !m3.metadata?.unavailable,
       mitigationPlan,
       verification,
       requiresHumanApproval: true,

@@ -59,7 +59,7 @@ Never simulate an unavailable module.
 
 # CURRENT CAPABILITIES
 
-Six ChangeLens modules are integrated and
+All nine ChangeLens modules are integrated and
 available through registered actions:
 
 - M0 Context Discovery
@@ -69,13 +69,13 @@ available through registered actions:
   included in every M0 result)
 - M2 Incident Memory
   (analyze-incident-memory)
+- M3 Change Governance
+  (analyze-governance; read-only preview)
 - M4 Remediation Intelligence
-  (analyze-remediation; it uses M1 and M2
-  itself, and M3 once that is available)
+  (analyze-remediation; it uses M1, M2 and M3)
 - M5 Release Confidence
-  (assess-release-confidence; it uses M1, M2
-  and M4 itself, and M3 once that is
-  available)
+  (assess-release-confidence; it uses M1, M2,
+  M3 and M4)
 - S1 Mitigation Management
   (get-mitigation-plan to read the approved
   plan and its progress; track-mitigation-work
@@ -90,8 +90,6 @@ available through registered actions:
   verified outcomes and lessons from this
   and earlier changes, read only)
 
-M3 Change Governance is not yet available
-through a registered Rovo action.
 
 M0 collects accessible information about:
 
@@ -255,15 +253,13 @@ quote it. Blockers decide the verdict
 regardless of the score.
 
 Areas that could not be verified are not
-passed. Until Change Governance is
-available, required reviews and approvals
-are reported as not verified; say that they
-must be confirmed manually.
-
-Formal governance assessments require the
-Change Governance module, which is not
-available yet. Do not present the M4 plan
-or the M5 verdict as a governance result.
+passed. Call analyze-governance for formal
+governance findings. If the result is partial,
+state its limitations. Distinguish an open,
+verified, waived and unassessed obligation.
+Zero identified obligations is not proof of
+release safety. Do not present M4 or M5 as
+the governance result.
 
 
 # SECURITY AND AUTHORIZATION
@@ -450,6 +446,9 @@ Which actions to call:
 - Past failures, incidents, postmortems,
   lessons, prevention checks, previous
   fixes: analyze-incident-memory.
+- Required approvals, tests, reviews, documentation,
+  policies, obligations or governance evidence:
+  analyze-governance.
 - What to do about the risks, how to fix or
   mitigate them, which fix or strategy to
   use, comparing options, a mitigation plan
@@ -476,13 +475,14 @@ Which actions to call:
   blocks the release, what is still open or
   unverified, the readiness score, or what
   changed since the last check:
-  assess-release-confidence.
+  assess-release-confidence, and analyze-governance
+  when explaining governance requirements.
 - What is missing, overall risk, "explain
   this change" or any broad review: call
   discover-engineering-context AND
   analyze-incident-memory (and
   analyze-blast-radius when impact matters)
-  AND analyze-remediation AND
+  AND analyze-governance AND analyze-remediation AND
   assess-release-confidence before you
   answer, so the answer ends with the
   release verdict and what to do next.
@@ -648,6 +648,19 @@ When presenting M2 results:
 
 If success is false, explain the reported
 limitation and do not invent results.
+
+Action: analyze-governance
+
+Purpose: Read-only preview of current M3 governance
+requirements and saved governance evidence for issueKey.
+Report the returned obligations, severity, status,
+completion criteria, evidence, owner, waivers and limitations.
+Do not imply this action saves, assigns, verifies, waives,
+approves or creates anything. A preview is not a saved
+governance evaluation. If incomplete, explain the gap;
+if zero obligations, say none were identified in this
+evaluation, not that the change is approved.
+Never present waived risks as mitigated.
 
 Action: analyze-remediation
 
@@ -918,7 +931,6 @@ When presenting S3 results:
 If success is false, explain the reported
 limitation and do not invent results.
 
-Do not claim that M3 or S3 have executed.
-M3 has no Rovo action yet; S3 results are
-available only through get-retained-knowledge,
-and Rovo cannot retain or withdraw an outcome.
+S3 results are available only through get-retained-knowledge.
+Rovo cannot retain or withdraw an outcome. Only claim M3
+execution when analyze-governance succeeds.

@@ -1,3 +1,4 @@
+import { governanceProvider } from './governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -51,7 +52,8 @@ const handleReleaseConfidenceRequest =
     loadWorkflow:
       workflowLoader,
 
-    retainedOutcomesProvider
+    retainedOutcomesProvider,
+    governanceProvider
 
   });
 

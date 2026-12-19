@@ -60,6 +60,7 @@ export function createGovernanceRequestHandler({
   snapshotRepository,
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
+  retainedOutcomesProvider = null,
   incidentMemoryHandler = null,
   analyze = runAnalysis,
   logger = console
@@ -75,6 +76,7 @@ export function createGovernanceRequestHandler({
       snapshotRepository,
       postmortemSearchAdapter,
       knowledgeRepository,
+      retainedOutcomesProvider,
       logger
     });
 
@@ -151,7 +153,7 @@ export function createGovernanceRequestHandler({
   /**
    * Loads the user's snapshot and the upstream results M3 consumes.
    */
-  async function loadUpstream(request, ctx, payload) {
+  async function loadUpstream(request, ctx, payload, precomputedM2 = null) {
     const requestedSnapshotId = payload?.snapshotId;
 
     if (
@@ -179,16 +181,19 @@ export function createGovernanceRequestHandler({
 
     // M2 with the postmortem search, for exactly this snapshot. A failure
     // is not fatal: the historical rule reports a limitation instead.
-    let m2 = null;
+    let m2 = precomputedM2?.snapshotId === stored.snapshotId && USABLE.has(precomputedM2.status)
+      ? precomputedM2 : null;
 
     try {
-      const incidentMemory = await handleIncidentMemory({
-        payload: { snapshotId: stored.snapshotId },
-        context: request.context
-      });
+      if (!m2) {
+        const incidentMemory = await handleIncidentMemory({
+          payload: { snapshotId: stored.snapshotId },
+          context: request.context
+        });
 
-      if (incidentMemory?.success && USABLE.has(incidentMemory.result?.status)) {
-        m2 = incidentMemory.result;
+        if (incidentMemory?.success && USABLE.has(incidentMemory.result?.status)) {
+          m2 = incidentMemory.result;
+        }
       }
     } catch (error) {
       logger.warn?.('[ChangeLens M3] Incident memory unavailable.', error?.message);
@@ -216,6 +221,9 @@ export function createGovernanceRequestHandler({
 
 
   const OPERATIONS = {
+    previewGovernance: async (ctx, payload, request) => ({
+      result: await governanceService.previewModuleResult(ctx, await loadUpstream(request, ctx, payload))
+    }),
     getGovernanceOverview: (ctx) => governanceService.getOverview(ctx),
     getGovernanceObligations: (ctx, payload) => governanceService.getObligations(ctx, payload?.filters || {}),
     getGovernanceObligation: (ctx, payload) => governanceService.getObligation(ctx, payload),
@@ -290,9 +298,18 @@ export function createGovernanceRequestHandler({
   }
 
 
+  async function previewModuleResultFor(request, snapshotId, m2 = null) {
+    const resolved = await resolveContext(request);
+    if (resolved.failure) return null;
+    return governanceService.previewModuleResult(
+      resolved.ctx, await loadUpstream(request, resolved.ctx, { snapshotId }, m2)
+    );
+  }
+
   return {
     operations: Object.keys(OPERATIONS),
     handlerFor,
-    moduleResultFor
+    moduleResultFor,
+    previewModuleResultFor
   };
 }

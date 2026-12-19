@@ -78,6 +78,10 @@ export {
 } from './rovo/actions/blast-radius.action';
 
 export {
+  analyzeGovernanceForRovo
+} from './rovo/actions/governance.action';
+
+export {
   analyzeRemediationForRovo
 } from './rovo/actions/remediation.action';
 

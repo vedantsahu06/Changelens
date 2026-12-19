@@ -328,7 +328,7 @@ test('Manifest registers the read-only S2 action and the prompt forbids recordin
   assert.match(prompt, /You cannot record or withdraw\n\s*verification/);
   assert.match(prompt, /Finished but unverified must-do work\n\s*keeps the release blocked/);
   assert.doesNotMatch(prompt, /M3, S2 or S3/);
-  assert.match(prompt, /Do not claim that M3 or S3 have executed/);
+  assert.match(prompt, /Only claim M3\s+execution when analyze-governance succeeds/);
 });
 
 

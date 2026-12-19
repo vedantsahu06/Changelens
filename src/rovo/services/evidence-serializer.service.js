@@ -684,7 +684,7 @@ export class RovoEvidenceSerializer {
           'past failures, incidents or postmortems. Do not tell the user ' +
           'it requires a separate call.',
 
-        governance: 'Not yet available in ChangeLens.',
+        governance: 'Not included. Run analyze-governance for requirements, approvals and evidence.',
 
         remediation:
           'Not included in this result. Run analyze-remediation ' +
@@ -692,7 +692,7 @@ export class RovoEvidenceSerializer {
           'to fix or mitigate them, which strategy to use or what must ' +
           'happen before release.',
 
-        releaseConfidence: 'Not yet available in ChangeLens.'
+        releaseConfidence: 'Not included. Run assess-release-confidence for the readiness verdict.'
 
       },
 

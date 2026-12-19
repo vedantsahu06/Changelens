@@ -109,6 +109,56 @@ test('Graph builder merges code entities without duplicates or dangling edges', 
 });
 
 
+test('Manual repository associations connect code entities to the change root', () => {
+  const base = buildCodeContext();
+  const manualCodeContext = buildCodeContext({
+    pullRequests: [],
+    changedFiles: [],
+    repositories: [base.repositories[0]],
+    sourceFiles: base.sourceFiles,
+    symbols: base.symbols,
+    changedSymbols: [],
+    dependencies: base.dependencies
+  });
+  const snapshot = buildSnapshotWithCode({ codeContext: manualCodeContext });
+  const graph = buildContextGraph(snapshot);
+
+  const repository = graph.nodes.find(node =>
+    node.type === 'REPOSITORY' &&
+    Array.isArray(node.sources) &&
+    node.sources.includes('bitbucket')
+  );
+  assert.ok(repository);
+  assert.ok(graph.edges.some(edge =>
+    edge.source === graph.rootId &&
+    edge.target === repository.id &&
+    edge.type === 'LINKED_REPOSITORY'
+  ));
+
+  const fileNode = graph.nodes.find(node => node.type === 'SOURCE_FILE' && node.data.path === 'src/auth.js');
+  assert.ok(fileNode);
+  assert.ok(graph.edges.some(edge =>
+    edge.source === repository.id &&
+    edge.target === fileNode.id &&
+    edge.type === 'CONTAINS_FILE'
+  ));
+  const symbolNode = graph.nodes.find(node => node.type === 'CODE_SYMBOL' && node.data.name === 'loginHandler');
+  assert.ok(symbolNode);
+  assert.ok(graph.edges.some(edge =>
+    edge.source === fileNode.id &&
+    edge.target === symbolNode.id &&
+    edge.type === 'CONTAINS_SYMBOL'
+  ));
+
+  const validation = new ContextValidationService().validate({
+    ...snapshot,
+    graph,
+    validation: { status: 'valid' }
+  });
+  assert.equal(validation.graphIntegrity, 'passed', JSON.stringify(validation.errors));
+});
+
+
 test('Graphs without code context are unchanged by the code overlay', () => {
   const snapshot = buildSnapshotWithCode({ codeContext: null });
   const graph = buildContextGraph(snapshot);

@@ -104,6 +104,7 @@ const TYPE_CATEGORIES = {
   DEPENDS_ON: 'operational',
 
   LINKED_PULL_REQUEST: 'development',
+  LINKED_REPOSITORY: 'development',
   PART_OF_REPOSITORY: 'development',
   LINKED_DEPLOYMENT: 'development',
 
@@ -140,7 +141,8 @@ const LABELS = {
   HAS_SUBTASK: 'Has subtask',
   HAS_COMPONENT: 'Has component',
   TARGETS_RELEASE: 'Targets release',
-  AFFECTS_VERSION: 'Affects version'
+  AFFECTS_VERSION: 'Affects version',
+  LINKED_REPOSITORY: 'Code repository'
 };
 
 function normalizeRelationship(edge) {

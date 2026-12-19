@@ -17,7 +17,9 @@ test('Root package avoids type=module for Forge bundling; tests use the Node mod
   // "out_namespaceObject is not a constructor" at runtime. Keep the test
   // runner explicitly in module mode instead of setting package type.
   assert.notEqual(pkg.type, 'module');
-  assert.match(pkg.scripts.test, /--experimental-default-type=module/);
+  // Every test file is .mjs, so module loading is explicit. The old Node
+  // flag is optional because Node 26 removed it; reject loaders/type hacks.
+  assert.match(pkg.scripts.test, /^node (?:--experimental-default-type=module )?--test tests\/\*\.test\.mjs$/);
   // CRA keeps its own package type so extensionless imports still build.
   const uiPkg = JSON.parse(read('../static/hello-world/package.json'));
   assert.notEqual(uiPkg.type, 'module');

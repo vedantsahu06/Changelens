@@ -10,6 +10,9 @@ import {
   normalizeUserRepositoryAssociation
 } from '../modules/code-intelligence/services/repository-resolution.service.js';
 import {
+  resolveResolverIdentity
+} from '../modules/code-intelligence/utils/identity.js';
+import {
   hasCodeEvidence,
   sanitizeSnapshotForCodeAccess
 } from '../modules/code-intelligence/utils/snapshot-sanitizer.js';
@@ -34,12 +37,9 @@ function trustedIdentity(request) {
   }
 
   return {
+    ...resolveResolverIdentity(request),
     accountId: accountId.trim(),
-    cloudId: cloudId.trim(),
-    installationId:
-      request?.context?.installationId ||
-      request?.context?.installation?.installationId ||
-      null
+    cloudId: cloudId.trim()
   };
 }
 

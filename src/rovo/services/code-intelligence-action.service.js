@@ -18,6 +18,9 @@ import {
 import {
   sanitizeSnapshotForCodeAccess
 } from '../../modules/code-intelligence/utils/snapshot-sanitizer.js';
+import {
+  resolveRovoIdentity
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024;
@@ -131,19 +134,27 @@ export function createCodeIntelligenceAction({
 
       let snapshot = resolved.snapshot;
 
-      if (bitbucketAuthService && snapshot?.context?.codeContext) {
-        const identity = {
-          accountId: authorization.accountId,
-          cloudId: payload?.context?.cloudId,
-          installationId:
-            context?.installationId ||
-            context?.installation?.installationId ||
-            null
-        };
+      // Snapshot reuse was already revalidated by resolveAnalysisSnapshot;
+      // only re-check here when that hook was not available (unit callers or
+      // a snapshot without code evidence).
+      if (
+        bitbucketAuthService &&
+        snapshot?.context?.codeContext &&
+        !resolved.codeAccessChecked
+      ) {
+        const identity = resolveRovoIdentity({ authorization, payload, context });
 
         try {
           const status = await bitbucketAuthService.getConnectionStatus(identity);
           if (!status?.connected) {
+            logger.warn?.(
+              '[ChangeLens:Rovo] Code Intelligence access revalidation denied.',
+              JSON.stringify({
+                reason: status?.reason || 'AUTHORIZATION_REQUIRED',
+                contextMode: resolved.contextMode || null,
+                identityComplete: Boolean(identity.accountId && identity.cloudId)
+              })
+            );
             snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
               allowed: false,
               reasonCode: status?.reason || 'AUTHORIZATION_REQUIRED'

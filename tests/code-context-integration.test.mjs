@@ -191,6 +191,16 @@ test('Manual repository association collects existing-repository source and cand
   assert.ok(result.context.symbols.some(symbol => symbol.name === 'loginHandler'));
   assert.ok(result.context.candidateMatches.some(match => match.relationship === 'CODE_SEARCH_CANDIDATE'));
   assert.equal(result.context.sourceFiles.some(file => file.path === '.env'), false);
+  // The collected file imports ./helper.js; the bounded import traversal
+  // fetches it and the dependency is resolved instead of left unresolved.
+  assert.ok(result.context.sourceFiles.some(file => file.path === 'src/helper.js'));
+  assert.ok(result.context.dependencies.some(dep =>
+    dep.sourcePath === 'src/auth.js' &&
+    dep.targetPath === 'src/helper.js' &&
+    dep.resolutionStatus === 'RESOLVED'
+  ));
+  assert.ok(result.context.coverage.dependenciesResolved >= 1);
+  assert.equal(result.context.coverage.dependencyGraphComplete, true);
 });
 
 

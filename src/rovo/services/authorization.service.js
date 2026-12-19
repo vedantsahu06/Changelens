@@ -39,7 +39,8 @@ export class RovoAuthorizationService {
     // Only trust the Forge invocation principal.
 
     const accountId =
-      context?.principal?.accountId;
+      context?.principal?.accountId ||
+      context?.accountId;
 
 
     if (

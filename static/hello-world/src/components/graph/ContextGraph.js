@@ -517,10 +517,19 @@ export default function ContextGraph({
     selectedEdgeId
   ]);
 
-  const filterCounts = useMemo(
-    () => countByFilter(nodes),
-    [nodes]
-  );
+  // Blocking/related/ownership counts describe the currently revealed
+  // hierarchy, but the Code entity count is the total collected code
+  // context (repository, files, symbols) even before every branch is
+  // expanded. This keeps the stat and Code filter accurate for manual
+  // repository associations whose files sit below Level 1.
+  const filterCounts = useMemo(() => {
+    const revealed = countByFilter(nodes);
+    const complete = countByFilter(graph?.nodes || []);
+    return {
+      ...revealed,
+      ...(complete.code > 0 ? { code: complete.code } : {})
+    };
+  }, [nodes, graph]);
 
   const blockerCount = filterCounts.blocker;
 

@@ -56,12 +56,12 @@ function normalizeIdentity(identity) {
 }
 
 
-function connectionKey(identity) {
+function connectionKey(identity, installationId = identity.installationId) {
   const digest = createHash('sha256')
     .update(JSON.stringify([
       identity.accountId,
       identity.cloudId,
-      identity.installationId || 'default'
+      installationId || 'default'
     ]))
     .digest('hex');
   return `code-intelligence:bitbucket:connection:${digest}`;
@@ -108,8 +108,15 @@ export class BitbucketAuthService {
   async isLocallyDisconnected(identity) {
     if (!this.storage?.get) return false;
     try {
-      const record = await this.storage.get(connectionKey(identity));
-      return Boolean(record?.disconnectedAt);
+      const current = await this.storage.get(connectionKey(identity));
+      if (current?.disconnectedAt) return true;
+      // Earlier builds did not read installation.ari.installationId and
+      // stored the marker with the fallback 'default' segment.
+      if (identity.installationId) {
+        const legacy = await this.storage.get(connectionKey(identity, null));
+        return Boolean(legacy?.disconnectedAt);
+      }
+      return false;
     } catch {
       return false;
     }
@@ -129,6 +136,9 @@ export class BitbucketAuthService {
     if (!this.storage?.delete) return;
     try {
       await this.storage.delete(connectionKey(identity));
+      if (identity.installationId) {
+        await this.storage.delete(connectionKey(identity, null));
+      }
     } catch {
       // Best effort; a successful authorization check still allows access.
     }

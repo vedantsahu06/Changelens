@@ -83,6 +83,37 @@ test('Collects changed files, existing related tests and bounded local imports',
 });
 
 
+test('Existing repository collection follows local imports for manual associations', async () => {
+  const client = fakeClient({
+    files: {
+      'src/index.js': "import { idempotency } from './utils/idempotency';\nexport const run = () => idempotency();\n",
+      'src/utils/idempotency.js': "export const idempotency = () => true;\n"
+    },
+    directory: () => ([
+      { type: 'commit_file', path: 'src/index.js', size: 80 }
+    ])
+  });
+
+  const result = await collector().collectExistingRepositorySources({
+    client,
+    repository: { id: REPOSITORY_ID, workspace: 'pay', repositorySlug: 'api' },
+    commitHash: COMMIT,
+    issueTerms: ['payment', 'idempotency'],
+    maxFiles: 16,
+    maxFileBytes: 10000,
+    maxDepth: 2,
+    maxTotalBytes: 100000
+  });
+
+  const paths = result.files.map(file => file.path).sort();
+  assert.deepEqual(paths, ['src/index.js', 'src/utils/idempotency.js']);
+  assert.equal(result.files.find(file => file.path === 'src/utils/idempotency.js').origin, 'IMPORTED_MODULE');
+  assert.equal(result.terminalError, null);
+  assert.equal(result.truncated, false);
+  assert.ok(result.candidateMatches.some(match => match.path === 'src/index.js'));
+});
+
+
 test('Source retrieval honors file, byte and depth budgets', async () => {
   const client = fakeClient();
   const service = collector({ maxFileBytes: 60, maxTotalSourceBytes: 80 });

@@ -4,6 +4,9 @@ import {
 import {
   sanitizeSnapshotForCodeAccess
 } from '../../modules/code-intelligence/utils/snapshot-sanitizer.js';
+import {
+  resolveRovoIdentity
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
@@ -183,14 +186,7 @@ export function createContextAction({
         }
       }
 
-      const identity = {
-        accountId: authorization.accountId,
-        cloudId,
-        installationId:
-          context?.installationId ||
-          context?.installation?.installationId ||
-          null
-      };
+      const identity = resolveRovoIdentity({ authorization, payload, context });
 
       let snapshot =
         await contextDiscoveryService.discover(

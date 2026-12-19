@@ -19,6 +19,11 @@ export function setSnapshotCodeAccessChecker(checker) {
 }
 
 
+export function hasSnapshotCodeAccessChecker() {
+  return typeof accessChecker === 'function';
+}
+
+
 export async function guardSnapshotCodeAccess(snapshot, identity) {
   if (!snapshot?.context?.codeContext) return snapshot;
   if (!accessChecker) return snapshot;

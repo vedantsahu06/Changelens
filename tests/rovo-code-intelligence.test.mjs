@@ -17,6 +17,10 @@ import {
   resolveAnalysisSnapshot
 } from '../src/rovo/services/rovo-snapshot.service.js';
 import {
+  resolveRovoIdentity,
+  installationIdFromContext
+} from '../src/modules/code-intelligence/utils/identity.js';
+import {
   setSnapshotCodeAccessChecker
 } from '../src/shared/utils/snapshot-code-access.js';
 import {
@@ -259,6 +263,107 @@ test('Rovo context action passes trusted identity and strips code evidence when 
   assert.equal(calls[1].options.userAssociations.length, 1);
   assert.equal(serializedSnapshots[0].context.codeContext, null);
   assert.equal(serializedSnapshots[0].sources.bitbucket.status, 'unavailable');
+});
+
+
+test('Rovo identity uses the same installation/cloud context as the panel', () => {
+
+  const context = {
+    principal: { accountId: 'account-1' },
+    installation: {
+      ari: { installationId: 'ari:cloud:ecosystem::installation/inst-1' },
+      contexts: [{ cloudId: CLOUD_ID }]
+    }
+  };
+
+  assert.equal(
+    installationIdFromContext(context),
+    'ari:cloud:ecosystem::installation/inst-1'
+  );
+
+  const identity = resolveRovoIdentity({
+    authorization: { accountId: 'account-1' },
+    payload: { context: { cloudId: CLOUD_ID } },
+    context
+  });
+  assert.equal(identity.accountId, 'account-1');
+  assert.equal(identity.cloudId, CLOUD_ID);
+  assert.equal(identity.installationId, 'ari:cloud:ecosystem::installation/inst-1');
+
+  // Fall back to the installation cloud context only if the payload omits it.
+  assert.equal(
+    resolveRovoIdentity({
+      authorization: { accountId: 'account-1' },
+      payload: {},
+      context
+    }).cloudId,
+    CLOUD_ID
+  );
+});
+
+
+test('Rovo code action does not double-revalidate a freshly collected code context', async () => {
+  const snapshot = buildSnapshotWithCode();
+  let authCalls = 0;
+
+  const action = createCodeIntelligenceAction({
+    authorizationService: authorizationService(),
+    snapshotRepository: {
+      async getLatest() { return null; },
+      async save() { return { snapshotId: 'snap-fresh', createdAt: NOW() }; }
+    },
+    contextDiscoveryService: {
+      async discover() { return structuredClone(snapshot); }
+    },
+    repositoryAssociationRepository: { async list() { return []; } },
+    bitbucketAuthService: {
+      async getConnectionStatus() { authCalls += 1; return { connected: true }; }
+    },
+    logger: { error() {}, log() {}, warn() {} }
+  });
+
+  const result = await action(payload(), invocationContext('account-1'));
+  assert.equal(result.success, true, JSON.stringify(result));
+  assert.equal(result.codeIntelligence.status, 'collected');
+  assert.equal(result.codeIntelligence.repositories.length, 1);
+  // Collection itself authorized the read; no transient second credential
+  // check strips freshly collected evidence.
+  assert.equal(authCalls, 0);
+});
+
+
+test('Rovo code action reuses the already-checked snapshot guard result', async () => {
+  const snapshot = buildSnapshotWithCode();
+  let authCalls = 0;
+
+  try {
+    setSnapshotCodeAccessChecker(async () => ({ allowed: true }));
+
+    const action = createCodeIntelligenceAction({
+      authorizationService: authorizationService(),
+      snapshotRepository: {
+        async getLatest() {
+          return { snapshot, snapshotId: 'snap-1', createdAt: NOW() };
+        }
+      },
+      contextDiscoveryService: { async discover() { throw new Error('should reuse'); } },
+      repositoryAssociationRepository: { async list() { return []; } },
+      bitbucketAuthService: {
+        async getConnectionStatus() {
+          authCalls += 1;
+          return { connected: false, reason: 'AUTHORIZATION_REQUIRED' };
+        }
+      },
+      logger: { error() {}, log() {}, warn() {} }
+    });
+
+    const result = await action(payload(), invocationContext('account-1'));
+    assert.equal(result.success, true, JSON.stringify(result));
+    assert.equal(result.codeIntelligence.status, 'collected');
+    assert.equal(authCalls, 0);
+  } finally {
+    setSnapshotCodeAccessChecker(null);
+  }
 });
 
 

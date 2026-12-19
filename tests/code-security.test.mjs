@@ -239,7 +239,18 @@ test('Manifest and client enforce least-privilege Bitbucket read-only configurat
 
   assert.match(manifest, /key: bitbucket\b/);
   assert.match(manifest, /type: oauth2/);
-  assert.match(manifest, /clientId: REPLACE_WITH_BITBUCKET_OAUTH_CLIENT_ID/);
+  // The OAuth consumer key is configured for this app; it must be present
+  // and must never be an empty placeholder.
+  const clientIdLine = manifest.match(/clientId:\s*([^\s#]+)/);
+  assert.ok(clientIdLine);
+  assert.notEqual(clientIdLine[1].trim(), '');
+  assert.doesNotMatch(manifest, /clientSecret\s*:/i);
+  // Every function that calls the Bitbucket provider must declare it.
+  for (const key of ['resolver', 'rovo-code-handler', 'rovo-context-handler']) {
+    const functionBlock = manifest.match(new RegExp(`- key: ${key}\\n([\\s\\S]*?)(?=\\n\\s*- key:|\\n\\n\\s*[a-z]+:)`));
+    assert.ok(functionBlock, key);
+    assert.match(functionBlock[1], /providers:\s*\n\s*auth:\s*\n\s*- bitbucket/, key);
+  }
   assert.match(manifest, /scopes:\s*\n\s*- repository\s*\n\s*- pullrequest/);
   const providerBlock = manifest.slice(
     manifest.indexOf('providers:'),

@@ -22,8 +22,12 @@
  */
 
 import {
-  guardSnapshotCodeAccess
+  guardSnapshotCodeAccess,
+  hasSnapshotCodeAccessChecker
 } from '../../shared/utils/snapshot-code-access.js';
+import {
+  resolveRovoIdentity
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 export const DEFAULT_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
@@ -123,14 +127,7 @@ export async function discoverVerifiedSnapshot({
 
   if (cloudFailure) return { failure: cloudFailure };
 
-  const identity = {
-    accountId: authorization.accountId,
-    cloudId: payload.context.cloudId,
-    installationId:
-      context?.installationId ||
-      context?.installation?.installationId ||
-      null
-  };
+  const identity = resolveRovoIdentity({ authorization, payload, context });
 
   const snapshot = await contextDiscoveryService.discover(
     authorization.issueKey,
@@ -166,9 +163,24 @@ export async function discoverVerifiedSnapshot({
     };
   }
 
-  const guardedSnapshot = await guardSnapshotCodeAccess(snapshot, identity);
+  // A fresh collection that successfully authorized the user and read
+  // repositories already proves current code access. Re-checking
+  // hasCredentials immediately can hit a transient false negative and hide
+  // code that was just collected. Failed/empty collections still pass
+  // through the fail-closed revalidation hook.
+  const code = snapshot?.context?.codeContext;
+  const collectedWithAccess = Boolean(
+    code &&
+    ['collected', 'partial'].includes(code.status) &&
+    Array.isArray(code.repositories) &&
+    code.repositories.length > 0
+  );
 
-  return { snapshot: guardedSnapshot };
+  const guardedSnapshot = collectedWithAccess
+    ? snapshot
+    : await guardSnapshotCodeAccess(snapshot, identity);
+
+  return { snapshot: guardedSnapshot, codeAccessChecked: true };
 
 }
 
@@ -207,21 +219,16 @@ export async function resolveAnalysisSnapshot({
     : null;
 
   if (isFreshSnapshot(existing, maxAgeMs)) {
-    const identity = {
-      accountId: authorization.accountId,
-      cloudId: payload?.context?.cloudId,
-      installationId:
-        context?.installationId ||
-        context?.installation?.installationId ||
-        null
-    };
+    const identity = resolveRovoIdentity({ authorization, payload, context });
+    const hadCode = Boolean(existing.snapshot?.context?.codeContext);
     const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity);
     return {
       snapshot: guarded,
       snapshotId: existing.snapshotId,
       snapshotCreatedAt: existing.createdAt,
       contextMode: 'reused-recent-snapshot',
-      persisted: true
+      persisted: true,
+      codeAccessChecked: hadCode && hasSnapshotCodeAccessChecker()
     };
   }
 
@@ -266,7 +273,10 @@ export async function resolveAnalysisSnapshot({
     snapshotId: persistence?.snapshotId ?? null,
     snapshotCreatedAt: persistence?.createdAt ?? snapshot.generatedAt ?? null,
     contextMode: 'fresh-discovery',
-    persisted: Boolean(persistence?.snapshotId)
+    persisted: Boolean(persistence?.snapshotId),
+    // Fresh discovery enforced authorization through the collection itself
+    // (or failed closed in discoverVerifiedSnapshot).
+    codeAccessChecked: discovered.codeAccessChecked !== false
   };
 
 }

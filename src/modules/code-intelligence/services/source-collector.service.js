@@ -373,9 +373,11 @@ export class SourceCollectorService {
     repository,
     commitHash,
     issueTerms = [],
-    maxFiles = Math.min(10, this.limits.maxSourceFiles),
+    maxFiles = Math.min(16, this.limits.maxSourceFiles),
     maxFileBytes = this.limits.maxFileBytes,
-    maxDirectoryEntries = 120
+    maxDirectoryEntries = 120,
+    maxDepth = this.limits.maxDependencyDepth,
+    maxTotalBytes = this.limits.maxTotalSourceBytes
   }) {
 
     const warnings = [];
@@ -457,11 +459,39 @@ export class SourceCollectorService {
       .filter(entry => !entry.size || entry.size <= maxFileBytes)
       .sort((a, b) => rank(b.path) - rank(a.path) || a.path.localeCompare(b.path));
 
-    const selected = eligible.slice(0, maxFiles);
+    // Ranked directory hits seed the analysis, leaving room in the bounded
+    // file budget to fetch local imports they reference.
+    const seedLimit = Math.min(8, maxFiles);
+    const selected = eligible.slice(0, seedLimit);
 
     if (eligible.length > selected.length) truncated = true;
 
-    const files = [];
+    const filesByPath = new Map();
+    const queuedPaths = new Set();
+    let totalBytes = 0;
+    let terminalError = null;
+
+    const buildCandidateMatches = () => [...filesByPath.values()].map(file => ({
+      path: file.path,
+      repositoryId: file.repositoryId,
+      commitHash: file.commitHash,
+      relevance: rank(file.path),
+      relationship: 'CODE_SEARCH_CANDIDATE'
+    })).filter(item => item.relevance > 0);
+
+    const earlyReturn = () => ({
+      files: [...filesByPath.values()],
+      candidateMatches: buildCandidateMatches(),
+      skipped,
+      warnings,
+      truncated,
+      terminalError,
+      coverage: {
+        filesDiscovered: listed.length,
+        filesAnalyzed: filesByPath.size,
+        candidates: buildCandidateMatches().length
+      }
+    });
 
     for (const candidate of selected) {
       const result = await this.fetchFile({
@@ -475,29 +505,116 @@ export class SourceCollectorService {
       });
 
       if (result.ok) {
-        files.push(result.file);
+        if (totalBytes + result.file.bytes > maxTotalBytes) {
+          truncated = true;
+          skipped.push({ path: candidate.path, status: 'SOURCE_BYTE_LIMIT', origin: 'EXISTING_REPOSITORY' });
+          continue;
+        }
+        totalBytes += result.file.bytes;
+        filesByPath.set(result.file.path, result.file);
+        queuedPaths.add(result.file.path);
       } else if (result.terminal) {
-        return {
-          files,
-          candidateMatches: [],
-          skipped,
-          warnings,
-          truncated,
-          terminalError: result.error,
-          coverage: { filesDiscovered: listed.length, filesAnalyzed: files.length }
-        };
+        terminalError = result.error;
+        return earlyReturn();
       } else {
         skipped.push({ path: candidate.path, status: result.code, origin: 'EXISTING_REPOSITORY' });
       }
     }
 
-    const candidateMatches = files.map(file => ({
-      path: file.path,
-      repositoryId: file.repositoryId,
-      commitHash: file.commitHash,
-      relevance: rank(file.path),
-      relationship: 'CODE_SEARCH_CANDIDATE'
-    })).filter(item => item.relevance > 0);
+    // Follow relative imports of collected files with the same bounded
+    // traversal used for pull-request sources. Without this a manual
+    // association can extract imports but never fetch their targets, so
+    // dependency resolution reports every relative import as unresolved.
+    const analyses = new Map();
+
+    const ensureAnalysis = file => {
+      const key = `${file.repositoryId}|${file.path}`;
+      if (!analyses.has(key)) {
+        analyses.set(key, this.symbolExtractor.extractFile({
+          repositoryId: file.repositoryId,
+          commitHash: file.commitHash,
+          filePath: file.path,
+          source: file.content,
+          language: file.language || languageForPath(file.path)
+        }));
+      }
+      return analyses.get(key);
+    };
+
+    if (this.symbolExtractor) {
+      let frontier = [...filesByPath.values()];
+
+      for (let depth = 0; depth < maxDepth && frontier.length > 0; depth += 1) {
+        const next = [];
+        const queued = new Set();
+
+        for (const file of frontier) {
+          if (!['javascript', 'typescript'].includes(file.language)) continue;
+          const analysis = ensureAnalysis(file);
+
+          for (const item of analysis.imports || []) {
+            if (typeof item.specifier !== 'string' || !item.specifier.startsWith('.')) continue;
+            if (filesByPath.size >= maxFiles) {
+              truncated = true;
+              break;
+            }
+
+            const candidates = localImportCandidates(file.path, item.specifier);
+            let resolved = null;
+
+            for (const candidate of candidates) {
+              if (!isRecordableForSource(candidate)) continue;
+              const existing = filesByPath.get(candidate);
+              if (existing) {
+                resolved = existing;
+                break;
+              }
+              const result = await this.fetchFile({
+                client,
+                repository,
+                commitHash,
+                path: candidate,
+                maxBytes: maxFileBytes,
+                optional: true,
+                origin: 'IMPORTED_MODULE'
+              });
+              if (result.ok) {
+                if (totalBytes + result.file.bytes > maxTotalBytes) {
+                  truncated = true;
+                  break;
+                }
+                totalBytes += result.file.bytes;
+                result.file.origin = 'IMPORTED_MODULE';
+                filesByPath.set(result.file.path, result.file);
+                resolved = result.file;
+                break;
+              }
+              if (result.terminal) {
+                terminalError = result.error;
+                break;
+              }
+            }
+
+            if (terminalError) return earlyReturn();
+            if (resolved && depth + 1 < maxDepth &&
+              queuedPaths.has(resolved.path) === false &&
+              !queued.has(resolved.path)) {
+              queued.add(resolved.path);
+              queuedPaths.add(resolved.path);
+              next.push(resolved);
+            }
+          }
+
+          if (terminalError) return earlyReturn();
+          if (filesByPath.size >= maxFiles) break;
+        }
+
+        frontier = next;
+      }
+    }
+
+    const files = [...filesByPath.values()];
+    const candidateMatches = buildCandidateMatches();
 
     return {
       files,
@@ -505,6 +622,7 @@ export class SourceCollectorService {
       skipped,
       warnings,
       truncated,
+      terminalError: null,
       coverage: {
         filesDiscovered: listed.length,
         filesAnalyzed: files.length,

@@ -472,8 +472,10 @@ export class CodeContextService {
           repository: manual.repository,
           commitHash: manual.commitHash,
           issueTerms: issueTermsList,
-          maxFiles: Math.min(8, effectiveLimits.maxSourceFiles),
-          maxFileBytes: effectiveLimits.maxFileBytes
+          maxFiles: Math.min(16, effectiveLimits.maxSourceFiles),
+          maxFileBytes: effectiveLimits.maxFileBytes,
+          maxDepth: effectiveLimits.maxDependencyDepth,
+          maxTotalBytes: effectiveLimits.maxTotalSourceBytes
         });
 
         for (const file of existing.files || []) {

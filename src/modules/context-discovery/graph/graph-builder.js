@@ -781,6 +781,21 @@ if (snapshot.context?.codeContext) {
       edge.label || edge.type
     );
   }
+
+  // Connect manually associated repositories (which have no linked pull
+  // request) to the change root so the code hierarchy is reachable in the
+  // context graph and cannot become an isolated, invisible component.
+  for (const node of codeGraph.nodes) {
+    if (node.type !== 'REPOSITORY') continue;
+    addEdge(
+      rootId,
+      node.id,
+      'LINKED_REPOSITORY',
+      'bitbucket',
+      node.data?.uuid || node.data?.slug || node.label,
+      'Code repository'
+    );
+  }
 }
 
   const nodeList = Array.from(nodes.values());

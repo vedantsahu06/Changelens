@@ -104,7 +104,7 @@ export default function VerificationItem({ item, access, revision, minProofs, ac
 
             <div className="cl-field cl-field--wide">
               <span className="cl-field-label">Why withdraw this verification? It stays in the record.</span>
-              <input type="text" className="cl-input" maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
+              <input type="text" className="cl-input" maxLength={1000} aria-label="Reason for withdrawing this verification" value={reason} onChange={event => setReason(event.target.value)} />
               <div className="cl-inline-actions">
                 <button
                   type="button"

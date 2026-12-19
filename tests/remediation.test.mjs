@@ -1123,3 +1123,34 @@ test('Graph badges count only the risks and actions of that node, not release-wi
   }
 
 });
+
+
+test('Consolidates duplicate downstream risks from M1 and M2', () => {
+  const snapshot = withPersistence(platSnapshot());
+
+  const analysis = runAnalysis(snapshot, {
+    modules: ['M5']
+  });
+
+  const risks = analysis.modules.M4.data.risks.filter(
+    risk =>
+      risk.issueKey === 'PLAT-33511' &&
+      ['dependent', 'downstream'].includes(risk.category)
+  );
+
+  assert.equal(risks.length, 1);
+
+  assert.deepEqual(
+    [...risks[0].sources].sort(),
+    ['M1', 'M2']
+  );
+
+  assert.ok(risks[0].evidenceRefs.length > 0);
+
+  const conditions =
+    analysis.modules.M5.data.conditions.filter(
+      condition => condition.riskId === risks[0].id
+    );
+
+  assert.equal(conditions.length, 1);
+});

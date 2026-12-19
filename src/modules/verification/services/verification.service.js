@@ -120,8 +120,10 @@ function severityRank(severity) {
 
 /**
  * A stored proof prepared for display. Proof the current user cannot
- * open is shown only as "a proof you cannot open", without its title or
- * reference, so nothing leaks from sources they have no access to.
+ * open - or whose access could not be confirmed - is shown only as "a
+ * proof you cannot open", without its title or reference, so nothing leaks
+ * from sources they have no access to. External links are the only proof
+ * ChangeLens cannot check at all and are always labelled as unchecked.
  */
 export function presentProof(proof, status) {
 
@@ -138,6 +140,24 @@ export function presentProof(proof, status) {
     return { ...base, ref: null, title: null, accessible: false, deleted: false, hidden: true, detail: 'You cannot open this proof' };
   }
 
+  const external = proof.kind === 'link';
+
+  // A checkable proof is shown only after access was confirmed for this
+  // user. A missing status (for example beyond the check cap) or a failed
+  // re-check is handled in the safe direction: hide its name and reference.
+  if (!external && status?.accessible !== true) {
+    return {
+      ...base,
+      ref: null,
+      title: null,
+      accessible: status?.accessible ?? null,
+      hidden: true,
+      external: false,
+      deleted: false,
+      detail: 'Proof access could not be checked'
+    };
+  }
+
   const url = proof.kind === 'link'
     ? proof.ref
     : proof.kind === 'confluence'
@@ -152,7 +172,7 @@ export function presentProof(proof, status) {
     detail: status?.detail || proof.detail || null,
     url,
     accessible: status?.accessible ?? null,
-    external: proof.kind === 'link',
+    external,
     deleted: false
   };
 
@@ -228,6 +248,8 @@ export function buildVerificationItems({ s1, state }) {
       riskIds: item.riskIds || [],
       riskTitles: item.riskTitles || [],
       riskSeverity: item.riskSeverity || null,
+      evidenceRefs: item.evidenceRefs || [],
+      entityIds: item.entityIds || [],
       completionCriteria: item.completionCriteria || null,
       expectedEvidence: item.expectedEvidence || null,
       owner: item.owner || null,

@@ -41,6 +41,10 @@ import {
 } from '../../incident-memory/index.js';
 
 import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
+import {
   compactAssessment,
   compareAssessments,
   selectBaseline,
@@ -216,8 +220,16 @@ export function createReleaseConfidenceRequestHandler({
       // Attach the persistence record on a copy, so the orchestrator
       // uses the stored snapshot ID (the stored object is not changed).
 
+      const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      });
       const snapshot = {
-        ...stored.snapshot,
+        ...guardedSnapshot,
         persistence: {
           status: 'persisted',
           snapshotId: stored.snapshotId
@@ -234,9 +246,21 @@ export function createReleaseConfidenceRequestHandler({
         }
       }
 
-      const governance = governanceProvider
-        ? await governanceProvider(request, stored.snapshotId, incidentMemory.result)
-        : null;
+      // Stored governance state is optional. A provider failure must not
+      // abort the release assessment; the orchestrator falls back to the
+      // stateless governance evaluation and reports any limitation.
+      let governance = null;
+
+      if (governanceProvider) {
+        try {
+          governance = await governanceProvider(request, stored.snapshotId, incidentMemory.result);
+        } catch (error) {
+          logger.warn?.(
+            '[ChangeLens M5] Governance state unavailable.',
+            error?.name || 'Error'
+          );
+        }
+      }
 
       const analysis = analyze(snapshot, {
         // S3 shares the same orchestrator run: it needs S1/S2 and must not
@@ -258,8 +282,11 @@ export function createReleaseConfidenceRequestHandler({
 
       const remediation = USABLE.has(modules.M4?.status) ? modules.M4 : null;
 
+      const governanceResult = USABLE.has(modules.M3?.status) ? modules.M3 : null;
+
       const mitigationExtras = loadWorkflow
         ? {
+            governance: governanceResult,
             mitigation: modules.S1 || null,
             verification: modules.S2 || null,
             knowledge: modules.S3 || null,
@@ -280,7 +307,7 @@ export function createReleaseConfidenceRequestHandler({
       const result = modules.M5;
 
       if (!result) {
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream, ...mitigationExtras });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { governance: governanceResult, remediation, upstream, ...mitigationExtras });
       }
 
       if (result.status === 'not_executed') {
@@ -288,7 +315,7 @@ export function createReleaseConfidenceRequestHandler({
         return failure(
           'DEPENDENCY_UNAVAILABLE',
           upstreamFailureMessage(missing, modules[missing]),
-          { remediation, upstream, ...mitigationExtras }
+          { governance: governanceResult, remediation, upstream, ...mitigationExtras }
         );
       }
 
@@ -297,13 +324,14 @@ export function createReleaseConfidenceRequestHandler({
           '[ChangeLens M5] Release confidence analysis failed.',
           (result.limitations || []).map(item => item.code).join(',')
         );
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream, ...mitigationExtras });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { governance: governanceResult, remediation, upstream, ...mitigationExtras });
       }
 
       return {
         success: true,
         module: 'M5',
         result: await withReassessment(result, accountId, issueKey),
+        governance: governanceResult,
         remediation,
         upstream,
         ...mitigationExtras

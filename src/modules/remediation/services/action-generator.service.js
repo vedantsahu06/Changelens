@@ -1051,9 +1051,52 @@ export function generateActions({ risks, m1, m2, change, historical }) {
 
       }
 
+      case 'code-risk': {
+
+        const target = risk.filePath ? ` in ${risk.filePath}` : '';
+        const symbols = risk.targetSymbols || [];
+
+        collector.add({
+          id: `M4:action:code-risk:${slug(risk.codeRuleId || 'rule')}:${slug(risk.filePath || risk.id)}`,
+          type: 'safeguard',
+          title: `Mitigate code risk: ${clip(risk.title || 'review changed code', 110)}`,
+          description: `${risk.description || risk.title || 'Changed code needs review.'}${target ? ` Target file: ${clip(target.trim(), 180)}.` : ''} This is a deterministic heuristic finding, not a confirmed defect.`,
+          steps: [
+            risk.recommendation || 'Review the changed code and add appropriate safeguards.',
+            symbols.length > 0
+              ? `Review changed symbol(s): ${symbols.join(', ')}.`
+              : null,
+            `Add or run verification (tests, security review or migration check) for ${risk.filePath || 'the changed code'}.`
+          ].filter(Boolean),
+          completionCriteria: risk.recommendation
+            ? `The risk is addressed: ${clip(risk.recommendation, 240)} Verification evidence is recorded.`
+            : `The changed code is reviewed and verified against: ${clip(risk.title || risk.codeRuleId, 240)}.`,
+          expectedEvidence: 'Test results, security review or migration/rollback evidence covering the changed code.',
+          basis: 'code-analysis',
+          evidenceRefs: risk.evidenceRefs || [],
+          entityIds: risk.entityIds || [],
+          cautions: unique([
+            ...(risk.limitations || []),
+            'Code analysis is heuristic and does not execute the code.'
+          ]),
+          status: STATUS.PROPOSED,
+          owner: owners.forChange(),
+          mitigates: [risk.id]
+        });
+
+        break;
+
+      }
+
       case 'evidence-gap': {
 
-        const area = risk.source === 'M1' ? 'blast radius' : risk.source === 'M2' ? 'incident history' : 'governance';
+        const area = risk.source === 'M1'
+          ? 'blast radius'
+          : risk.source === 'M2'
+            ? 'incident history'
+            : risk.source === 'M0'
+              ? 'Bitbucket code intelligence'
+              : 'governance';
 
         collector.add({
           id: `M4:action:evidence-gap:${slug(risk.id.replace(/^M4:risk:evidence-gap:/, ''))}`,

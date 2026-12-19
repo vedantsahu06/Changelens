@@ -229,17 +229,112 @@ test('pages linked from the Jira issue are collected as explicit evidence', asyn
   assert.equal(edge.label, 'Mentioned in document');
 });
 
-test('Confluence term matching is whole-word', async () => {
+test('Confluence excludes unrelated whole-word false matches', async () => {
   const site = createSite();
+
   site.issues['CL-1'].fields.labels = ['api'];
-  site.pages['701'].text = 'A rapid guide. See CL-12 for details.';
+
+  site.pages['701'].text =
+    'A rapid guide. See CL-12 for details.';
 
   const { snapshot } = await discover(site);
-  const rapid = snapshot.context.confluence.documents.find(doc => doc.id === '701');
 
-  assert.deepEqual(rapid.matchedTerms, []);
-  assert.equal(rapid.explicitIssueMention, false);
-  assert.equal(rapid.relationship, 'POTENTIALLY_RELATED_DOCUMENT');
+  assert.ok(
+    !snapshot.context.confluence.documents.some(
+      doc => doc.id === '701'
+    )
+  );
+
+  assert.ok(
+    !snapshot.graph.nodes.some(
+      node => node.id === 'document:confluence:701'
+    )
+  );
+});
+
+test('Confluence term matching treats hyphens and underscores as part of a word', async () => {
+  const { containsWholeTerm } = await import(
+    '../src/modules/context-discovery/adapters/confluence.adapter.js'
+  );
+
+  assert.equal(containsWholeTerm('A rapid guide', 'api'), false);
+  assert.equal(containsWholeTerm('See CL-12 for details', 'CL-1'), false);
+  assert.equal(containsWholeTerm('Notes for CL-1', 'CL-1'), true);
+  assert.equal(containsWholeTerm('payments_timeout', 'timeout'), false);
+  assert.equal(containsWholeTerm('the payment timeout guide', 'timeout'), true);
+});
+
+
+test('Confluence retains contextually relevant unlinked pages', async () => {
+  const site = createSite();
+
+  site.pages['701'].title =
+    'Payment gateway recovery guide';
+
+  site.pages['701'].text =
+    'Checkout timeout recovery and retries.';
+
+  const { snapshot } = await discover(site);
+
+  const document =
+    snapshot.context.confluence.documents.find(
+      doc => doc.id === '701'
+    );
+
+  assert.ok(document);
+
+  assert.equal(
+    document.relationship,
+    'POTENTIALLY_RELATED_DOCUMENT'
+  );
+});
+
+test('Confluence hides an inaccessible page and reports a safe limitation', async () => {
+  const site = createSite();
+
+  // Make page 701 relevant so it would be included if it could be read.
+  site.pages['701'].title = 'Payment gateway recovery guide';
+  site.pages['701'].text = 'Checkout timeout recovery and retries.';
+
+  const routes = [
+    [/^\/wiki\/api\/v2\/pages\/701/, () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({}),
+      text: async () => ''
+    })],
+    ...site.routes()
+  ];
+
+  installForge(routes);
+
+  const snapshot = await contextDiscoveryService.discover('CL-1', CLOUD_ID);
+
+  assert.ok(
+    !snapshot.context.confluence.documents.some(doc => doc.id === '701'),
+    'inaccessible page is not exposed'
+  );
+  assert.ok(
+    !snapshot.graph.nodes.some(node => node.id === 'document:confluence:701'),
+    'inaccessible page is not added to the graph'
+  );
+  assert.equal(snapshot.sources.confluence.status, 'partial');
+
+  const warning = snapshot.warnings.find(
+    item => item.code === 'PAGE_COLLECTION_FAILED'
+  );
+
+  assert.ok(warning);
+  assert.equal(
+    warning.message,
+    'A Confluence page could not be read and was not included.'
+  );
+  assert.doesNotMatch(warning.message, /403|701/);
+
+  // The accessible page is still collected.
+  assert.ok(
+    snapshot.context.confluence.documents.some(doc => doc.id === '700')
+  );
 });
 
 test('a remote link failure only adds a warning', async () => {

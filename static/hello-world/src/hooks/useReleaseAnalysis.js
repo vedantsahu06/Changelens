@@ -15,6 +15,7 @@ const LOADING = { status: 'loading', result: null, error: null };
 const NO_ACCESS = { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false };
 
 const IDLE_STATE = {
+  governance: IDLE,
   remediation: IDLE,
   releaseConfidence: IDLE,
   mitigation: { ...IDLE, access: NO_ACCESS },
@@ -23,6 +24,7 @@ const IDLE_STATE = {
 };
 
 const LOADING_STATE = {
+  governance: LOADING,
   remediation: LOADING,
   releaseConfidence: LOADING,
   mitigation: { ...LOADING, access: NO_ACCESS },
@@ -133,7 +135,16 @@ export function useReleaseAnalysis(snapshotId) {
         error: null
       };
 
-      next = { remediation, releaseConfidence, mitigation, verification, knowledge };
+      // M3 — governance result evaluated in the same run (for the graph).
+      const governance = response?.governance?.module === 'M3'
+        ? { status: 'ready', result: response.governance, error: null }
+        : {
+            status: 'unavailable',
+            result: null,
+            error: response?.error?.message || 'Governance is unavailable.'
+          };
+
+      next = { governance, remediation, releaseConfidence, mitigation, verification, knowledge };
 
       // Only complete answers are cached; a failure is retried next time.
       if (remediation.status === 'ready' && releaseConfidence.status === 'ready') {
@@ -151,6 +162,7 @@ export function useReleaseAnalysis(snapshotId) {
       }
 
       next = {
+        governance: { status: 'unavailable', result: null, error: 'Governance is unavailable.' },
         remediation: { status: 'unavailable', result: null, error: 'Remediation planning is unavailable.' },
         releaseConfidence: { status: 'unavailable', result: null, error: 'Release readiness is unavailable.' },
         mitigation: { status: 'unavailable', result: null, access: NO_ACCESS, error: 'The mitigation plan is unavailable.' },

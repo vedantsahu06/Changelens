@@ -1,4 +1,5 @@
-import api, { assumeTrustedRoute } from '@forge/api';
+import { assumeTrustedRoute } from '@forge/api';
+import { jiraRequest } from '../../../shared/utils/forge-request.js';
 
 const SERVICE_ARI_PATTERN =
   /^ari:cloud:graph::service\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/i;
@@ -20,18 +21,16 @@ export class ServiceRegistryAdapter {
       const path =
         `/jsm/api/v1/services/${encodedId}`;
 
-      const response = await api
-        .asUser()
-        .requestJira(
-          assumeTrustedRoute(path),
-          {
-            method: 'GET',
+      const response = await jiraRequest({
+        path: assumeTrustedRoute(path),
+        options: {
+          method: 'GET',
 
-            headers: {
-              Accept: 'application/json'
-            }
+          headers: {
+            Accept: 'application/json'
           }
-        );
+        }
+      });
 
       if (!response.ok) {
         const body = await response.text();

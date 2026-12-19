@@ -567,8 +567,12 @@ test('Rovo reads retained knowledge in plain words without internal IDs and cann
     logger: QUIET
   });
 
-  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: 'c' }] } };
-  const result = await action({ issueKey: 'PAY-10' }, context);
+  const CLOUD_ID = '0d031f6d-e7f5-4f91-bcbc-3c1b6c0c33bf';
+  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: CLOUD_ID }] } };
+  const result = await action(
+    { issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } },
+    context
+  );
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.module, 'S3');
   assert.equal(result.knowledge.active, true);

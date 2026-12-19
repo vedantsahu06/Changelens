@@ -65,13 +65,17 @@ Stages: `approved` (nothing tracked yet), `in-progress`,
   (P1 High, P2 Medium, P3 Low) only when the create screen has them and
   the user may assign. If Jira rejects an optional value the issue is
   created without it and a note says what to set.
-* Idempotency: a per-issue KVS lock (90 s, expires on its own), an
-  idempotency label `changelens-<hash(change, action)>` plus the issue
-  property `changelens-mitigation` on every created issue, and a recovery
-  search (subtasks of / issues linked to the change) that re-attaches work
-  an interrupted run created. Tracked actions are never created again; a
-  re-approved plan finds its old issues; an issue someone unlinked is
-  never re-attached.
+* Idempotency: a per-issue KVS lock (90 s, expires on its own) acquired with
+  an atomic create-if-absent write (`FAIL_IF_EXISTS`) so concurrent callers
+  cannot both acquire it. An expired lock is reclaimed with an atomic cleanup
+  marker; release checks ownership best-effort (Forge KVS has no
+  compare-and-delete). A failed or interrupted request releases or expires
+  its lock. Also: an idempotency label `changelens-<hash(change, action)>`
+  plus the issue property `changelens-mitigation` on every created issue,
+  and a recovery search (subtasks of / issues linked to the change) that
+  re-attaches work an interrupted run created. Tracked actions are never
+  created again; a re-approved plan finds its old issues; an issue someone
+  unlinked is never re-attached.
 * Per-item failures do not stop other items; created work is always
   recorded (with one retry onto a concurrently edited plan).
 * At most 12 issues per request (fits the resolver time limit).

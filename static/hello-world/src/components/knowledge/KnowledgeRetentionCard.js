@@ -131,6 +131,7 @@ export default function KnowledgeRetentionCard({
                           type="text"
                           className="cl-input"
                           maxLength={1000}
+                          aria-label="Reason for withdrawing this retained outcome"
                           value={reason}
                           onChange={event => setReviewReason(current => ({ ...current, [entry.actionId]: event.target.value }))}
                         />

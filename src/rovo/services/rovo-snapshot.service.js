@@ -21,6 +21,11 @@
  * Dependencies are injected so it can be tested without Forge.
  */
 
+import {
+  guardSnapshotCodeAccess
+} from '../../shared/utils/snapshot-code-access.js';
+
+
 export const DEFAULT_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 
 const CLOUD_ID_PATTERN =
@@ -110,16 +115,27 @@ export async function discoverVerifiedSnapshot({
   authorization,
   payload,
   context,
-  contextDiscoveryService
+  contextDiscoveryService,
+  userAssociations = []
 }) {
 
   const cloudFailure = verifyCloudContext(module, payload, context);
 
   if (cloudFailure) return { failure: cloudFailure };
 
+  const identity = {
+    accountId: authorization.accountId,
+    cloudId: payload.context.cloudId,
+    installationId:
+      context?.installationId ||
+      context?.installation?.installationId ||
+      null
+  };
+
   const snapshot = await contextDiscoveryService.discover(
     authorization.issueKey,
-    payload.context.cloudId
+    payload.context.cloudId,
+    { identity, userAssociations }
   );
 
   // Reject a snapshot for a different issue than the one authorised.
@@ -150,7 +166,9 @@ export async function discoverVerifiedSnapshot({
     };
   }
 
-  return { snapshot };
+  const guardedSnapshot = await guardSnapshotCodeAccess(snapshot, identity);
+
+  return { snapshot: guardedSnapshot };
 
 }
 
@@ -171,8 +189,16 @@ export async function resolveAnalysisSnapshot({
   contextDiscoveryService,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   requirePersistence = false,
+  userAssociations = [],
   logger = console
 }) {
+
+  // The platform-supplied cloud context must be valid for every action,
+  // including one that reuses a fresh snapshot. Check it before touching
+  // storage so a mismatched installation never reads another context.
+  const cloudFailure = verifyCloudContext(module, payload, context);
+
+  if (cloudFailure) return { failure: cloudFailure };
 
   const existing = snapshotRepository
     ? await snapshotRepository
@@ -181,8 +207,17 @@ export async function resolveAnalysisSnapshot({
     : null;
 
   if (isFreshSnapshot(existing, maxAgeMs)) {
+    const identity = {
+      accountId: authorization.accountId,
+      cloudId: payload?.context?.cloudId,
+      installationId:
+        context?.installationId ||
+        context?.installation?.installationId ||
+        null
+    };
+    const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity);
     return {
-      snapshot: existing.snapshot,
+      snapshot: guarded,
       snapshotId: existing.snapshotId,
       snapshotCreatedAt: existing.createdAt,
       contextMode: 'reused-recent-snapshot',
@@ -195,7 +230,8 @@ export async function resolveAnalysisSnapshot({
     authorization,
     payload,
     context,
-    contextDiscoveryService
+    contextDiscoveryService,
+    userAssociations
   });
 
   if (discovered.failure) return discovered;

@@ -315,6 +315,8 @@ export function buildConditions({ m1, m3, m4 }) {
       isRisk: true,
       origin: 'M4',
       source: risk.source,
+      sources: risk.sources || [risk.source],
+      sourceFindingIds: risk.sourceFindingIds || [],
       category: risk.category,
       dimension: dimensionFor(risk),
       severity: severityOf(risk.severity),

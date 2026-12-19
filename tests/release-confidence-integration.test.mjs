@@ -200,6 +200,10 @@ test('The request handler returns the verdict and the M4 plan of the same run', 
   // No stored governance state: the stateless M3 evaluation is used.
   assert.ok(['completed', 'partial'].includes(response.upstream.M3));
 
+  // The same run's M3 result is returned for the panel graph view.
+  assert.equal(response.governance.module, 'M3');
+  assert.equal(response.governance.snapshotId, TEST_SNAPSHOT_ID);
+
   assert.equal(response.upstream.M4, 'partial');
 
   assert.ok(repo.state.calls.every(call => call[1] === 'test-account' && call[2] === 'PAY-10'));
@@ -387,6 +391,22 @@ test('The request handler hides unexpected errors', async () => {
 });
 
 
+test('A failing governance provider does not abort the release assessment', async () => {
+
+  const response = await handlerWith({
+    governanceProvider: async () => {
+      throw new Error('secret governance detail');
+    }
+  })(request());
+
+  assert.equal(response.success, true);
+  assert.equal(response.result.module, 'M5');
+  assert.doesNotMatch(JSON.stringify(response), /secret governance detail/);
+  assert.equal(response.upstream.M3, 'partial');
+
+});
+
+
 // ---------------------------------------------------------------------
 // Rovo action
 // ---------------------------------------------------------------------
@@ -442,7 +462,10 @@ test('The Rovo action returns a serialised verdict from a fresh snapshot', async
 
   const discoveryService = discovery();
 
-  const result = await createAction({ discovery: discoveryService })({ issueKey: 'pay-10' }, CONTEXT);
+  const result = await createAction({ discovery: discoveryService })(
+    { issueKey: 'pay-10', context: { cloudId: CLOUD_ID } },
+    CONTEXT
+  );
 
   assert.equal(result.success, true);
 
@@ -496,11 +519,14 @@ test('The Rovo action rejects invalid keys, unauthorised issues and hides errors
     requestHandler: async () => ({ success: false, error: { code: 'SNAPSHOT_UNAVAILABLE', message: 'No snapshot.' } })
   });
 
-  assert.equal((await failing({ issueKey: 'PAY-10' }, CONTEXT)).error.code, 'SNAPSHOT_UNAVAILABLE');
+  assert.equal(
+    (await failing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT)).error.code,
+    'SNAPSHOT_UNAVAILABLE'
+  );
 
   const throwing = createAction({ requestHandler: async () => { throw new Error('internal stack'); } });
 
-  const result = await throwing({ issueKey: 'PAY-10' }, CONTEXT);
+  const result = await throwing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT);
 
   assert.equal(result.error.code, 'RELEASE_CONFIDENCE_FAILED');
 

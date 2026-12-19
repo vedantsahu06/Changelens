@@ -19,15 +19,18 @@ import VerificationView from './VerificationView';
 
 import KnowledgeView from './KnowledgeView';
 
+import GovernanceGraphView from './GovernanceGraphView';
 
-// Analytical views backed by an implemented module (M0 context, M1
-// Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
-// Readiness). Other views remain placeholders until their module is
-// integrated.
+
+// Every analytical view backed by a registered ChangeLens module: M0
+// context, M1 Blast Radius, M2 Incident History, M3 Risk & Governance,
+// M4 Mitigation Map, M5 Release Readiness, S1 Mitigation Tracker, S2
+// Verification Map and S3 Knowledge Retention.
 const AVAILABLE_MODES = new Set([
   'context',
   'blast-radius',
   'incident-history',
+  'governance',
   'mitigation',
   'mitigation-tracker',
   'release',
@@ -106,6 +109,7 @@ const GRAPH_MODES = [
 export default function GraphTab({
   snapshot,
   incidentMemory,
+  governance,
   remediation,
   releaseConfidence,
   mitigation,
@@ -195,6 +199,10 @@ export default function GraphTab({
       {activeMode === 'blast-radius' ? (
 
         <BlastRadiusView snapshot={snapshot} />
+
+      ) : activeMode === 'governance' ? (
+
+        <GovernanceGraphView graph={graph} governance={governance} />
 
       ) : activeMode === 'mitigation' ? (
 

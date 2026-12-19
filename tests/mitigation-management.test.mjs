@@ -248,6 +248,27 @@ test('Plan storage is per issue, rejects stale revisions and isolates issues', a
 });
 
 
+test('Concurrent plan saves from the same revision cannot both commit', async () => {
+  const storage = memoryStorage();
+  const repository = new MitigationPlanRepository({ storage });
+
+  const [first, second] = await Promise.all([
+    repository.save('PAY-10', { issueKey: 'PAY-10', items: ['a'] }, 0),
+    repository.save('PAY-10', { issueKey: 'PAY-10', items: ['b'] }, 0)
+  ]);
+
+  const saved = [first, second].filter(result => result.saved);
+  assert.equal(saved.length, 1, 'exactly one concurrent writer wins');
+
+  const conflict = [first, second].find(result => !result.saved);
+  assert.equal(conflict.current.revision, 1);
+
+  const finalRecord = await repository.get('PAY-10');
+  assert.equal(finalRecord.revision, 1);
+  assert.deepEqual(finalRecord.items, saved[0].record.items);
+});
+
+
 test('The work lock admits one request and expires', async () => {
   let clock = 1000;
   const repository = new MitigationPlanRepository({ storage: memoryStorage(), now: () => clock, lockTtlMs: 500 });
@@ -266,6 +287,80 @@ test('The work lock admits one request and expires', async () => {
 
   await repository.releaseLock('PAY-10', second);
   assert.ok(await repository.acquireLock('PAY-10'));
+});
+
+
+test('Work lock acquisition is atomic across concurrent callers', async () => {
+  const inner = memoryStorage();
+  const lockSets = [];
+
+  const storage = {
+    async get(key) { return inner.get(key); },
+    async delete(key) { return inner.delete(key); },
+    async set(key, value, options = {}) {
+      if (key.startsWith('mitigation:lock:')) lockSets.push(options);
+      return inner.set(key, value, options);
+    }
+  };
+
+  const repository = new MitigationPlanRepository({ storage });
+
+  const results = await Promise.all([
+    repository.acquireLock('PAY-10'),
+    repository.acquireLock('PAY-10')
+  ]);
+
+  const tokens = results.filter(Boolean);
+  assert.equal(tokens.length, 1, 'exactly one concurrent caller acquires the lock');
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(lockSets.length, 2);
+  assert.ok(lockSets.every(options => options.keyPolicy === 'FAIL_IF_EXISTS'),
+    'acquisition uses atomic create-if-absent semantics');
+  assert.ok(lockSets.every(options => options.ttl?.unit === 'SECONDS' && options.ttl.value >= 1));
+
+  assert.equal(await repository.releaseLock('PAY-10', tokens[0]), true);
+  assert.ok(await repository.acquireLock('PAY-10'));
+});
+
+
+test('Expired lock reclamation is atomic and old tokens cannot release the new lock', async () => {
+  let clock = 1000;
+  const repository = new MitigationPlanRepository({ storage: memoryStorage(), now: () => clock, lockTtlMs: 500 });
+
+  const oldToken = await repository.acquireLock('PAY-10');
+  assert.ok(oldToken);
+
+  clock += 600;
+
+  const results = await Promise.all([
+    repository.acquireLock('PAY-10'),
+    repository.acquireLock('PAY-10')
+  ]);
+
+  const freshTokens = results.filter(Boolean);
+  assert.equal(freshTokens.length, 1, 'only one caller reclaims an expired lock');
+  const newToken = freshTokens[0];
+
+  assert.equal(await repository.releaseLock('PAY-10', oldToken), false);
+  assert.equal(await repository.acquireLock('PAY-10'), null, 'old token did not clear the new lock');
+
+  assert.equal(await repository.releaseLock('PAY-10', 'not-the-owner'), false);
+  assert.equal(await repository.releaseLock('PAY-10', null), false);
+  assert.equal(await repository.releaseLock('PAY-10', newToken), true);
+  assert.ok(await repository.acquireLock('PAY-10'));
+});
+
+
+test('Malformed or stale lock records are reclaimed safely', async () => {
+  const storage = memoryStorage();
+  let clock = 1000;
+  const repository = new MitigationPlanRepository({ storage, now: () => clock, lockTtlMs: 500 });
+
+  await storage.set(repository.lockKey('PAY-10'), { token: 'legacy-lock' });
+
+  const token = await repository.acquireLock('PAY-10');
+  assert.ok(token, 'a malformed stale record does not block work forever');
+  assert.equal(await repository.releaseLock('PAY-10', token), true);
 });
 
 

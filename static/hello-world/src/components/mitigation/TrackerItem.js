@@ -141,7 +141,7 @@ export default function TrackerItem({
 
             <div className="cl-field cl-field--wide">
               <span className="cl-field-label">Done when</span>
-              <textarea className="cl-input" rows={3} maxLength={1000} value={criteria} onChange={event => setCriteria(event.target.value)} />
+              <textarea className="cl-input" rows={3} maxLength={1000} aria-label="Definition of done" value={criteria} onChange={event => setCriteria(event.target.value)} />
               <div className="cl-inline-actions">
                 <button
                   type="button"
@@ -297,7 +297,7 @@ export default function TrackerItem({
               <span className="cl-field-label">
                 Why will this not be done? Dropping records the decision; the risk stays open{item.mustDo ? ' and still blocks release' : ''}.
               </span>
-              <input type="text" className="cl-input" maxLength={500} value={dropReason} onChange={event => setDropReason(event.target.value)} />
+              <input type="text" className="cl-input" maxLength={500} aria-label="Reason for dropping this action" value={dropReason} onChange={event => setDropReason(event.target.value)} />
               <div className="cl-inline-actions">
                 <button
                   type="button"

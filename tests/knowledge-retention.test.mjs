@@ -349,6 +349,38 @@ test('Repository: revisions, checksums, expiry and index', async () => {
 });
 
 
+test('Repository: concurrent saves from the same revision cannot both commit', async () => {
+  const repository = new KnowledgeRetentionRepository({ storage: memoryStorage() });
+  const issueKey = 'PAY-10';
+  const nowIso = '2026-12-12T10:00:00.000Z';
+  const first = applyRetain(emptyRecord(issueKey, nowIso), seedEntry({ issueKey, retainedAt: nowIso }), {
+    actor: { accountId: 'user-1', displayName: 'Riley' },
+    nowIso
+  }).record;
+  const second = applyRetain(emptyRecord(issueKey, nowIso), seedEntry({
+    issueKey,
+    actionId: 'M4:action:test:timeout',
+    retainedAt: nowIso
+  }), {
+    actor: { accountId: 'user-1', displayName: 'Riley' },
+    nowIso
+  }).record;
+
+  const results = await Promise.all([
+    repository.save(issueKey, first, 0),
+    repository.save(issueKey, second, 0)
+  ]);
+
+  const saved = results.filter(result => result.saved);
+  assert.equal(saved.length, 1, 'exactly one concurrent writer wins');
+  assert.equal(results.find(result => !result.saved).current.revision, 1);
+
+  const loaded = await repository.get(issueKey);
+  assert.equal(loaded.revision, 1);
+  assert.deepEqual(loaded.entries, saved[0].record.entries);
+});
+
+
 test('Repository: canonical checksums survive KVS reordering object keys', async () => {
 
   const inner = memoryStorage();

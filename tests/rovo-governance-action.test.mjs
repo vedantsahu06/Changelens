@@ -51,6 +51,31 @@ test('Rovo governance reports partial findings and accessible evidence', async (
   assert.equal(response.governance.obligations[0].status, 'REQUIRED');
   assert.deepEqual(response.governance.limitations, ['Some sources unavailable']);
 });
+test('Rovo governance exposes user-facing references, not internal evidence IDs', async () => {
+  const { action } = setup({
+    moduleResult: {
+      ...result,
+      summary: { total: 1 },
+      data: {
+        obligations: [{
+          id: 'ob-1',
+          title: 'Required test',
+          lifecycleStatus: 'REQUIRED',
+          severity: 'high',
+          evidenceRefs: ['M2:evidence:issue:PAY-77', 'issue:PAY-78', 'document:confluence:123']
+        }]
+      }
+    }
+  });
+  const response = await action(payload, context);
+  assert.deepEqual(
+    response.governance.obligations[0].evidenceReferences,
+    ['PAY-77', 'PAY-78']
+  );
+  assert.doesNotMatch(JSON.stringify(response), /M2:evidence|document:confluence/);
+});
+
+
 test('Rovo governance denies inaccessible issues before reading snapshots or obligations', async () => {
   const {action, calls} = setup({authorization: {authorized: false, code: 'ISSUE_ACCESS_UNAVAILABLE', message: 'Not accessible'}});
   assert.equal((await action(payload, context)).error.code, 'ISSUE_ACCESS_UNAVAILABLE');

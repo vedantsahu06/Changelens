@@ -11,7 +11,11 @@
  * services receive it by injection, so they are testable without Forge.
  */
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
+import {
+  jiraRequest,
+  confluenceRequest
+} from '../../../shared/utils/forge-request.js';
 
 
 const PERMISSIONS = [
@@ -37,11 +41,30 @@ async function readJson(response) {
 export class JiraGovernanceAdapter {
 
   constructor({
-    requestJira = (path, options) => api.asUser().requestJira(path, options),
-    requestConfluence = (path, options) => api.asUser().requestConfluence(path, options)
+    requestJira = null,
+    requestConfluence = null
   } = {}) {
     this.requestJira = requestJira;
     this.requestConfluence = requestConfluence;
+  }
+
+
+  async sendJira(path, options = {}, { idempotent } = {}) {
+    return jiraRequest({
+      path,
+      options,
+      requester: this.requestJira,
+      idempotent
+    });
+  }
+
+
+  async sendConfluence(path, options = {}) {
+    return confluenceRequest({
+      path,
+      options,
+      requester: this.requestConfluence
+    });
   }
 
 
@@ -50,7 +73,7 @@ export class JiraGovernanceAdapter {
    * is missing or inaccessible.
    */
   async getIssue(issueKey) {
-    const response = await this.requestJira(
+    const response = await this.sendJira(
       route`/rest/api/3/issue/${issueKey}?fields=project,assignee,summary`,
       { method: 'GET', headers: { Accept: 'application/json' } }
     );
@@ -80,7 +103,7 @@ export class JiraGovernanceAdapter {
    * The user's permissions on the issue.
    */
   async getPermissions(issueKey) {
-    const response = await this.requestJira(
+    const response = await this.sendJira(
       route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${PERMISSIONS.join(',')}`,
       { method: 'GET', headers: { Accept: 'application/json' } }
     );
@@ -108,11 +131,11 @@ export class JiraGovernanceAdapter {
     if (keys.length === 0) return { issues: new Map(), inaccessible: [], failed: false };
 
     try {
-      const response = await this.requestJira(route`/rest/api/3/issue/bulkfetch`, {
+      const response = await this.sendJira(route`/rest/api/3/issue/bulkfetch`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ issueIdsOrKeys: keys, fields: ['status'] })
-      });
+      }, { idempotent: true });
 
       if (!response.ok) return { issues: new Map(), inaccessible: [], failed: true };
 
@@ -154,7 +177,7 @@ export class JiraGovernanceAdapter {
 
     await Promise.all(ids.map(async id => {
       try {
-        const response = await this.requestConfluence(
+        const response = await this.sendConfluence(
           route`/wiki/api/v2/pages/${id}`,
           { method: 'GET', headers: { Accept: 'application/json' } }
         );
@@ -190,7 +213,7 @@ export class JiraGovernanceAdapter {
    * An issue carrying the idempotency label, if one exists.
    */
   async findIssueByLabel(label) {
-    const response = await this.requestJira(route`/rest/api/3/search/jql`, {
+    const response = await this.sendJira(route`/rest/api/3/search/jql`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -198,7 +221,7 @@ export class JiraGovernanceAdapter {
         fields: ['summary'],
         maxResults: 1
       })
-    });
+    }, { idempotent: true });
 
     if (!response.ok) {
       throw new Error(`Jira search failed (${response.status}).`);
@@ -215,7 +238,7 @@ export class JiraGovernanceAdapter {
    * Issue types the user can create in the project.
    */
   async getCreatableIssueTypes(projectId) {
-    const response = await this.requestJira(
+    const response = await this.sendJira(
       route`/rest/api/3/issue/createmeta/${projectId}/issuetypes`,
       { method: 'GET', headers: { Accept: 'application/json' } }
     );
@@ -231,7 +254,7 @@ export class JiraGovernanceAdapter {
 
 
   async createIssue(fields) {
-    const response = await this.requestJira(route`/rest/api/3/issue`, {
+    const response = await this.sendJira(route`/rest/api/3/issue`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields })
@@ -248,7 +271,7 @@ export class JiraGovernanceAdapter {
 
 
   async getIssueLinkTypes() {
-    const response = await this.requestJira(route`/rest/api/3/issueLinkType`, {
+    const response = await this.sendJira(route`/rest/api/3/issueLinkType`, {
       method: 'GET',
       headers: { Accept: 'application/json' }
     });
@@ -262,7 +285,7 @@ export class JiraGovernanceAdapter {
 
 
   async createIssueLink({ typeName, inwardIssueKey, outwardIssueKey }) {
-    const response = await this.requestJira(route`/rest/api/3/issueLink`, {
+    const response = await this.sendJira(route`/rest/api/3/issueLink`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({

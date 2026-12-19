@@ -144,6 +144,13 @@ export class KnowledgeRetentionRepository {
   }
 
 
+  commitKey(issueKey, revision) {
+
+    return `knowledge:retention:commit:${scope(issueKey)}:${revision}`;
+
+  }
+
+
   get indexKey() {
 
     return 'knowledge:retention:index:v1';
@@ -237,12 +244,14 @@ export class KnowledgeRetentionRepository {
 
     const now = Date.now();
 
+    const nextRevision = currentRevision + 1;
+
     const next = {
       ...record,
       module: 'S3',
       schemaVersion: KNOWLEDGE_SCHEMA_VERSION,
       issueKey,
-      revision: currentRevision + 1,
+      revision: nextRevision,
       expiresAt: new Date(
         now + RETENTION_POLICY.retentionDays * 24 * 60 * 60 * 1000
       ).toISOString(),
@@ -257,11 +266,44 @@ export class KnowledgeRetentionRepository {
       throw new Error(`Retained knowledge exceeds storage limit: ${bytes} bytes`);
     }
 
-    await this.storage.set(
-      this.recordKey(issueKey),
-      next,
-      { ttl: { value: RETENTION_POLICY.retentionDays, unit: 'DAYS' } }
-    );
+    // Reserve the revision atomically so two concurrent writers cannot
+    // both commit the same next revision.
+    const guardKey = this.commitKey(issueKey, nextRevision);
+
+    try {
+      await this.storage.set(
+        guardKey,
+        { issueKey, revision: nextRevision, at: now },
+        {
+          keyPolicy: 'FAIL_IF_EXISTS',
+          ttl: { value: 1, unit: 'DAYS' }
+        }
+      );
+    } catch (error) {
+      const existing = await this.storage.get(guardKey).catch(() => null);
+
+      if (existing) {
+        const latest = await this.get(issueKey).catch(() => null);
+        return { saved: false, current: latest || current };
+      }
+
+      throw error;
+    }
+
+    try {
+      await this.storage.set(
+        this.recordKey(issueKey),
+        next,
+        { ttl: { value: RETENTION_POLICY.retentionDays, unit: 'DAYS' } }
+      );
+    } catch (error) {
+      try {
+        if (typeof this.storage.delete === 'function') await this.storage.delete(guardKey);
+      } catch {
+        // The guard expires on its own if it cannot be removed.
+      }
+      throw error;
+    }
 
     try {
       await this.addToIndex(issueKey, next.updatedAt);

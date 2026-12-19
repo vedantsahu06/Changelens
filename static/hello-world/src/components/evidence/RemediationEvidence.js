@@ -399,7 +399,12 @@ export default function RemediationEvidence({ remediation }) {
                 <p className="cl-evidence-text">{risk.description}</p>
               )}
 
-              <EvidenceField label="Found by" value={SOURCE_LABELS[risk.source] || risk.source} />
+              <EvidenceField
+                label="Found by"
+                value={(risk.sources || [risk.source])
+                  .map(source => SOURCE_LABELS[source] || source)
+                  .join(', ')}
+              />
 
               <EvidenceField
                 label="Mitigated by"

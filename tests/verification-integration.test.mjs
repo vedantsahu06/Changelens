@@ -13,6 +13,7 @@ import { JiraWorkClient } from '../src/modules/mitigation-management/services/ji
 import { createMitigationRequestHandler } from '../src/modules/mitigation-management/services/mitigation-request.service.js';
 import { createVerificationRequestHandler } from '../src/modules/verification/services/verification-request.service.js';
 import { createVerificationWorkflowLoader } from '../src/modules/verification/services/workflow-loader.service.js';
+import { VerificationRepository } from '../src/modules/verification/repositories/verification.repository.js';
 import { ConfluenceProofClient } from '../src/modules/verification/services/confluence-proof.client.js';
 import { createReleaseConfidenceRequestHandler } from '../src/modules/release-confidence/services/release-confidence-request.service.js';
 import { serializeVerificationForRovo } from '../src/rovo/services/verification-serializer.service.js';
@@ -30,7 +31,7 @@ import {
 import { selectMitigationTracker } from '../static/hello-world/src/utils/mitigationSelectors.js';
 
 import { setup, pick, QUIET, CONTEXT } from './helpers/s2-fixture.mjs';
-import { baseAnalysis } from './helpers/s1-fixture.mjs';
+import { baseAnalysis, memoryStorage } from './helpers/s1-fixture.mjs';
 import { createSnapshot, TEST_SNAPSHOT_ID } from './fixtures/incident-memory-snapshot.mjs';
 
 
@@ -54,6 +55,26 @@ test('Requests need issue context, an account, a known operation and readable pe
   blind.jira.getPermissions = async () => { throw new Error('x'); };
   assert.equal((await blind.call({ operation: 'verify', actionId: blind.actions[0] })).error.code, 'PERMISSIONS_UNAVAILABLE');
 });
+
+test('Concurrent verification saves from the same revision cannot both commit', async () => {
+  const repository = new VerificationRepository({ storage: memoryStorage() });
+
+  const [first, second] = await Promise.all([
+    repository.save('PAY-10', { issueKey: 'PAY-10', entries: { a: 1 }, history: [] }, 0),
+    repository.save('PAY-10', { issueKey: 'PAY-10', entries: { b: 1 }, history: [] }, 0)
+  ]);
+
+  const saved = [first, second].filter(result => result.saved);
+  assert.equal(saved.length, 1, 'exactly one concurrent writer wins');
+
+  const conflict = [first, second].find(result => !result.saved);
+  assert.equal(conflict.current.revision, 1);
+
+  const finalRecord = await repository.get('PAY-10');
+  assert.equal(finalRecord.revision, 1);
+  assert.deepEqual(finalRecord.entries, saved[0].record.entries);
+});
+
 
 test('Recording verification needs edit permission, a confirmed definition of done and proof', async () => {
   const readOnly = await setup({ tracked: 1, permissions: { browse: true, edit: false } });
@@ -303,8 +324,12 @@ test('Rovo reads verification in plain words, without internal IDs or hidden pro
     requestHandler: async () => ({ success: true, remediation: analysis.modules.M4, mitigation: analysis.modules.S1, verification: analysis.modules.S2 }),
     logger: QUIET
   });
-  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: 'c' }] } };
-  const result = await action({ issueKey: 'PAY-10' }, context);
+  const CLOUD_ID = '0d031f6d-e7f5-4f91-bcbc-3c1b6c0c33bf';
+  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: CLOUD_ID }] } };
+  const result = await action(
+    { issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } },
+    context
+  );
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.module, 'S2');
   assert.equal((await action({ issueKey: 'bad' }, context)).success, false);

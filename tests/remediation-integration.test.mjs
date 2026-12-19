@@ -410,7 +410,10 @@ test('The Rovo action returns a serialised plan from a fresh snapshot', async ()
 
   const action = createAction({ discovery: discoveryService });
 
-  const result = await action({ issueKey: 'pay-10' }, CONTEXT);
+  const result = await action(
+    { issueKey: 'pay-10', context: { cloudId: CLOUD_ID } },
+    CONTEXT
+  );
 
   assert.equal(result.success, true);
 
@@ -470,13 +473,16 @@ test('The Rovo action passes on handler failures and hides unexpected errors', a
     requestHandler: async () => ({ success: false, error: { code: 'SNAPSHOT_UNAVAILABLE', message: 'No snapshot.' } })
   });
 
-  assert.equal((await failing({ issueKey: 'PAY-10' }, CONTEXT)).error.code, 'SNAPSHOT_UNAVAILABLE');
+  assert.equal(
+    (await failing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT)).error.code,
+    'SNAPSHOT_UNAVAILABLE'
+  );
 
   const throwing = createAction({
     requestHandler: async () => { throw new Error('internal stack'); }
   });
 
-  const result = await throwing({ issueKey: 'PAY-10' }, CONTEXT);
+  const result = await throwing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT);
 
   assert.equal(result.error.code, 'REMEDIATION_FAILED');
 

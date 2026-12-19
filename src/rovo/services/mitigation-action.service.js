@@ -32,6 +32,7 @@ import {
 
 import {
   resolveAnalysisSnapshot,
+  verifyCloudContext,
   rovoFailure,
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
@@ -194,6 +195,10 @@ export function createTrackMitigationWorkAction({
       const { authorization, failure: refused } = await authorize(authorizationService, payload, context);
 
       if (refused) return refused;
+
+      const cloudFailure = verifyCloudContext('S1', payload, context);
+
+      if (cloudFailure) return cloudFailure;
 
       const selection = parseActionNumbers(payload?.actions);
 

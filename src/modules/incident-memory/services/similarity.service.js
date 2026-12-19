@@ -197,6 +197,17 @@ function graphSimilarity(change, record, reasons) {
   }
 
 
+  // A code-level historical comparison (Bitbucket PR files/symbols) is
+  // stronger evidence than wording similarity alone, but it is still an
+  // inferred relationship, never an explicit Jira link.
+  if (change.codeHistoricalIssueKeys?.has(record.key)) {
+    reasons.push(
+      'Historical Bitbucket code comparison connects this record to the change'
+    );
+    score = Math.max(score, 0.65);
+  }
+
+
   return score;
 
 }

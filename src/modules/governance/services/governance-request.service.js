@@ -36,6 +36,10 @@ import {
 } from '../../incident-memory/index.js';
 
 import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
+import {
   GovernanceError
 } from './governance.service.js';
 
@@ -199,8 +203,16 @@ export function createGovernanceRequestHandler({
       logger.warn?.('[ChangeLens M3] Incident memory unavailable.', error?.message);
     }
 
+    const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
+      accountId: ctx.accountId,
+      cloudId: request?.context?.cloudId || null,
+      installationId:
+        request?.context?.installationId ||
+        request?.context?.installation?.installationId ||
+        null
+    });
     const snapshot = {
-      ...stored.snapshot,
+      ...guardedSnapshot,
       persistence: { status: 'persisted', snapshotId: stored.snapshotId }
     };
 

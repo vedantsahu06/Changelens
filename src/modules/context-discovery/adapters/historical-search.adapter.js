@@ -1,8 +1,9 @@
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
 
 import {
   extractText
 } from '../../../shared/utils/adf.js';
+import { jiraRequest } from '../../../shared/utils/forge-request.js';
 
 
 const FIELDS = [
@@ -51,21 +52,20 @@ export class HistoricalSearchAdapter {
       }
 
 
-      const response = await api
-        .asUser()
-        .requestJira(
-          route`/rest/api/3/search/jql`,
-          {
-            method: 'POST',
+      const response = await jiraRequest({
+        path: route`/rest/api/3/search/jql`,
+        idempotent: true,
+        options: {
+          method: 'POST',
 
-            headers: {
-              Accept: 'application/json',
-              'Content-Type': 'application/json'
-            },
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json'
+          },
 
-            body: JSON.stringify(body)
-          }
-        );
+          body: JSON.stringify(body)
+        }
+      });
 
 
       if (!response.ok) {

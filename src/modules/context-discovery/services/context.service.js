@@ -57,6 +57,7 @@ constructor({
   developmentContextService,
   jsmAdapter,
   historicalKnowledgeService,
+  codeContextService = null,
   validationService
 }) {
   this.jiraAdapter = jiraAdapter;
@@ -87,6 +88,8 @@ constructor({
         new HistoricalSearchAdapter()
     });
 
+  this.codeContextService = codeContextService;
+
   this.validationService =
     validationService || new ContextValidationService();
 }
@@ -107,10 +110,15 @@ constructor({
    * sources come out in the same order regardless of which call finishes
    * first.
    */
-  async discover(issueKey, cloudId) {
+  async discover(issueKey, cloudId, options = {}) {
     if (!issueKey || typeof issueKey !== 'string') {
       throw new Error('A valid Jira issue key is required.');
     }
+
+    const identity = options?.identity || null;
+    const userAssociations = Array.isArray(options?.userAssociations)
+      ? options.userAssociations
+      : [];
 
     const jiraContext =
       await this.jiraAdapter.collect(issueKey);
@@ -205,6 +213,27 @@ constructor({
       historicalKnowledge.source;
 
     snapshot.warnings.push(...historicalKnowledge.warnings);
+
+    // Wave 4: Bitbucket Code Intelligence. Historical knowledge is already
+    // settled so bounded historical PR comparison can use the candidate set.
+    // The collector never throws into M0; all failures become partial or
+    // unavailable source results with safe reason codes.
+    const codeContext = await settle(
+      'bitbucket',
+      () => this.collectCodeContext(snapshot, { identity, userAssociations }),
+      {
+        code: 'BITBUCKET_COLLECTION_FAILED',
+        source: error => ({
+          status: 'failed',
+          provider: 'bitbucket',
+          reasonCode: error?.code || 'COLLECTION_FAILED'
+        })
+      }
+    );
+
+    snapshot.context.codeContext = codeContext.context;
+    snapshot.sources.bitbucket = codeContext.source;
+    snapshot.warnings.push(...codeContext.warnings);
 
     snapshot.graph = buildContextGraph(snapshot);
 
@@ -451,6 +480,33 @@ constructor({
 
       warnings: operationalContext.warnings
     };
+  }
+
+
+  // Bitbucket Code Intelligence discovery (optional M0 subsystem).
+
+  async collectCodeContext(snapshot, { identity, userAssociations = [] }) {
+    if (!this.codeContextService) {
+      return {
+        context: null,
+        source: {
+          status: 'not_integrated',
+          retrievedAt: null,
+          provider: 'bitbucket',
+          reasonCode: 'NOT_CONFIGURED'
+        },
+        warnings: []
+      };
+    }
+
+    return this.codeContextService.collect({
+      issueKey: snapshot.issueKey,
+      jiraContext: snapshot.context.jira,
+      developmentContext: snapshot.context.developmentContext,
+      historicalKnowledge: snapshot.context.historicalKnowledge,
+      identity,
+      userAssociations
+    });
   }
 
 

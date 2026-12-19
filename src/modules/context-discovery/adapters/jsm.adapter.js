@@ -1,6 +1,7 @@
-import api, { route } from "@forge/api";
+import { route } from "@forge/api";
 
 import { extractText } from "../../../shared/utils/adf.js";
+import { jiraRequest } from "../../../shared/utils/forge-request.js";
 
 import { ServiceRegistryAdapter } from "./service-registry.adapter.js";
 import { AssetsAdapter } from "./assets.adapter.js";
@@ -146,10 +147,13 @@ export function buildRecentIncidentJql(
  * JSM type is assumed so incident search still runs.
  */
 export async function discoverIncidentTypes(
-  requestJira = (path) => api.asUser().requestJira(path),
+  requestJira = null,
 ) {
   try {
-    const response = await requestJira(route`/rest/api/3/issuetype`);
+    const response = await jiraRequest({
+      path: route`/rest/api/3/issuetype`,
+      requester: requestJira
+    });
 
     if (!response.ok) {
       return { types: [INCIDENT_ISSUE_TYPE], discovered: false };
@@ -178,9 +182,10 @@ export async function discoverIncidentTypes(
 }
 
 function searchIncidents(jql, fields) {
-  return api
-    .asUser()
-    .requestJira(route`/rest/api/3/search/jql`, {
+  return jiraRequest({
+    path: route`/rest/api/3/search/jql`,
+    idempotent: true,
+    options: {
       method: "POST",
 
       headers: {
@@ -193,7 +198,8 @@ function searchIncidents(jql, fields) {
         fields,
         maxResults: 50,
       }),
-    });
+    }
+  });
 }
 
 // Bounds for incidents found through documentation mentions.
@@ -240,12 +246,10 @@ export function collectDocumentMentions(documents, excludedKeys) {
  */
 async function fetchIssue(key, fields) {
   try {
-    const response = await api
-      .asUser()
-      .requestJira(
-        route`/rest/api/3/issue/${key}?fields=${fields.join(",")}`,
-        { headers: { Accept: "application/json" } },
-      );
+    const response = await jiraRequest({
+      path: route`/rest/api/3/issue/${key}?fields=${fields.join(",")}`,
+      options: { headers: { Accept: "application/json" } }
+    });
 
     return response.ok ? await response.json() : null;
   } catch {
@@ -292,9 +296,9 @@ export class JsmContextAdapter {
     }
 
     // Discover accessible incident field identifiers.
-    const fieldResponse = await api
-      .asUser()
-      .requestJira(route`/rest/api/3/field`);
+    const fieldResponse = await jiraRequest({
+      path: route`/rest/api/3/field`
+    });
 
     let affectedServicesField = null;
     let severityField = null;

@@ -1,6 +1,7 @@
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
 import { extractText } from '../../../shared/utils/adf.js';
+import { jiraRequest } from '../../../shared/utils/forge-request.js';
 
 export class JiraContextAdapter {
   async collect(issueKey) {
@@ -30,14 +31,14 @@ export class JiraContextAdapter {
     // concurrently. A comment failure degrades the context; it never blocks
     // the issue itself.
     const [response, comments] = await Promise.all([
-      api.asUser().requestJira(
-        route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
-        {
+      jiraRequest({
+        path: route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
+        options: {
           headers: {
             Accept: 'application/json'
           }
         }
-      ),
+      }),
 
       this.getComments(issueKey).catch(error => ({
         status: 'failed',
@@ -160,14 +161,14 @@ async collectDependency(issueKey) {
     'resolutiondate'
   ].join(',');
 
-  const response = await api.asUser().requestJira(
-    route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
-    {
+  const response = await jiraRequest({
+    path: route`/rest/api/3/issue/${issueKey}?fields=${fields}`,
+    options: {
       headers: {
         Accept: 'application/json'
       }
     }
-  );
+  });
 
   if (!response.ok) {
     throw new Error(
@@ -271,14 +272,14 @@ async collectDependency(issueKey) {
   }
 
   async getComments(issueKey) {
-    const response = await api.asUser().requestJira(
-      route`/rest/api/3/issue/${issueKey}/comment?startAt=0&maxResults=50&orderBy=-created`,
-      {
+    const response = await jiraRequest({
+      path: route`/rest/api/3/issue/${issueKey}/comment?startAt=0&maxResults=50&orderBy=-created`,
+      options: {
         headers: {
           Accept: 'application/json'
         }
       }
-    );
+    });
 
     if (!response.ok) {
       throw new Error(

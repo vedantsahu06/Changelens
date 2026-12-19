@@ -8,6 +8,15 @@ import {
 const fail = (code, message) => rovoFailure('M3', code, message);
 const clip = value => typeof value === 'string' ? value.slice(0, 600) : null;
 const list = values => (Array.isArray(values) ? values : []).slice(0, 20).map(clip);
+const ISSUE_KEY_IN_REFERENCE = /(?:^|:)([A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14})$/;
+
+const userFacingReferences = values => {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values
+    .map(value => String(value ?? '').match(ISSUE_KEY_IN_REFERENCE)?.[1])
+    .filter(Boolean))]
+    .slice(0, 20);
+};
 
 export function serializeGovernanceForRovo(result) {
   const obligations = result.data?.obligations || [];
@@ -27,7 +36,7 @@ export function serializeGovernanceForRovo(result) {
       recommendation: clip(item.recommendation),
       completionCriteria: clip(item.completionCriteria),
       requiredEvidence: list(item.requiredEvidence),
-      evidenceReferences: list(item.evidenceRefs),
+      evidenceReferences: userFacingReferences(item.evidenceRefs),
       owner: clip(item.owner),
       mitigationTask: clip(item.mitigationTaskKey),
       waiver: item.waived ? { reason: clip(item.waived.reason), at: clip(item.waived.at) } : null,

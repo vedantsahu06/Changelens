@@ -216,3 +216,103 @@ export function personName(accountId, people = [], currentAccountId = null) {
 
   return people.find(person => person.accountId === accountId)?.displayName || 'A team member';
 }
+
+
+function lifecycleOf(obligation) {
+  return String(obligation?.lifecycleStatus || obligation?.status || '').toUpperCase();
+}
+
+
+export function openGovernanceObligations(result) {
+  return (result?.data?.obligations || []).filter(obligation =>
+    OPEN_STATUSES.includes(lifecycleOf(obligation))
+  );
+}
+
+
+/**
+ * Graph overlay for M3 obligations that are still open and reference
+ * entities in the M0 context graph. Verified and waived obligations are
+ * not highlighted. Returns null when there is nothing to map.
+ */
+export function selectGovernanceGraphOverlay(result, graph = null) {
+  const open = openGovernanceObligations(result);
+  const perNode = new Map();
+
+  for (const obligation of open) {
+    for (const nodeId of obligation.entityIds || []) {
+      if (!nodeId) continue;
+      if (!perNode.has(nodeId)) perNode.set(nodeId, []);
+      perNode.get(nodeId).push(obligation);
+    }
+  }
+
+  const graphNodes = graph && Array.isArray(graph.nodes)
+    ? new Set(graph.nodes.map(node => node.id))
+    : null;
+
+  const annotations = [];
+  const highlightedNodeIds = [];
+
+  for (const [nodeId, obligations] of perNode.entries()) {
+    if (graphNodes && !graphNodes.has(nodeId)) continue;
+
+    const worst = [...obligations].sort((left, right) =>
+      SEVERITY_ORDER.indexOf(left.severity) - SEVERITY_ORDER.indexOf(right.severity)
+    )[0];
+
+    const worstStatus = obligations
+      .map(lifecycleOf)
+      .sort((left, right) => OPEN_STATUSES.indexOf(left) - OPEN_STATUSES.indexOf(right))[0];
+
+    const label = obligations.length === 1
+      ? `${severityLabel(worst.severity)} · ${statusLabel(worstStatus)}`
+      : `${obligations.length} obligations · ${statusLabel(worstStatus)}`;
+
+    highlightedNodeIds.push(nodeId);
+
+    annotations.push({
+      targetType: 'node',
+      targetId: nodeId,
+      nodeId,
+      kind: 'governance-obligation',
+      severity: worst.severity || 'unknown',
+      label
+    });
+  }
+
+  if (highlightedNodeIds.length === 0) return null;
+
+  const highlighted = new Set(highlightedNodeIds);
+
+  // ContextGraph always keeps the root change visible in focused mode, so
+  // an edge from the highlighted entity to the root is part of the view.
+  const edgeNodes = new Set([...highlighted, graph?.rootId].filter(Boolean));
+
+  const highlightedEdgeIds = graph && Array.isArray(graph.edges)
+    ? graph.edges
+      .filter(edge => edgeNodes.has(edge.source) && edgeNodes.has(edge.target))
+      .slice(0, 80)
+      .map(edge => edge.id)
+    : [];
+
+  return { highlightedNodeIds, highlightedEdgeIds, annotations };
+}
+
+
+/** Open obligations that cannot be shown on the context graph. */
+export function selectUnmappedGovernanceObligations(result, graph) {
+  const nodeIds = new Set((graph?.nodes || []).map(node => node.id));
+
+  return openGovernanceObligations(result)
+    .filter(obligation =>
+      !(obligation.entityIds || []).some(id => nodeIds.has(id))
+    )
+    .map(obligation => ({
+      id: obligation.id,
+      title: obligation.title,
+      ruleName: obligation.ruleName,
+      severityLabel: severityLabel(obligation.severity),
+      statusLabel: statusLabel(lifecycleOf(obligation))
+    }));
+}

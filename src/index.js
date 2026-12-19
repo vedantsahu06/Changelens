@@ -32,6 +32,28 @@ import {
   registerKnowledgeResolvers
 } from './resolvers/knowledge.resolver';
 
+import {
+  registerCodeIntelligenceResolvers
+} from './resolvers/code-intelligence.resolver';
+
+import { kvs } from '@forge/kvs';
+
+import {
+  SnapshotRepository
+} from './modules/context-discovery/repositories/snapshot.repository';
+
+import {
+  bitbucketAuthService,
+  repositoryAssociationRepository,
+  checkBitbucketCodeAccess
+} from './modules/code-intelligence/runtime';
+
+import {
+  setSnapshotCodeAccessChecker
+} from './shared/utils/snapshot-code-access';
+
+setSnapshotCodeAccessChecker(checkBitbucketCodeAccess);
+
 
 const resolver = new Resolver();
 
@@ -57,6 +79,14 @@ registerVerificationResolvers(resolver);
 
 // S3 — Knowledge Retention (retain verified outcomes and lessons).
 registerKnowledgeResolvers(resolver);
+
+// M0 Bitbucket Code Intelligence: connection, repository associations and
+// read-only code context access.
+registerCodeIntelligenceResolvers(resolver, {
+  authService: bitbucketAuthService,
+  associationRepository: repositoryAssociationRepository,
+  snapshotRepository: new SnapshotRepository({ storage: kvs })
+});
 
 
 export const handler =
@@ -101,3 +131,7 @@ export {
 export {
   getRetainedKnowledgeForRovo
 } from './rovo/actions/knowledge.action';
+
+export {
+  analyzeCodeIntelligenceForRovo
+} from './rovo/actions/code-intelligence.action';

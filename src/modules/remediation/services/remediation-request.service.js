@@ -32,6 +32,10 @@ import {
   isValidSnapshotId
 } from '../../incident-memory/index.js';
 
+import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
 
@@ -183,8 +187,16 @@ export function createRemediationRequestHandler({
       // The stored snapshot does not carry its own persistence record;
       // attach it (on a copy) so the orchestrator uses the stored ID.
 
+      const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      });
       const snapshot = {
-        ...stored.snapshot,
+        ...guardedSnapshot,
         persistence: {
           status: 'persisted',
           snapshotId: stored.snapshotId

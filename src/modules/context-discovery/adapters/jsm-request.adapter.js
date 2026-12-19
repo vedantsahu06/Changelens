@@ -1,20 +1,19 @@
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
+import { jiraRequest } from '../../../shared/utils/forge-request.js';
 
 export class JsmRequestAdapter {
 
   async fetchRequest(issueKey) {
 
-    const response = await api
-      .asUser()
-      .requestJira(
-        route`/rest/servicedeskapi/request/${issueKey}`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json'
-          }
+    const response = await jiraRequest({
+      path: route`/rest/servicedeskapi/request/${issueKey}`,
+      options: {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json'
         }
-      );
+      }
+    });
 
     if (!response.ok) {
       throw new Error(
@@ -28,17 +27,15 @@ export class JsmRequestAdapter {
 
   async fetchStatusHistory(issueKey) {
 
-    const response = await api
-      .asUser()
-      .requestJira(
-        route`/rest/servicedeskapi/request/${issueKey}/status?start=0&limit=50`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json'
-          }
+    const response = await jiraRequest({
+      path: route`/rest/servicedeskapi/request/${issueKey}/status?start=0&limit=50`,
+      options: {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json'
         }
-      );
+      }
+    });
 
     if (!response.ok) {
       throw new Error(
@@ -52,17 +49,15 @@ export class JsmRequestAdapter {
 
   async fetchSla(issueKey) {
 
-    const response = await api
-      .asUser()
-      .requestJira(
-        route`/rest/servicedeskapi/request/${issueKey}/sla?start=0&limit=50`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json'
-          }
+    const response = await jiraRequest({
+      path: route`/rest/servicedeskapi/request/${issueKey}/sla?start=0&limit=50`,
+      options: {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json'
         }
-      );
+      }
+    });
 
     if (!response.ok) {
       throw new Error(

@@ -33,6 +33,10 @@ import {
   OPERATIONAL_DOCUMENT_PATTERN
 } from '../config/governance.config.js';
 
+import {
+  codeSourceFileNodeId
+} from '../../code-intelligence/services/graph-overlay.service.js';
+
 
 const USABLE = new Set(['completed', 'partial']);
 
@@ -613,6 +617,10 @@ function evaluateRequiredValidations({ snapshot, m1, policy, owner, team, limita
   const pullRequests = m1?.data?.footprint?.pullRequests || [];
   const development = snapshot?.context?.developmentContext;
   const unreleased = m1?.summary?.footprint?.unreleasedReleases ?? 0;
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
+  const changedCodeFiles = (codeContext?.changedFiles || []).length;
 
   for (const validation of policy.requiredValidations) {
     let applies = false;
@@ -621,10 +629,19 @@ function evaluateRequiredValidations({ snapshot, m1, policy, owner, team, limita
     if (validation.appliesWhen === 'always') {
       applies = true;
     } else if (validation.appliesWhen === 'code-change') {
-      if (pullRequests.length > 0) {
+      if (pullRequests.length > 0 || changedCodeFiles > 0) {
         applies = true;
         facts = {
-          pullRequests: pullRequests.slice(0, 10).map(item => item.title || item.id).filter(Boolean)
+          pullRequests: pullRequests.slice(0, 10).map(item => item.title || item.id).filter(Boolean),
+          ...(changedCodeFiles > 0
+            ? {
+                changedCodeFiles,
+                changedFilePaths: (codeContext.changedFiles || [])
+                  .slice(0, 10)
+                  .map(file => file.path || file.newPath || file.oldPath)
+                  .filter(Boolean)
+              }
+            : {})
         };
       } else if (!development || development.status !== 'collected') {
         limitations.push(limitation(
@@ -648,7 +665,9 @@ function evaluateRequiredValidations({ snapshot, m1, policy, owner, team, limita
       description:
         'Project policy requires evidence for this validation activity' +
         (validation.appliesWhen === 'code-change'
-          ? ` because the change includes code (${plural(pullRequests.length, 'pull request')}).`
+          ? ` because the change includes code (${pullRequests.length > 0
+              ? plural(pullRequests.length, 'pull request')
+              : plural(changedCodeFiles, 'changed code file')}).`
           : '.') +
         ' No accepted evidence has been recorded yet.',
       recommendation: 'Attach a reference to the validation run and have it verified.',
@@ -672,6 +691,144 @@ function evaluateRequiredValidations({ snapshot, m1, policy, owner, team, limita
 
 
 // ---------------------------------------------------------------------
+// RULE 6 �?" Code risk review (M0 Bitbucket Code Intelligence)
+// ---------------------------------------------------------------------
+
+/**
+ * Turns high-confidence deterministic code findings into review
+ * obligations. Findings are deduplicated by rule + file so repeated rules
+ * on the same file create one obligation, not one per changed line.
+ */
+function evaluateCodeRisks({ snapshot, policy, owner, team, limitations }) {
+  const codeContext = snapshot?.context?.codeContext;
+
+  if (!codeContext || codeContext.provider !== 'bitbucket') return null;
+
+  const threshold = policy.severityThresholds[RULES.CODE_RISK_REVIEW];
+
+  if (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  ) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_PARTIAL',
+      'Bitbucket code context was partial or bounded, so some code risks may not have been assessed.',
+      [RULES.CODE_RISK_REVIEW]
+    ));
+  }
+
+  if (!['collected', 'partial'].includes(codeContext.status)) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_UNAVAILABLE',
+      'Bitbucket code context was not available, so code risks could not be assessed.',
+      [RULES.CODE_RISK_REVIEW]
+    ));
+    return [];
+  }
+
+  const grouped = new Map();
+
+  for (const finding of codeContext.findings || []) {
+    if (!finding) continue;
+
+    const severity = String(finding.severity || '').toLowerCase();
+    if (!meetsThreshold(severity, threshold)) continue;
+
+    const ruleId = finding.ruleId || finding.category || 'CODE_RISK';
+    const filePath = finding.filePath || null;
+    const dedupKey = `${ruleId}:${filePath || 'repository'}`;
+
+    const existing = grouped.get(dedupKey);
+    const evidence = [
+      `evidence:code:finding:${finding.id}`,
+      ...(finding.evidenceIds || [])
+    ].filter(Boolean);
+
+    if (!existing) {
+      grouped.set(dedupKey, {
+        severity,
+        ruleId,
+        filePath,
+        findings: [finding],
+        evidenceRefs: new Set(evidence)
+      });
+      continue;
+    }
+
+    existing.severity = maxSeverity([existing.severity, severity]);
+    existing.findings.push(finding);
+    for (const ref of evidence) existing.evidenceRefs.add(ref);
+  }
+
+  const requirements = [];
+
+  for (const [dedupKey, group] of grouped) {
+    const first = group.findings[0];
+    const filePath = group.filePath;
+    const targetSymbols = [...new Set(
+      (codeContext.changedSymbols || [])
+        .filter(symbol => filePath && symbol.filePath === filePath)
+        .map(symbol => symbol.name)
+        .filter(Boolean)
+    )].slice(0, 6);
+    const repositoryId = first.repositoryId ||
+      codeContext.repositories?.[0]?.id ||
+      'unknown';
+    const entityIds = filePath
+      ? [codeSourceFileNodeId(repositoryId, filePath)]
+      : [];
+
+    requirements.push(requirement(RULES.CODE_RISK_REVIEW, dedupKey, {
+      severity: group.severity,
+      basis: 'observed',
+      sourceModule: 'M0',
+      title: `Review code risk: ${clip(first.title || group.ruleId, 120)}${filePath ? ` (${clip(filePath, 100)})` : ''}`,
+      description:
+        `${clip(first.description || first.title || group.ruleId, 500)}` +
+        `${filePath ? ` Changed file: ${clip(filePath, 200)}.` : ''}` +
+        `${targetSymbols.length > 0 ? ` Changed symbol(s): ${targetSymbols.join(', ')}.` : ''} ` +
+        `Deterministic code analysis confidence: ${first.confidence || 'UNKNOWN'}. This is a heuristic finding, not proof of a defect.`,
+      recommendation: clip(first.recommendation || 'Review the changed code and record verification evidence.', 600),
+      completionCriteria: [
+        clip(first.recommendation || 'Review the changed code and address the risk.', 400),
+        'Verification evidence (test run, security review or approved change record) is attached and verified.',
+        'Someone other than the person who submitted the evidence verifies it.'
+      ],
+      requiredEvidence: [{
+        id: 'code-risk-evidence',
+        description: `Evidence that the code risk "${clip(first.title || group.ruleId, 140)}" was reviewed or mitigated.`,
+        acceptedTypes: [
+          EVIDENCE_TYPES.TEST_EXECUTION,
+          EVIDENCE_TYPES.REVIEW_ACKNOWLEDGEMENT,
+          EVIDENCE_TYPES.JIRA_ISSUE,
+          EVIDENCE_TYPES.OTHER
+        ]
+      }],
+      sourceFindingIds: group.findings.map(finding => finding.id).filter(Boolean),
+      evidenceRefs: [...group.evidenceRefs].slice(0, 20),
+      entityIds,
+      suggestedOwner: owner,
+      team,
+      facts: {
+        codeRuleId: group.ruleId,
+        filePath,
+        confidence: first.confidence || null,
+        changedSymbols: targetSymbols,
+        findings: group.findings.map(finding => ({
+          id: finding.id || null,
+          title: finding.title || null,
+          severity: finding.severity || null
+        })).slice(0, 10)
+      }
+    }));
+  }
+
+  return requirements;
+}
+
+
+// ---------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------
 
@@ -680,7 +837,8 @@ const RULE_ORDER = [
   RULES.PRIOR_HISTORICAL_INCIDENT,
   RULES.CROSS_TEAM_REVIEW,
   RULES.STALE_DOCUMENTATION,
-  RULES.MISSING_VALIDATION_EVIDENCE
+  RULES.MISSING_VALIDATION_EVIDENCE,
+  RULES.CODE_RISK_REVIEW
 ];
 
 
@@ -751,7 +909,9 @@ export function evaluatePolicies({ snapshot, m1 = null, m2 = null, policy, now }
       evaluateDocumentation({ snapshot, m1: m1Usable ? m1 : null, policy, now, owner, team, limitations, observations }),
     [RULES.MISSING_VALIDATION_EVIDENCE]: () => (m1Usable
       ? evaluateRequiredValidations({ snapshot, m1, policy, owner, team, limitations })
-      : null)
+      : null),
+    [RULES.CODE_RISK_REVIEW]: () =>
+      evaluateCodeRisks({ snapshot, policy, owner, team, limitations })
   };
 
   const requirements = [];

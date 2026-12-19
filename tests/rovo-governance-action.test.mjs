@@ -76,8 +76,8 @@ test('Rovo governance refuses oversized responses', async () => {
   assert.equal((await action(payload, context)).error.code, 'RESPONSE_SIZE_LIMIT');
 });
 test('Rovo registers a read-only governance action and no obsolete availability claims', () => {
-  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url),'utf8');
-  const prompt = readFileSync(new URL('../resources/rovo/prompts/changelens-agent.txt', import.meta.url),'utf8');
+  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url),'utf8').replace(/\r\n/g, '\n');
+  const prompt = readFileSync(new URL('../resources/rovo/prompts/changelens-agent.txt', import.meta.url),'utf8').replace(/\r\n/g, '\n');
   assert.match(manifest, /- analyze-governance\n/);
   assert.match(manifest, /key: analyze-governance\n[\s\S]*?function: rovo-govern-handler\n\s+actionVerb: GET/);
   const description = manifest.match(/key: analyze-governance[\s\S]*?description: >\n([\s\S]*?)\n\s+inputs:/)[1].replace(/\s+/g, ' ').trim();

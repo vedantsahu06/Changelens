@@ -1,3 +1,4 @@
+import { governanceProvider } from '../../resolvers/governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -47,6 +48,7 @@ export const analyzeRemediationForRovo =
     loadWorkflow:
       workflowLoader,
 
-    retainedOutcomesProvider
+    retainedOutcomesProvider,
+    governanceProvider
 
   });

@@ -37,6 +37,11 @@ export function useIncidentMemory(snapshotId) {
 
   const load = useCallback(async id => {
 
+    // Mark the requested snapshot as current before any early return. A
+    // cache hit must also cancel an older in-flight response, otherwise a
+    // slow request for a previous snapshot would overwrite the cached one.
+    latestRequest.current = id || null;
+
     if (!id) {
 
       setState({
@@ -62,8 +67,6 @@ export function useIncidentMemory(snapshotId) {
 
     }
 
-
-    latestRequest.current = id;
 
     setState(current => ({
       ...current,

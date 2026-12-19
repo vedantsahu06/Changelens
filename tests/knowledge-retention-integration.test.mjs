@@ -567,8 +567,12 @@ test('Rovo reads retained knowledge in plain words without internal IDs and cann
     logger: QUIET
   });
 
-  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: 'c' }] } };
-  const result = await action({ issueKey: 'PAY-10' }, context);
+  const CLOUD_ID = '0d031f6d-e7f5-4f91-bcbc-3c1b6c0c33bf';
+  const context = { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: CLOUD_ID }] } };
+  const result = await action(
+    { issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } },
+    context
+  );
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.module, 'S3');
   assert.equal(result.knowledge.active, true);
@@ -595,7 +599,7 @@ test('Manifest and prompt register the read-only S3 action and its boundary', ()
   assert.match(prompt, /Action: get-retained-knowledge/);
   assert.match(prompt, /You cannot retain or withdraw retained\s+knowledge/);
   assert.match(prompt, /S3 Knowledge Retention\n\s+\(get-retained-knowledge/);
-  assert.match(prompt, /Do not claim that M3 or S3 have executed/);
+  assert.match(prompt, /Only claim M3\s+execution when analyze-governance succeeds/);
   assert.doesNotMatch(prompt, /S3 Knowledge\s+Retention are not yet available/);
 });
 

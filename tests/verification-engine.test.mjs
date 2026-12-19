@@ -222,6 +222,101 @@ test('Proof is validated as the user: it must exist, be visible and not be the c
   assert.match(confluenceDown.errors[0], /could not be checked/);
 });
 
+test('Proof presentation fails closed when access is unconfirmed', () => {
+  const jiraProof = { kind: 'jira', ref: 'SEC-1', title: 'Secret review' };
+  const missingStatus = presentProof(jiraProof, undefined);
+  assert.equal(missingStatus.hidden, true);
+  assert.equal(missingStatus.ref, null);
+  assert.equal(missingStatus.title, null);
+  assert.equal(JSON.stringify(missingStatus).includes('Secret'), false);
+  assert.equal(JSON.stringify(missingStatus).includes('SEC-1'), false);
+
+  const unchecked = presentProof(jiraProof, { accessible: null, deleted: false });
+  assert.equal(unchecked.hidden, true);
+  assert.equal(unchecked.ref, null);
+  assert.equal(unchecked.title, null);
+
+  const attachment = presentProof(
+    { kind: 'attachment', ref: '9001', issueKey: 'PAY-700', title: 'report.html' },
+    undefined
+  );
+  assert.equal(attachment.hidden, true);
+  assert.equal(attachment.ref, null);
+  assert.equal(attachment.title, null);
+
+  const link = presentProof(
+    { kind: 'link', ref: 'https://ci.example.com/run/42', title: 'CI' },
+    undefined
+  );
+  assert.equal(link.hidden, undefined);
+  assert.equal(link.external, true);
+  assert.equal(link.ref, 'https://ci.example.com/run/42');
+  assert.equal(link.title, 'CI');
+});
+
+
+test('Historical attempt proof is re-checked and hidden when the viewer loses access', async () => {
+  const h = await setup({ tracked: 1 });
+
+  h.jira.state.issues['SEC-9'] = {
+    id: '990',
+    key: 'SEC-9',
+    summary: 'Confidential pen test',
+    status: 'Done',
+    workStatus: 'done'
+  };
+
+  const first = await h.call({
+    operation: 'verify',
+    actionId: h.actions[0],
+    outcome: 'verified',
+    criteriaConfirmed: true,
+    proofs: [{ kind: 'jira', ref: 'SEC-9' }],
+    revision: 0
+  });
+  assert.equal(first.success, true, JSON.stringify(first));
+
+  const revoked = await h.call({
+    operation: 'revoke',
+    actionId: h.actions[0],
+    reason: 'Superseded by a later proof',
+    revision: 1
+  });
+  assert.equal(revoked.success, true, JSON.stringify(revoked));
+
+  const second = await h.call({
+    operation: 'verify',
+    actionId: h.actions[0],
+    outcome: 'verified',
+    criteriaConfirmed: true,
+    proofs: [{ kind: 'attachment', ref: '9001' }],
+    revision: 2
+  });
+  assert.equal(second.success, true, JSON.stringify(second));
+
+  // The viewer can no longer open the proof recorded in the withdrawn attempt.
+  h.jira.state.issues['SEC-9'].hidden = true;
+
+  const analysis = await h.analysis();
+  const evidence = analysis.modules.S2.evidence;
+  const revokedEvidence = evidence.find(item => item.revokedAt && item.outcome === 'verified');
+
+  assert.ok(revokedEvidence, 'the withdrawn attempt stays in the audit trail');
+  const hiddenProof = revokedEvidence.proofs[0];
+  assert.equal(hiddenProof.hidden, true);
+  assert.equal(hiddenProof.ref, null);
+  assert.equal(hiddenProof.title, null);
+
+  const currentEvidence = evidence.find(item => item.current);
+  assert.equal(currentEvidence.proofs[0].hidden, undefined);
+  assert.equal(currentEvidence.proofs[0].title, 'retry-test-report.html');
+
+  const serialized = JSON.stringify(analysis.modules.S2);
+  assert.equal(serialized.includes('SEC-9'), false);
+  assert.equal(serialized.includes('Confidential pen test'), false);
+});
+
+
 test('Stored proof is re-checked; proof the user cannot open is shown without its name', async () => {
   const jira = fakeJira({ issues: { 'QA-28': { id: '880', key: 'QA-28', summary: 'Regression run', status: 'Passed' } } });
   const confluence = fakeConfluence({ 33001: { title: 'Runbook', version: 9, url: 'https://x/wiki/p' } });

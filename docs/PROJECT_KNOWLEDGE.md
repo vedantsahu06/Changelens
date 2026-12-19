@@ -304,3 +304,179 @@ git diff --check
   0 warnings** and one existing major-version **approval** notice from
   the earlier scope changes (no new scopes were added by S3).
 - Detailed S3 documentation: `docs/modules/S3-knowledge-retention.md`.
+
+## 15. Post-audit remediation status (repository-derived)
+
+These findings are derived from the current repository, tests and local
+Forge CLI metadata. They are kept separate from the original audit report,
+which is not recoverable on this branch (see below). Live-only checks remain
+`LIVE VERIFICATION REQUIRED` until executed on an authorized target using
+`docs/LIVE_VALIDATION_CHECKLIST.md`.
+
+### Original audit recovery status — BLOCKED
+
+- `docs/audit/09-remaining-work-roadmap.md` and
+  `docs/audit/03-module-completion-matrix.md` are referenced in this
+  document as existing on `main` at commit `db7aa30`.
+- That commit/object is not present in the local repository
+  (`git cat-file db7aa30` fails with invalid object name); the files are not
+  in local refs, stashes or the working tree. They cannot be recovered from
+  the repository state available here.
+- Owner action: recover the original audit files/commit from the remote or
+  original author and attach them, or re-issue the audit register. No audit
+  content was fabricated or reconstructed into `docs/audit/`.
+- This section's remediation status is repository-derived and does not
+  replace the missing original audit.
+
+### Fixes verified locally (`FIXED AND TEST-VERIFIED`)
+
+1. **S1 work-lock atomicity.**
+   `src/modules/mitigation-management/repositories/plan.repository.js`
+   now acquires the per-issue lock with atomic `FAIL_IF_EXISTS` KVS writes
+   (with whole-second TTL), reclaims expired/malformed locks through an
+   atomic reclaim marker, re-verifies ownership before release (best effort:
+   KVS has no compare-and-delete), and rotates a new token. `createWork`
+   continues to release the lock in `finally`; idempotency labels and
+   recovery search protect interrupted runs.
+   Tests: concurrent acquisition yields exactly one token, loser receives
+   `IN_PROGRESS`, stale expiry/reclaim admits one caller, old/mismatched
+   tokens cannot release a new lock, failed work creation releases the lock,
+   no duplicate Jira work is created.
+2. **Shared HTTP timeout/429/5xx resilience.**
+   `src/shared/utils/resilient-request.js` and
+   `src/shared/utils/forge-request.js` implement bounded per-attempt
+   timeout, total elapsed budget, capped attempts/backoff with jitter,
+   `429` + `Retry-After` (seconds or HTTP date, only when within the safe
+   cap/budget), retryable `5xx`/network/timeout for idempotent reads, and no
+   automatic retry for writes or `401/403/404/other 4xx`. All product call
+   sites (M0 adapters, governance adapter, Jira work service, S2 proof
+   client, Rovo authorization) route through these helpers; read-only POST
+   searches (JQL/AQL/bulkfetch) are explicitly marked idempotent. Raw
+   upstream bodies are not exposed in Assets/request diagnostics.
+   Tests: success, timeout, bounded retry, 429 with/without `Retry-After`,
+   large `Retry-After` cap, 401/403/404 no retry, 5xx, network rejection,
+   cancellation during backoff, elapsed-budget exhaustion, non-retryable
+   writes, read-only POST retry, Confluence and Teamwork Graph helpers.
+3. **Assets schema assumptions.**
+   `src/modules/context-discovery/config/assets.config.js` centralises the
+   mapping: schema names/IDs, service ID attribute names, dependency
+   reference type names, discovery toggle/terms. Defaults preserve
+   `a_software_registry` / `a_service_id` / `a_depends_on` as legacy
+   defaults, not universal conventions. Every list can be overridden by
+   constructor options or Forge environment variables
+   (`CHANGELENS_ASSETS_SCHEMA_NAMES`, `CHANGELENS_ASSETS_SCHEMA_IDS`,
+   `CHANGELENS_ASSETS_SERVICE_ID_ATTRIBUTES`,
+   `CHANGELENS_ASSETS_DEPENDENCY_REFERENCE_TYPES`,
+   `CHANGELENS_ASSETS_SCHEMA_DISCOVERY`,
+   `CHANGELENS_ASSETS_SCHEMA_DISCOVERY_TERMS`).
+   `assets.adapter.js` queries configured selectors first; on zero objects it
+   uses the bounded `objectschema/list` endpoint (`read:cmdb-schema:jira`
+   scope added) and only selects actual listed schemas matching configured
+   selectors or names containing all discovery terms, reporting ambiguous,
+   missing, denied, empty, malformed and partial responses with safe
+   diagnostics and available schema/attribute/reference names. No unrelated
+   schema is guessed; exact configured name matching avoids near-miss false
+   mapping.
+   Tests: config precedence/env/escaping, default/configured/env mapping,
+   multi-workspace discovery, schema-key resolution via listed schema,
+   schema-ID fallback, missing/ambiguous/denied/empty/malformed/partial
+   responses, attribute and reference-type mismatch/near-miss diagnostics,
+   no raw upstream body leak.
+4. **S2 proof boundary.**
+   `workflow-loader.service.js` now re-checks proof from every attempt shown
+   in the evidence trail (including superseded/withdrawn attempts), listing
+   current-attempt proofs first to keep them within the bounded check cap.
+   `verification.service.js` `presentProof` fails closed: checkable proof
+   (attachment/Jira/Confluence) is shown with title/reference only when
+   access was confirmed (`accessible === true`); hidden, unconfirmed or
+   unavailable checks omit name/reference and present a safe limitation.
+   External links remain labelled as not checked. Tests cover historical
+   revoked-attempt proof hidden after access loss (no title/key/serialized
+   leak), current proof visible, and fail-closed presentation for missing or
+   unavailable statuses.
+5. **Accessibility baseline.**
+   `static/hello-world/src/utils/accessibility.test.js` adds dependency-free
+   source plus DOM checks (button types, image alt, form-control accessible
+   names/wrapping labels, click targets, tab semantics/keyboard movement,
+   alertdialog focus/Escape, hidden/external proof wording). Three
+   `ContextGraph`/`GraphInspector` buttons missing explicit
+   `type="button"` were fixed. Frontend tests: **8 suites, 31 tests pass**.
+   Manual browser/screen-reader checklist: `docs/ACCESSIBILITY_CHECKLIST.md`
+   — manual items `LIVE VERIFICATION REQUIRED`.
+6. **Line-ending policy / CRLF cleanup.**
+   Added `.gitattributes` (`* text=auto eol=lf`, CRLF only for Windows
+   script extensions) and `.editorconfig` (`end_of_line = lf`). Tracked
+   working-copy text files were normalized to LF; `git diff --check` is clean;
+   `git ls-files --eol` shows no working-tree CRLF files.
+7. **Forge bundler compatibility (`out_namespaceObject` runtime fix).**
+   Root `package.json` no longer sets `"type": "module"`; the test script uses
+   `--experimental-default-type=module` instead. With package type module the
+   Forge Node bundler miscompiled the default `@forge/resolver` import as
+   `new out_namespaceObject()`, causing the resolver invocation error
+   `out_namespaceObject is not a constructor`. A local Forge bundle was
+   reproduced and verified: without package type module, the bundle emits the
+   resolver default access correctly and loads with a callable `handler`.
+   `tests/release-artifacts.test.mjs` guards against reintroducing package
+   type module.
+8. **Live validation procedure.**
+   `docs/LIVE_VALIDATION_CHECKLIST.md` documents prerequisites, guardrails,
+   pre-deploy gates, dedicated-environment deploy/scope upgrade commands,
+   Assets variable configuration, Jira/Confluence/JSM/Assets/Teamwork
+   Graph/Rovo checks, S1 concurrency, S2 proof boundary and S3 checks, plus a
+   result-record template. Existing `development`/`prayag-dev` installations
+   were not altered and no deployment/install was performed.
+
+### Live-only / outstanding items
+
+- `LIVE VERIFICATION REQUIRED`: deployment, manifest scope upgrade, live
+  Jira/Confluence/JSM/Assets/Teamwork Graph/Rovo behavior, live 429/timeout
+  behavior, live S1 multi-user concurrency, live proof access boundaries and
+  manual accessibility checks. See `docs/LIVE_VALIDATION_CHECKLIST.md`.
+- `BLOCKED`: original audit report recovery at commit `db7aa30` (above).
+- `DEFERRED WITH JUSTIFICATION`: Assets mapping uses confirmed REST
+  endpoint and environment/constructor configuration; no end-user settings
+  UI was added in this remediation because configuration is site-level and
+  can be set with Forge environment variables. M2 remains lexical TF-IDF
+  (no embedding service). S2 remains a recorded human judgement with proof
+  existence/access checks, not content inspection.
+- Scope note: `manifest.yml` now includes read-only
+  `read:cmdb-schema:jira` solely for the bounded schema-discovery fallback;
+  the target installation must be upgraded after deployment before that
+  fallback can work live.
+
+## 16. Bitbucket Code Intelligence subsystem (this branch)
+
+Added as an optional read-only subsystem of M0 (`src/modules/code-intelligence/`)
+without creating M6 and without resetting prior uncommitted work:
+
+- Forge external OAuth provider `bitbucket` (scopes `repository`,
+  `pullrequest`; remotes `bitbucket-rest` and `bitbucket-site`), read-only
+  `BitbucketClient`, guarded auth transport and KVS repository association
+  storage. Tokens remain in Forge; disconnect stores only a local suppression
+  marker. Manifest client ID is a placeholder and provider secret must be
+  configured with `forge providers configure bitbucket`.
+- Deterministic pipeline: strict PR/repository resolution, bounded diff
+  parser, Babel AST symbol/import/export extraction (never executes source),
+  local dependency graph/cycles, 11 deterministic code-risk rules, bounded
+  historical implementation comparison, redacted evidence builder and graph
+  overlay.
+- M0 snapshot extension `context.codeContext` + `sources.bitbucket`, optional
+  validation compatibility, graph merge, trusted identity propagation from
+  Jira panel (`discoverContext`) and Rovo actions, and a runtime hook that
+  hides stored code evidence when Bitbucket access is denied/disconnected.
+- Additive downstream consumption: M1 `codeImpact`; M2 code footprint/code
+  similarity; M3 deduplicated `CODE_RISK_REVIEW` obligations and code-only
+  validation trigger; M4 M0-sourced code risks/safeguard actions/evidence
+  (M3 mirror skipped to avoid double counting); M5 code conditions/footprint
+  via M4 without double counting; S1–S3 preserve evidence/entity references.
+- Rovo action `analyze-code-intelligence` (`rovo-code-handler`), bounded
+  redacted serializer (no raw source/diff lines), M0 evidence embedding and
+  prompt updates. Panel: Overview Bitbucket connection/association card,
+  Evidence Code Intelligence section with escaped redacted diff previews,
+  graph code labels/categories/filter/count; frontend bridge wrappers/hook.
+- Detailed docs: `docs/bitbucket-integration.md`,
+  `docs/code-intelligence-architecture.md`,
+  `docs/code-intelligence-security.md`, `docs/code-intelligence-testing.md`.
+- Live OAuth/Bitbucket/Rovo/deployment verification remains pending; the
+  manifest now triggers a major-version approval for external auth. Do not
+  deploy without an authorized target and provider credentials.

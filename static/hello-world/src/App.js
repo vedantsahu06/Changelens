@@ -90,6 +90,7 @@ export default function App() {
   // change.
 
   const {
+    governance,
     remediation,
     releaseConfidence,
     mitigation,
@@ -204,6 +205,7 @@ export default function App() {
             verification={verification}
             knowledge={knowledge}
             onAnalysisChanged={reloadAnalysis}
+            onContextChanged={handleRefresh}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -214,6 +216,7 @@ export default function App() {
           <GraphTab
             snapshot={snapshot}
             incidentMemory={incidentMemory}
+            governance={governance}
             remediation={remediation}
             releaseConfidence={releaseConfidence}
             mitigation={mitigation}

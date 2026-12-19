@@ -244,12 +244,54 @@ export function buildChangeProfile(snapshot) {
 
   const components = componentNames(jira.components);
 
+  // Optional M0 Bitbucket code intelligence. When absent (older snapshots
+  // or no authorized Bitbucket connection) the change profile stays
+  // exactly as before.
+  const rawCodeContext = context.codeContext?.provider === 'bitbucket'
+    ? context.codeContext
+    : null;
+
+  const codeChangedFiles = (rawCodeContext?.changedFiles || [])
+    .map(file => file?.path || file?.newPath || file?.oldPath)
+    .filter(Boolean);
+
+  const codeChangedSymbols = (rawCodeContext?.changedSymbols || [])
+    .map(symbol => symbol?.name)
+    .filter(Boolean);
+
+  const codeFindings = (rawCodeContext?.findings || []).map(finding => ({
+    id: finding.id || null,
+    ruleId: finding.ruleId || finding.category || null,
+    title: finding.title || null,
+    severity: finding.severity || null,
+    filePath: finding.filePath || null
+  }));
+
+  const codeDependencies = (rawCodeContext?.dependencies || [])
+    .map(dep => dep?.packageName || dep?.targetPath || dep?.target)
+    .filter(Boolean);
+
+  const codeHistoricalIssueKeys = new Set(
+    (rawCodeContext?.historicalChanges || [])
+      .map(change => change?.issueKey)
+      .filter(Boolean)
+  );
+
+  const codeText = rawCodeContext
+    ? [
+        ...codeChangedFiles,
+        ...codeChangedSymbols,
+        ...codeFindings.map(finding => finding.title),
+        ...codeDependencies
+      ].map(value => toText(value)).join('\n')
+    : '';
 
   const text = [
     issue.summary,
     issue.description,
     labels.join(' '),
-    components.join(' ')
+    components.join(' '),
+    codeText
   ]
     .map(value => toText(value))
     .join('\n');
@@ -405,7 +447,22 @@ export function buildChangeProfile(snapshot) {
 
     mechanisms: detectMechanisms(text),
 
-    technologies: detectTechnologies(text)
+    technologies: detectTechnologies(text),
+
+    codeHistoricalIssueKeys,
+
+    codeFootprint: rawCodeContext
+      ? {
+          provider: 'bitbucket',
+          status: rawCodeContext.status || 'collected',
+          changedFiles: codeChangedFiles,
+          changedSymbols: [...new Set(codeChangedSymbols)],
+          findings: codeFindings,
+          historicalIssueKeys: [...codeHistoricalIssueKeys],
+          coverage: rawCodeContext.coverage || {},
+          repositoryIds: (rawCodeContext.repositories || []).map(repo => repo.id).filter(Boolean)
+        }
+      : null
 
   };
 

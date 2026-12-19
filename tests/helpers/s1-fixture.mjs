@@ -22,7 +22,12 @@ export function memoryStorage() {
   return {
     values,
     async get(key) { return values.has(key) ? JSON.parse(JSON.stringify(values.get(key))) : undefined; },
-    async set(key, value) { values.set(key, JSON.parse(JSON.stringify(value))); },
+    async set(key, value, options = {}) {
+      if (options.keyPolicy === 'FAIL_IF_EXISTS' && values.has(key)) {
+        throw new Error('KEY_ALREADY_EXISTS');
+      }
+      values.set(key, JSON.parse(JSON.stringify(value)));
+    },
     async delete(key) { values.delete(key); }
   };
 }

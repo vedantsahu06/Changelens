@@ -1,6 +1,9 @@
 import {
   runAnalysis
 } from '../../orchestrator/analysis.orchestrator.js';
+import {
+  sanitizeSnapshotForCodeAccess
+} from '../../modules/code-intelligence/utils/snapshot-sanitizer.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
@@ -49,6 +52,10 @@ export function createContextAction({
   // Memory actions can reuse it in the same conversation instead of
   // running discovery again.
   snapshotRepository = null,
+
+  repositoryAssociationRepository = null,
+
+  bitbucketAuthService = null,
 
   analyzeBlastRadius = defaultAnalyzeBlastRadius,
 
@@ -163,13 +170,53 @@ export function createContextAction({
       );
 
 
-      // Execute existing M0.
+      // Execute M0 with the trusted principal so repository-scoped code
+      // intelligence is only collected for the acting user.
+      let userAssociations = [];
+      if (repositoryAssociationRepository?.list) {
+        try {
+          userAssociations = await repositoryAssociationRepository.list(
+            authorization.issueKey
+          );
+        } catch {
+          userAssociations = [];
+        }
+      }
 
-      const snapshot =
+      const identity = {
+        accountId: authorization.accountId,
+        cloudId,
+        installationId:
+          context?.installationId ||
+          context?.installation?.installationId ||
+          null
+      };
+
+      let snapshot =
         await contextDiscoveryService.discover(
           authorization.issueKey,
-          cloudId
+          cloudId,
+          { identity, userAssociations }
         );
+
+      // Fail closed for stored/returned code evidence if the connection was
+      // disconnected after collection.
+      if (snapshot?.context?.codeContext && bitbucketAuthService) {
+        try {
+          const status = await bitbucketAuthService.getConnectionStatus(identity);
+          if (!status?.connected) {
+            snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
+              allowed: false,
+              reasonCode: status?.reason || 'AUTHORIZATION_REQUIRED'
+            });
+          }
+        } catch {
+          snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
+            allowed: false,
+            reasonCode: 'AUTHORIZATION_CHECK_FAILED'
+          });
+        }
+      }
 
 
       const discoveredIssue =

@@ -12,9 +12,14 @@
  *   - Every record carries a `revision`. Mutations state the revision they
  *     were made against; a stale revision is rejected (optimistic
  *     concurrency), so two engineers never silently overwrite each other.
- *   - Creating Jira work takes a short-lived lock per issue, so a double
- *     click or two people pressing "Create" at once cannot create the same
- *     work twice. The lock expires on its own if a request dies.
+ *   - Creating Jira work takes a short-lived lock per issue, acquired with
+ *     an atomic create-if-absent write (`FAIL_IF_EXISTS`), so a double
+ *     click or two people pressing "Create" at once cannot both acquire
+ *     it and create the same work twice. Expired locks are reclaimed with
+ *     an atomic cleanup marker. Release verifies ownership (best effort,
+ *     because Forge KVS has no compare-and-delete). The lock expires on
+ *     its own if a request dies; Jira idempotency labels recover work an
+ *     interrupted request already created.
  *
  * Keys are scoped by a SHA-256 hash of the issue key, like the other
  * ChangeLens repositories.
@@ -67,6 +72,42 @@ export class MitigationPlanRepository {
   }
 
 
+  lockReclaimKey(issueKey, token) {
+
+    return `mitigation:lock-reclaim:${scope(issueKey)}:${String(token || 'legacy')}`;
+
+  }
+
+
+  commitKey(issueKey, revision) {
+
+    return `mitigation:plan-commit:${scope(issueKey)}:${revision}`;
+
+  }
+
+
+  lockTtlOptions() {
+
+    // Forge KVS TTL accepts whole seconds; never write a zero duration.
+    return {
+      value: Math.max(1, Math.ceil(this.lockTtlMs / 1000)),
+      unit: 'SECONDS'
+    };
+
+  }
+
+
+  lockIsFresh(lock, now) {
+
+    return Boolean(
+      lock?.token &&
+      Number.isFinite(lock.at) &&
+      now - lock.at < this.lockTtlMs
+    );
+
+  }
+
+
   async get(issueKey) {
 
     const record = await this.storage.get(this.planKey(issueKey));
@@ -94,9 +135,45 @@ export class MitigationPlanRepository {
       return { saved: false, current };
     }
 
-    const next = { ...record, issueKey, revision: currentRevision + 1 };
+    const nextRevision = currentRevision + 1;
 
-    await this.storage.set(this.planKey(issueKey), next);
+    // Reserve this revision atomically before writing the record. Two
+    // requests that both read revision N cannot both reserve N+1, so the
+    // loser returns a conflict instead of silently overwriting the winner.
+    const guardKey = this.commitKey(issueKey, nextRevision);
+
+    try {
+      await this.storage.set(
+        guardKey,
+        { issueKey, revision: nextRevision, at: this.now() },
+        {
+          keyPolicy: 'FAIL_IF_EXISTS',
+          ttl: { value: 1, unit: 'DAYS' }
+        }
+      );
+    } catch (error) {
+      const existing = await this.storage.get(guardKey).catch(() => null);
+
+      if (existing) {
+        const latest = await this.get(issueKey).catch(() => null);
+        return { saved: false, current: latest || current };
+      }
+
+      throw error;
+    }
+
+    const next = { ...record, issueKey, revision: nextRevision };
+
+    try {
+      await this.storage.set(this.planKey(issueKey), next);
+    } catch (error) {
+      try {
+        if (typeof this.storage.delete === 'function') await this.storage.delete(guardKey);
+      } catch {
+        // The guard expires on its own if it cannot be removed.
+      }
+      throw error;
+    }
 
     return { saved: true, record: next };
 
@@ -113,26 +190,91 @@ export class MitigationPlanRepository {
   /**
    * Takes the per-issue work lock. Returns a token, or null when another
    * request holds a lock that has not expired.
+   *
+   * Acquisition uses an atomic create-if-absent write (`FAIL_IF_EXISTS`)
+   * so two concurrent callers can never both receive a token. If an old
+   * lock has expired, a short-lived reclaim marker reserves the cleanup
+   * so one caller removes it and retries the same atomic create.
    */
   async acquireLock(issueKey) {
 
     const key = this.lockKey(issueKey);
 
-    const existing = await this.storage.get(key);
-
-    if (existing?.token && this.now() - (existing.at || 0) < this.lockTtlMs) {
-      return null;
-    }
-
     const token = randomUUID();
 
-    await this.storage.set(key, { token, at: this.now() });
+    const now = this.now();
 
-    // Read back: if another request wrote its token in between, only one
-    // of them sees its own token and proceeds.
-    const confirmed = await this.storage.get(key);
+    const record = { token, at: now };
 
-    return confirmed?.token === token ? token : null;
+    const createOptions = {
+      keyPolicy: 'FAIL_IF_EXISTS',
+      ttl: this.lockTtlOptions()
+    };
+
+    try {
+      await this.storage.set(key, record, createOptions);
+      return token;
+    } catch (error) {
+      const existing = await this.storage.get(key).catch(() => null);
+
+      if (!existing) {
+        // A storage failure rather than a held lock.
+        throw error;
+      }
+
+      if (this.lockIsFresh(existing, now)) {
+        return null;
+      }
+
+      // The lock has expired. Reserve the cleanup atomically so only one
+      // caller deletes the stale lock and retries the create.
+      const reclaimKey = this.lockReclaimKey(issueKey, existing.token);
+
+      let reclaimer = false;
+
+      try {
+        await this.storage.set(
+          reclaimKey,
+          { token, at: now },
+          {
+            keyPolicy: 'FAIL_IF_EXISTS',
+            ttl: this.lockTtlOptions()
+          }
+        );
+        reclaimer = true;
+      } catch (reclaimError) {
+        const claimed = await this.storage.get(reclaimKey).catch(() => null);
+
+        if (claimed) return null;
+
+        throw reclaimError;
+      }
+
+      try {
+        const latest = await this.storage.get(key);
+
+        if (!latest || this.lockIsFresh(latest, this.now())) {
+          return null;
+        }
+
+        await this.storage.delete(key);
+      } finally {
+        if (reclaimer) {
+          await Promise.resolve(this.storage.delete?.(reclaimKey)).catch(() => {});
+        }
+      }
+
+      try {
+        await this.storage.set(key, record, createOptions);
+        return token;
+      } catch (createError) {
+        const winner = await this.storage.get(key).catch(() => null);
+
+        if (winner) return null;
+
+        throw createError;
+      }
+    }
 
   }
 
@@ -141,16 +283,39 @@ export class MitigationPlanRepository {
 
     const key = this.lockKey(issueKey);
 
+    if (!token) return false;
+
     try {
 
       const existing = await this.storage.get(key);
 
-      if (existing?.token === token) {
-        await this.storage.delete(key);
+      if (
+        existing?.token !== token ||
+        !this.lockIsFresh(existing, this.now())
+      ) {
+        return false;
       }
+
+      // Re-check ownership immediately before deleting. Forge KVS has no
+      // compare-and-delete, so this remains best-effort: a lock that
+      // expires between these reads is left to its TTL instead of being
+      // deleted by a caller that may no longer own it.
+      const confirmed = await this.storage.get(key);
+
+      if (
+        confirmed?.token !== token ||
+        !this.lockIsFresh(confirmed, this.now())
+      ) {
+        return false;
+      }
+
+      await this.storage.delete(key);
+
+      return true;
 
     } catch {
       // The lock expires on its own.
+      return false;
     }
 
   }

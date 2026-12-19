@@ -141,6 +141,8 @@ export function buildTrackerItems({ record, work = {}, m4, nowIso, tracking = nu
       riskIds: item.riskIds || [],
       riskTitles: item.riskTitles || [],
       riskSeverity: item.riskSeverity || null,
+      evidenceRefs: item.evidenceRefs || [],
+      entityIds: item.entityIds || [],
       completionCriteria: item.completionCriteria,
       expectedEvidence: item.expectedEvidence,
       steps: item.steps || [],

@@ -315,6 +315,8 @@ export function buildConditions({ m1, m3, m4 }) {
       isRisk: true,
       origin: 'M4',
       source: risk.source,
+      sources: risk.sources || [risk.source],
+      sourceFindingIds: risk.sourceFindingIds || [],
       category: risk.category,
       dimension: dimensionFor(risk),
       severity: severityOf(risk.severity),
@@ -433,7 +435,9 @@ export function buildConditions({ m1, m3, m4 }) {
 
     }
 
-  } else {
+  }
+
+  if (!isUsable(m3) || m3.status === 'partial') {
 
     conditions.push({
       id: 'M5:condition:governance-unassessed',
@@ -445,11 +449,11 @@ export function buildConditions({ m1, m3, m4 }) {
       dimension: 'validation',
       severity: 'unknown',
       title: 'Required reviews and approvals are not verified',
-      description: 'Change Governance results are not available, so required reviews, approvals and documentation updates could not be checked.',
+      description: 'Change Governance evidence is incomplete or unavailable, so not all required reviews, approvals and documentation updates could be checked.',
       gate: 'unknown',
       gateLabel: GATE_LABELS.unknown,
       progress: 'unverified',
-      reason: 'Governance was not assessed, so it is not counted as passed.',
+      reason: 'Governance coverage is incomplete, so unchecked requirements are not counted as passed.',
       clearedBy: 'Confirm the required reviews, approvals and documentation updates for this change manually.',
       actions: [],
       issueKey: null,

@@ -50,6 +50,7 @@ export function createReleaseConfidenceAction({
   loadWorkflow = null,
   // Optional S3 provider for retained verified outcomes in M2/M4.
   retainedOutcomesProvider = null,
+  governanceProvider = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   logger = console
@@ -60,6 +61,7 @@ export function createReleaseConfidenceAction({
     assessmentRepository,
     postmortemSearchAdapter,
     retainedOutcomesProvider,
+    governanceProvider,
     loadWorkflow,
     logger
   });

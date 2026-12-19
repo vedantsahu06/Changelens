@@ -2,8 +2,16 @@
 
 import {
   buildGraphLayout,
+  buildIncrementalLayout,
+  findFreePositionNearParent,
   RELATIONSHIP_STYLES
 } from './graphLayout';
+import {
+  buildExpansionGraph,
+  initialExpandedIds,
+  toggleNodeExpansion,
+  selectVisibleGraph
+} from './graphExpansion';
 
 // @xyflow/react ships as ESM, which CRA's Jest does not transform; the
 // layout only needs the MarkerType enum from it.
@@ -137,6 +145,183 @@ test('Lays transitive blockers out upstream of the blocker they block', () => {
   expect(chainEdge.target).toBe('issue:CL-2');
   expect(chainEdge.sourceHandle).toMatch(/^right-source-/);
   expect(chainEdge.targetHandle).toMatch(/^left-target-/);
+});
+
+
+function expansionTree() {
+  const root = node('issue:ROOT');
+  const a = node('issue:A');
+  const b = node('issue:B');
+  const c = node('issue:C');
+  const a1 = node('issue:A1');
+  const a2 = node('issue:A2');
+  const a1a = node('issue:A1a');
+
+  return {
+    rootId: 'issue:ROOT',
+    nodes: [root, a, b, c, a1, a2, a1a],
+    edges: [
+      edge('issue:ROOT', 'issue:A', 'ISSUE_LINK', 'relates to'),
+      edge('issue:ROOT', 'issue:B', 'ISSUE_LINK', 'relates to'),
+      edge('issue:ROOT', 'issue:C', 'ISSUE_LINK', 'relates to'),
+      edge('issue:A', 'issue:A1', 'ISSUE_LINK', 'relates to'),
+      edge('issue:A', 'issue:A2', 'ISSUE_LINK', 'relates to'),
+      edge('issue:A1', 'issue:A1a', 'ISSUE_LINK', 'relates to')
+    ]
+  };
+}
+
+
+function expectNoOverlap(nodes) {
+  const WIDTH = 240 + 8;
+  const HEIGHT = 170 + 8;
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const first = nodes[i].position;
+      const second = nodes[j].position;
+      const overlaps =
+        Math.abs(first.x - second.x) < WIDTH &&
+        Math.abs(first.y - second.y) < HEIGHT;
+      expect(overlaps).toBe(false);
+    }
+  }
+}
+
+
+test('Incremental expansion preserves existing positions and places direct children near their parent', () => {
+  const graph = expansionTree();
+  const expansion = buildExpansionGraph(graph);
+  const initialIds = initialExpandedIds(expansion);
+  const initialVisible = selectVisibleGraph(graph, expansion, initialIds);
+  const initialLayout = buildGraphLayout(initialVisible);
+
+  const previousPositions = new Map(
+    initialLayout.nodes.map(item => [item.id, item.position])
+  );
+
+  const expandedIds = toggleNodeExpansion(expansion, initialIds, 'issue:A').expandedIds;
+  const expandedVisible = selectVisibleGraph(graph, expansion, expandedIds);
+
+  const nextLayout = buildIncrementalLayout(expandedVisible, {
+    previousPositions,
+    expansion,
+    parentId: 'issue:A'
+  });
+
+  // Existing nodes (and unrelated branches) keep their exact positions.
+  for (const nodeId of ['issue:ROOT', 'issue:A', 'issue:B', 'issue:C']) {
+    const before = initialLayout.nodes.find(item => item.id === nodeId);
+    const after = nextLayout.nodes.find(item => item.id === nodeId);
+    expect(after.position).toEqual(before.position);
+  }
+
+  // Only the direct children are added; A1a stays out of the rendered layout.
+  expect(nextLayout.nodes.map(item => item.id).sort()).toEqual(
+    ['issue:A', 'issue:A1', 'issue:A2', 'issue:B', 'issue:C', 'issue:ROOT'].sort()
+  );
+  expect(nextLayout.nodes.some(item => item.id === 'issue:A1a')).toBe(false);
+  expect(nextLayout.edges.some(item => item.target === 'issue:A1a')).toBe(false);
+
+  expectNoOverlap(nextLayout.nodes);
+
+  // New children are close to their parent rather than in a distant reset.
+  const parent = nextLayout.nodes.find(item => item.id === 'issue:A').position;
+  for (const childId of ['issue:A1', 'issue:A2']) {
+    const child = nextLayout.nodes.find(item => item.id === childId).position;
+    expect(Math.abs(child.x - parent.x)).toBeLessThan(1500);
+    expect(Math.abs(child.y - parent.y)).toBeLessThan(1500);
+  }
+
+  // Connection handles still match the edges after the local update.
+  for (const item of nextLayout.edges) {
+    const source = nextLayout.nodes.find(candidate => candidate.id === item.source);
+    const target = nextLayout.nodes.find(candidate => candidate.id === item.target);
+    expect(source.data.handles.map(handle => handle.id)).toContain(item.sourceHandle);
+    expect(target.data.handles.map(handle => handle.id)).toContain(item.targetHandle);
+  }
+});
+
+
+test('Expanded children grow outward from their parent and align as a tidy stack', () => {
+  const graph = expansionTree();
+  const expansion = buildExpansionGraph(graph);
+  const initialIds = initialExpandedIds(expansion);
+  const initialLayout = buildGraphLayout(
+    selectVisibleGraph(graph, expansion, initialIds)
+  );
+  const previousPositions = new Map(
+    initialLayout.nodes.map(item => [item.id, item.position])
+  );
+  const expandedIds = toggleNodeExpansion(expansion, initialIds, 'issue:A').expandedIds;
+  const expandedVisible = selectVisibleGraph(graph, expansion, expandedIds);
+  const nextLayout = buildIncrementalLayout(expandedVisible, {
+    previousPositions,
+    expansion,
+    parentId: 'issue:A'
+  });
+
+  const parent = nextLayout.nodes.find(item => item.id === 'issue:A').position;
+  const childOne = nextLayout.nodes.find(item => item.id === 'issue:A1').position;
+  const childTwo = nextLayout.nodes.find(item => item.id === 'issue:A2').position;
+
+  expect(childOne.x).toBeGreaterThan(parent.x);
+  expect(childTwo.x).toBeGreaterThan(parent.x);
+  expect(childOne.x).toBe(childTwo.x);
+  expect(Math.abs(childOne.y - parent.y)).toBeLessThanOrEqual(240);
+  expect(Math.abs(childTwo.y - parent.y)).toBeLessThanOrEqual(240);
+});
+
+
+test('Incremental collapse keeps remaining positions and removes hidden edges', () => {
+  const graph = expansionTree();
+  const expansion = buildExpansionGraph(graph);
+  let expandedIds = initialExpandedIds(expansion);
+  expandedIds = toggleNodeExpansion(expansion, expandedIds, 'issue:A').expandedIds;
+  expandedIds = toggleNodeExpansion(expansion, expandedIds, 'issue:A1').expandedIds;
+
+  const fullVisible = selectVisibleGraph(graph, expansion, expandedIds);
+  const fullLayout = buildGraphLayout(fullVisible);
+  const positions = new Map(fullLayout.nodes.map(item => [item.id, item.position]));
+
+  const collapsedIds = toggleNodeExpansion(expansion, expandedIds, 'issue:A').expandedIds;
+  const collapsedVisible = selectVisibleGraph(graph, expansion, collapsedIds);
+
+  const collapsedLayout = buildIncrementalLayout(collapsedVisible, {
+    previousPositions: positions,
+    expansion
+  });
+
+  for (const nodeId of ['issue:ROOT', 'issue:A', 'issue:B', 'issue:C']) {
+    expect(collapsedLayout.nodes.find(item => item.id === nodeId).position)
+      .toEqual(fullLayout.nodes.find(item => item.id === nodeId).position);
+  }
+
+  expect(collapsedLayout.nodes.some(item => item.id === 'issue:A1')).toBe(false);
+  expect(collapsedLayout.nodes.some(item => item.id === 'issue:A1a')).toBe(false);
+  expect(collapsedLayout.edges.some(item => item.source === 'issue:A')).toBe(false);
+  expect(collapsedLayout.edges.some(item => item.target === 'issue:A1a')).toBe(false);
+  expectNoOverlap(collapsedLayout.nodes);
+});
+
+
+test('Placement around a parent avoids collisions for many children', () => {
+  const positions = [{ x: 0, y: 0 }];
+  const parent = { x: 0, y: 0 };
+
+  for (let index = 0; index < 18; index += 1) {
+    const next = findFreePositionNearParent(parent, positions, parent);
+    positions.push(next);
+  }
+
+  for (let i = 0; i < positions.length; i += 1) {
+    for (let j = i + 1; j < positions.length; j += 1) {
+      const overlaps =
+        Math.abs(positions[i].x - positions[j].x) < 248 &&
+        Math.abs(positions[i].y - positions[j].y) < 178;
+      expect(overlaps).toBe(false);
+    }
+  }
 });
 
 

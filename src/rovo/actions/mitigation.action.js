@@ -1,3 +1,4 @@
+import { governanceProvider } from '../../resolvers/governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -56,6 +57,7 @@ export const getMitigationPlanForRovo =
     contextDiscoveryService,
     postmortemSearchAdapter,
     retainedOutcomesProvider,
+    governanceProvider,
     loadWorkflow: workflowLoader
   });
 
@@ -74,6 +76,7 @@ export const trackMitigationWorkForRovo =
         snapshotRepository,
         postmortemSearchAdapter,
         retainedOutcomesProvider,
+        governanceProvider,
         loadWorkflow: workflowLoader
       })
     })

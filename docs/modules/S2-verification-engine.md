@@ -83,10 +83,14 @@ can forbid it).
 
 Jira and Confluence links pasted as links are checked as those kinds.
 Stored proof is re-checked whenever it is shown (one bulk Jira call, one
-Confluence call). Proof the current user cannot open is shown only as "a
-proof you cannot open", without its name or reference. A removed attached
-file makes the verification stale; a page edited since verification is
-noted.
+Confluence call). Every proof in the displayed audit trail is checked,
+including proofs on superseded and withdrawn attempts, with current-attempt
+proofs prioritised first. A checkable proof is shown only after access is
+confirmed for the current user; proof the current user cannot open — or
+whose access check could not be completed/is unavailable — is shown only as
+"a proof you cannot open", without its name or reference. External links
+remain labelled "not checked by ChangeLens". A removed attached file makes
+the verification stale; a page edited since verification is noted.
 
 ## How S2 reaches M4, S1 and M5
 

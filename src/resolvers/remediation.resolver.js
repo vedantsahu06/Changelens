@@ -21,7 +21,7 @@ import {
 
 // M3: Persisted governance state.
 import {
-  governanceRequests
+  governanceProvider
 } from './governance.resolver';
 
 
@@ -50,8 +50,7 @@ const handleRemediationRequest =
     retainedOutcomesProvider,
 
     // M3: Governance state, filtered according to user access.
-    governanceProvider: (request, snapshotId) =>
-      governanceRequests.moduleResultFor(request, snapshotId)
+    governanceProvider
 
   });
 

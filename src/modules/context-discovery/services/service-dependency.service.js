@@ -1,8 +1,48 @@
+import {
+  ASSETS_ENV_KEYS,
+  SERVICE_REFERENCE_PREFIX,
+  matchesConfiguredNames,
+  resolveAssetsMapping
+} from '../config/assets.config.js';
+
+
+function formatNameList(values, limit = 8) {
+  const cleaned = Array.from(values || [])
+    .map(value => String(value ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, limit)
+    .map(value => `"${value.slice(0, 80)}"`);
+
+  return cleaned.length ? cleaned.join(', ') : 'none';
+}
+
+
 export class ServiceDependencyService {
 
-  constructor({ assetsAdapter }) {
+  constructor({ assetsAdapter, mapping = {}, env = process.env } = {}) {
+
     this.assetsAdapter = assetsAdapter;
+
+    // If the adapter resolved its own mapping (constructor option or Forge
+    // environment variables), reuse it so discovery and mapping always agree.
+    // An explicit service mapping overrides it; otherwise defaults/env apply.
+    const adapterMapping = assetsAdapter?.mapping;
+
+    if (mapping && typeof mapping === 'object' && Object.keys(mapping).length > 0) {
+      this.mapping = resolveAssetsMapping({
+        ...(adapterMapping || {}),
+        ...mapping,
+        discovery: {
+          ...(adapterMapping?.discovery || {}),
+          ...(mapping.discovery && typeof mapping.discovery === 'object' ? mapping.discovery : {})
+        }
+      }, { env });
+    } else {
+      this.mapping = adapterMapping || resolveAssetsMapping({}, { env });
+    }
+
   }
+
 
   async discover(knownServices = []) {
 
@@ -34,8 +74,10 @@ export class ServiceDependencyService {
       };
     }
 
-    const results =
+    const rawResults =
       await this.assetsAdapter.discoverSoftwareRegistry();
+
+    const results = Array.isArray(rawResults) ? rawResults : [];
 
     const knownServiceIds = new Set(
       knownServices.map(service => service.id)
@@ -45,33 +87,97 @@ export class ServiceDependencyService {
     const dependencies = new Map();
     const warnings = [];
 
+    if (!Array.isArray(rawResults)) {
+      warnings.push('Assets discovery returned a malformed result list.');
+    }
+
     let registryObjects = 0;
+
+    let matchedServiceAttribute = false;
+    let malformedObjectSeen = false;
+
+    const availableAttributes = new Set();
+    const availableReferenceTypes = new Set();
 
     // Phase 1: Normalize Assets objects.
 
     for (const result of results) {
 
+      if (!result || typeof result !== 'object') {
+        warnings.push('Assets discovery contained a malformed result entry.');
+        continue;
+      }
+
+      // The adapter reports schema discovery and mapping issues as
+      // diagnostics. They become normal warnings on the module result.
+      const resultDiagnostics = Array.isArray(result.diagnostics)
+        ? result.diagnostics
+        : Array.isArray(result.warnings)
+          ? result.warnings
+          : [];
+
+      for (const diagnostic of resultDiagnostics) {
+        if (typeof diagnostic === 'string' && diagnostic.trim()) {
+          warnings.push(diagnostic);
+        }
+      }
+
       const workspaceId = result.workspaceId;
       const data = result.data;
 
-      const definitions = new Map(
-        (data.objectTypeAttributes || []).map(
-          definition => [
-            String(definition.id),
-            definition
-          ]
-        )
-      );
+      if (!data || typeof data !== 'object') {
+        warnings.push(
+          `Assets response for workspace ${workspaceId || 'unknown'} was malformed.`
+        );
+        continue;
+      }
 
-      const entries =
-        data.values ||
-        data.objectEntries ||
-        [];
+      const rawDefinitions = data.objectTypeAttributes;
+
+      if (rawDefinitions !== undefined && !Array.isArray(rawDefinitions)) {
+        warnings.push(
+          `Assets attribute definitions for workspace ${workspaceId || 'unknown'} were malformed.`
+        );
+      }
+
+      const definitions = new Map();
+
+      for (const definition of Array.isArray(rawDefinitions) ? rawDefinitions : []) {
+
+        if (!definition || typeof definition !== 'object') continue;
+
+        if (definition.id !== undefined && definition.id !== null) {
+          definitions.set(String(definition.id), definition);
+        }
+
+        if (definition.name) {
+          availableAttributes.add(String(definition.name));
+        }
+
+        if (definition.referenceType?.name) {
+          availableReferenceTypes.add(String(definition.referenceType.name));
+        }
+
+      }
+
+      const rawEntries =
+        data.values !== undefined
+          ? data.values
+          : data.objectEntries;
+
+      if (rawEntries !== undefined && !Array.isArray(rawEntries)) {
+        warnings.push(
+          `Assets objects for workspace ${workspaceId || 'unknown'} were malformed.`
+        );
+      }
+
+      const entries = Array.isArray(rawEntries) ? rawEntries : [];
 
       registryObjects += entries.length;
 
       if (
         data.isLast === false ||
+        data.isLastPage === false ||
         data.hasMoreResults === true
       ) {
         warnings.push(
@@ -81,29 +187,58 @@ export class ServiceDependencyService {
 
       for (const object of entries) {
 
-        const attributes = (object.attributes || [])
-          .map(attribute => ({
-            definition: definitions.get(
+        if (!object || typeof object !== 'object') {
+          malformedObjectSeen = true;
+          continue;
+        }
+
+        const rawAttributes = object.attributes;
+
+        if (rawAttributes !== undefined && !Array.isArray(rawAttributes)) {
+          malformedObjectSeen = true;
+        }
+
+        const attributes = (Array.isArray(rawAttributes) ? rawAttributes : [])
+          .filter(attribute => attribute && typeof attribute === 'object')
+          .map(attribute => {
+
+            const definition = definitions.get(
               String(attribute.objectTypeAttributeId)
-            ),
-            values:
-              attribute.objectAttributeValues || []
-          }));
+            );
+
+            if (definition?.name) {
+              availableAttributes.add(String(definition.name));
+            }
+
+            if (definition?.referenceType?.name) {
+              availableReferenceTypes.add(String(definition.referenceType.name));
+            }
+
+            return {
+              definition,
+              values: Array.isArray(attribute.objectAttributeValues)
+                ? attribute.objectAttributeValues.filter(value => value && typeof value === 'object')
+                : []
+            };
+
+          });
 
         const serviceIdAttribute = attributes.find(
           attribute =>
-            attribute.definition?.name ===
-            'a_service_id'
+            matchesConfiguredNames(
+              attribute.definition?.name,
+              this.mapping.serviceIdAttributeNames
+            )
         );
+
+        if (serviceIdAttribute) matchedServiceAttribute = true;
 
         const serviceId =
           serviceIdAttribute?.values?.[0]?.value;
 
         if (
           typeof serviceId !== 'string' ||
-          !serviceId.startsWith(
-            'ari:cloud:graph::service/'
-          )
+          !serviceId.startsWith(SERVICE_REFERENCE_PREFIX)
         ) {
           continue;
         }
@@ -124,7 +259,35 @@ export class ServiceDependencyService {
       }
     }
 
+    if (malformedObjectSeen) {
+      warnings.push(
+        'One or more Assets objects had malformed attributes and were skipped.'
+      );
+    }
+
+    // If objects were returned but none matched the configured service ID
+    // attribute (or the attribute did not contain a service ARI), explain
+    // exactly which names ChangeLens looked for instead of silently
+    // returning an empty dependency set.
+    if (registryObjects > 0 && objects.size === 0) {
+      if (!matchedServiceAttribute) {
+        warnings.push(
+          `No Assets attribute matched the configured service ID attribute name(s) ` +
+          `(${this.mapping.serviceIdAttributeNames.join(', ') || 'none'}). ` +
+          `Available attributes: ${formatNameList(availableAttributes)}. ` +
+          `Configure ${ASSETS_ENV_KEYS.serviceIdAttributes} if this site uses a different name.`
+        );
+      } else {
+        warnings.push(
+          `Assets objects did not contain a valid Jira Service Management service reference ` +
+          `(${SERVICE_REFERENCE_PREFIX}). Check the configured service ID attribute mapping.`
+        );
+      }
+    }
+
     // Phase 2: Extract explicit dependencies.
+
+    let matchedDependencyReference = false;
 
     for (const object of objects.values()) {
 
@@ -136,12 +299,22 @@ export class ServiceDependencyService {
 
         const definition = attribute.definition;
 
+        const referenceTypeName = definition?.referenceType?.name;
+
+        if (referenceTypeName) {
+          availableReferenceTypes.add(String(referenceTypeName));
+        }
+
         if (
-          definition?.referenceType?.name !==
-          'a_depends_on'
+          !matchesConfiguredNames(
+            referenceTypeName,
+            this.mapping.dependencyReferenceTypeNames
+          )
         ) {
           continue;
         }
+
+        matchedDependencyReference = true;
 
         for (const value of attribute.values) {
 
@@ -223,6 +396,22 @@ export class ServiceDependencyService {
             }
           });
         }
+      }
+    }
+
+    if (objects.size > 0 && !matchedDependencyReference) {
+      if (availableReferenceTypes.size > 0) {
+        warnings.push(
+          `No Assets reference attribute matched the configured dependency reference type name(s) ` +
+          `(${this.mapping.dependencyReferenceTypeNames.join(', ') || 'none'}). ` +
+          `Available reference types: ${formatNameList(availableReferenceTypes)}. ` +
+          `Configure ${ASSETS_ENV_KEYS.dependencyReferenceTypes} if this site uses a different name.`
+        );
+      } else {
+        warnings.push(
+          `Mapped Assets objects contain no dependency reference attributes. ` +
+          `Configure ${ASSETS_ENV_KEYS.dependencyReferenceTypes} if dependencies are modelled in another schema.`
+        );
       }
     }
 

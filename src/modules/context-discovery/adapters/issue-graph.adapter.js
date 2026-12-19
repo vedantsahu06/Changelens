@@ -1,5 +1,5 @@
 
-import api from '@forge/api';
+import { teamworkGraphRequest } from '../../../shared/utils/forge-request.js';
 
 const RELATIONSHIPS = [
   {
@@ -137,11 +137,10 @@ export class IssueGraphAdapter {
       }
     `;
 
-    const response = await api
-      .asUser()
-      .requestTeamworkGraph(query, {
-        issueId: issueAri
-      });
+    const response = await teamworkGraphRequest({
+      query,
+      variables: { issueId: issueAri }
+    });
 
     if (!response.ok) {
       throw new Error(

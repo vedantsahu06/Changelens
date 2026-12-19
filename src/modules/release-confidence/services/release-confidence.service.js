@@ -563,6 +563,26 @@ export function analyzeReleaseConfidence({
 
   const openActions = m4Actions.filter(action => action.status !== 'done');
 
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
+
+  const codeRiskConditions = riskConditions.filter(condition =>
+    condition.category === 'code-risk'
+  );
+
+  const codeFootprint = codeContext
+    ? {
+        status: codeContext.status || 'collected',
+        changedFiles: (codeContext.changedFiles || []).length,
+        changedSymbols: (codeContext.changedSymbols || []).length,
+        findings: (codeContext.findings || []).length,
+        risksInConditions: codeRiskConditions.length,
+        openCodeRisks: codeRiskConditions.filter(condition => condition.gate !== 'passed').length,
+        coverage: codeContext.coverage || {}
+      }
+    : null;
+
   const { overlay, unresolvedNodeIds } = buildGraphOverlay({
     graph: snapshot?.graph,
     change,
@@ -595,6 +615,18 @@ export function analyzeReleaseConfidence({
       'INCIDENT_HISTORY_PARTIAL',
       'Incident history could only be partly checked, so some past failures may be missing.',
       ['conditions']
+    ));
+  }
+
+  if (codeContext && (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  )) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_PARTIAL',
+      'Bitbucket code intelligence was partial or bounded, so some code risks may be missing from the release conditions.',
+      ['conditions', 'readinessScore']
     ));
   }
 
@@ -685,7 +717,8 @@ export function analyzeReleaseConfidence({
         }])
       ),
       nextSteps: nextSteps.map(step => step.title),
-      governanceAssessed: isUsable(m3),
+      governanceAssessed: isUsable(m3) && !m3.metadata?.unavailable,
+      ...(codeFootprint ? { codeFootprint } : {}),
       mitigationPlan,
       verification,
       requiresHumanApproval: true,
@@ -729,6 +762,8 @@ export function analyzeReleaseConfidence({
       mitigationPlan,
 
       verification,
+
+      ...(codeFootprint ? { codeFootprint } : {}),
 
       // Filled in by the request handler when a previous assessment for
       // the same user and issue exists (see reassessment.service.js).

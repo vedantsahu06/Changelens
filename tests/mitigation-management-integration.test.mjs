@@ -249,6 +249,60 @@ test('Concurrent create requests: only one runs', async () => {
 });
 
 
+test('Two simultaneous create requests create work once and return one safe conflict', async () => {
+  const h = harness();
+  await approvePlan(h);
+  const record = await h.planRepository.get('PAY-10');
+
+  const responses = await Promise.all([
+    h.call({ operation: 'create-work', revision: record.revision }),
+    h.call({ operation: 'create-work', revision: record.revision })
+  ]);
+
+  const succeeded = responses.filter(response => response.success);
+  const conflicts = responses.filter(response => response.error?.code === 'IN_PROGRESS');
+  assert.equal(succeeded.length, 1);
+  assert.equal(conflicts.length, 1);
+  const planned = record.items.filter(item => item.decision === 'planned').length;
+  assert.equal(h.jira.state.created.length, Math.min(planned, 12));
+  assert.ok((await h.planRepository.acquireLock('PAY-10')) !== null, 'the lock is released after success');
+});
+
+
+test('A failed work type lookup releases the lock and leaves the plan unchanged', async () => {
+  const h = harness();
+  await approvePlan(h);
+  const before = await h.planRepository.get('PAY-10');
+
+  h.jira.resolveWorkType = async () => { throw new Error('Jira temporary failure'); };
+
+  const response = await h.call({ operation: 'create-work', revision: before.revision });
+  assert.equal(response.error.code, 'OPERATION_FAILED');
+  assert.equal(h.jira.state.created.length, 0);
+  assert.deepEqual(await h.planRepository.get('PAY-10'), before);
+  assert.ok(await h.planRepository.acquireLock('PAY-10'), 'lock released after failure');
+});
+
+
+test('An expired lock is reclaimed by the next create request', async () => {
+  const h = harness();
+  await approvePlan(h);
+  const record = await h.planRepository.get('PAY-10');
+
+  await h.storage.set(h.planRepository.lockKey('PAY-10'), { token: 'abandoned', at: 0 });
+
+  const response = await h.call({
+    operation: 'create-work',
+    actionIds: [record.items[0].actionId],
+    revision: record.revision
+  });
+
+  assert.equal(response.success, true, JSON.stringify(response.error));
+  assert.equal(response.created.length, 1);
+  assert.ok((await h.planRepository.acquireLock('PAY-10')) !== null, 'the lock is released after recovery');
+});
+
+
 test('One rejected issue does not stop the others, and created work is kept', async () => {
   const m4 = baseAnalysis().modules.M4;
   const bad = m4.data.actions[1].id;
@@ -574,25 +628,43 @@ test('Rovo cannot create work without an approved plan and maps numbers to actio
     mitigationHandler: async request => { received.push(request); return { success: true, created: [{ actionId: request.payload.actionIds[0], issueKey: 'PAY-800' }], reused: [], failed: [], notes: [] }; },
     logger: QUIET
   });
-  const context = { principal: { accountId: 'user-1' } };
+  const CLOUD_ID = '0d031f6d-e7f5-4f91-bcbc-3c1b6c0c33bf';
+  const context = {
+    principal: { accountId: 'user-1' },
+    installation: { contexts: [{ cloudId: CLOUD_ID }] }
+  };
+  const payload = fields => ({ ...fields, context: { cloudId: CLOUD_ID } });
 
-  assert.equal((await action({ issueKey: 'PAY-10' }, context)).error.code, 'NO_APPROVED_PLAN');
+  assert.equal((await action(payload({ issueKey: 'PAY-10' }), context)).error.code, 'NO_APPROVED_PLAN');
   assert.equal(received.length, 0);
+
+  // Cloud and installation context are required for the write action too.
+  assert.equal(
+    (await action({ issueKey: 'PAY-10' }, context)).error.code,
+    'CLOUD_CONTEXT_UNAVAILABLE'
+  );
+  assert.equal(
+    (await action(
+      { issueKey: 'PAY-10', context: { cloudId: '11111111-1111-4111-8111-111111111111' } },
+      context
+    )).error.code,
+    'CLOUD_CONTEXT_MISMATCH'
+  );
 
   const { buildApprovedPlan } = await import('../src/modules/mitigation-management/services/plan-model.service.js');
   const record = buildApprovedPlan({ m4: baseAnalysis().modules.M4, issueKey: 'PAY-10', actor: 'x', now: NOW });
   await planRepository.save('PAY-10', record, 0);
 
-  assert.equal((await action({ issueKey: 'PAY-10', actions: '99' }, context)).error.code, 'INVALID_ACTIONS');
-  assert.equal((await action({ issueKey: 'PAY-10', actions: 'x' }, context)).error.code, 'INVALID_ACTIONS');
+  assert.equal((await action(payload({ issueKey: 'PAY-10', actions: '99' }), context)).error.code, 'INVALID_ACTIONS');
+  assert.equal((await action(payload({ issueKey: 'PAY-10', actions: 'x' }), context)).error.code, 'INVALID_ACTIONS');
 
-  const response = await action({ issueKey: 'PAY-10', actions: '2' }, context);
+  const response = await action(payload({ issueKey: 'PAY-10', actions: '2' }), context);
   assert.equal(response.success, true);
   assert.deepEqual(received[0].payload, { operation: 'create-work', actionIds: [record.items[1].actionId], revision: 1 });
   assert.equal(received[0].context.accountId, 'user-1', 'identity comes from the invocation');
   assert.equal(response.created[0].action, record.items[1].title);
 
-  assert.equal((await action({ issueKey: 'PAY-10' }, {})).success, false, 'needs an authenticated principal');
+  assert.equal((await action(payload({ issueKey: 'PAY-10' }), {})).success, false, 'needs an authenticated principal');
 });
 
 
@@ -621,7 +693,11 @@ test('Rovo reads the plan in plain words', async () => {
     requestHandler: async () => ({ success: true, remediation: m4, mitigation: s1, mitigationAccess: { canCreate: true } }),
     logger: QUIET
   });
-  const result = await getAction({ issueKey: 'PAY-10' }, { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: 'c' }] } });
+  const CLOUD_ID = '0d031f6d-e7f5-4f91-bcbc-3c1b6c0c33bf';
+  const result = await getAction(
+    { issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } },
+    { principal: { accountId: 'user-1' }, installation: { contexts: [{ cloudId: CLOUD_ID }] } }
+  );
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.mitigationPlan.approved, true);
 });

@@ -200,7 +200,7 @@ function buildFindings({ actions, strategyComparison, risksById }) {
 // rests on, and the historical fix evaluation.
 // ---------------------------------------------------------------------
 
-function buildEvidence({ actions, risksById, historical, m1, m2 }) {
+function buildEvidence({ actions, risksById, historical, m1, m2, codeContext = null }) {
 
   const evidence = [];
 
@@ -257,6 +257,13 @@ function buildEvidence({ actions, risksById, historical, m1, m2 }) {
       if (item?.id && referenced.has(item.id)) {
         evidence.push({ ...item, origin: module });
       }
+    }
+  }
+
+  // M0 Bitbucket code evidence referenced by code-risk actions or findings.
+  for (const item of codeContext?.evidence || []) {
+    if (item?.id && referenced.has(item.id)) {
+      evidence.push({ ...item, origin: 'M0' });
     }
   }
 
@@ -489,7 +496,14 @@ export function analyzeRemediation({
 
   // Jira work created for the approved plan is the mitigation itself,
   // never a new risk.
-  const register = removeTrackedWorkRisks(buildRiskRegister({ m1, m2, m3 }), tracking);
+  const register = removeTrackedWorkRisks(
+    buildRiskRegister({ m1, m2, m3, snapshot }),
+    tracking
+  );
+
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
 
 
   // 3. Previous fixes.
@@ -594,6 +608,18 @@ export function analyzeRemediation({
     ));
   }
 
+  if (codeContext && (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  )) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_PARTIAL',
+      'Bitbucket code intelligence was partial or bounded, so some changed code, dependency or code-risk findings may be missing from the plan.',
+      ['risks', 'actions']
+    ));
+  }
+
   limitations.push(limitation(
     'DETERMINISTIC_RECOMMENDATIONS',
     'Recommendations come from explicit rules, the safeguard playbook and recorded history. They are proposals for an engineer to review, not verified fixes.',
@@ -628,7 +654,7 @@ export function analyzeRemediation({
 
     graphOverlay: overlay,
 
-    evidence: buildEvidence({ actions, risksById, historical, m1, m2 }),
+    evidence: buildEvidence({ actions, risksById, historical, m1, m2, codeContext }),
 
     limitations,
 
@@ -673,6 +699,34 @@ export function analyzeRemediation({
       approachesToAvoid: historical.avoid,
 
       targetMechanisms: historical.targetMechanisms,
+
+      ...(codeContext
+        ? {
+            codeFootprint: {
+              status: codeContext.status || 'collected',
+              changedFiles: (codeContext.changedFiles || []).map(file => ({
+                path: file.path,
+                changeType: file.changeType,
+                additions: file.additions,
+                deletions: file.deletions,
+                repositoryId: file.repositoryId
+              })).slice(0, 40),
+              changedSymbols: (codeContext.changedSymbols || []).map(symbol => ({
+                name: symbol.name,
+                kind: symbol.kind,
+                filePath: symbol.filePath,
+                changeType: symbol.changeType
+              })).slice(0, 40),
+              risks: (codeContext.findings || []).slice(0, 20).map(finding => ({
+                id: finding.id,
+                title: finding.title,
+                severity: finding.severity,
+                filePath: finding.filePath || null
+              })),
+              coverage: codeContext.coverage || {}
+            }
+          }
+        : {}),
 
       mitigationPlan: plan,
 

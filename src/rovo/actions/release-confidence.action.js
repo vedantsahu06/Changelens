@@ -1,3 +1,4 @@
+import { governanceProvider } from '../../resolvers/governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -54,6 +55,7 @@ export const assessReleaseConfidenceForRovo =
     loadWorkflow:
       workflowLoader,
 
-    retainedOutcomesProvider
+    retainedOutcomesProvider,
+    governanceProvider
 
   });

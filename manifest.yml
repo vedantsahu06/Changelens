@@ -1,43 +1,85 @@
 modules:
   jira:issuePanel:
-    - key: codegeist-hello-world-panel
+    - key: codegeist-divyam-hello-world-panel
       resource: main
       resolver:
         function: resolver
       viewportSize: medium
-      title: Codegeist
+      title: ChangeLens
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
 
   function:
     - key: resolver
       handler: index.handler
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-context-handler
       handler: index.discoverEngineeringContext
+      providers:
+        auth:
+          - bitbucket
+
+    - key: rovo-code-handler
+      handler: index.analyzeCodeIntelligenceForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-memory-handler
       handler: index.analyzeIncidentMemoryForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-blast-handler
       handler: index.analyzeBlastRadiusForRovo
+      providers:
+        auth:
+          - bitbucket
+
+    - key: rovo-govern-handler
+      handler: index.analyzeGovernanceForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-remedy-handler
       handler: index.analyzeRemediationForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-release-handler
       handler: index.assessReleaseConfidenceForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-plan-handler
       handler: index.getMitigationPlanForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-track-handler
       handler: index.trackMitigationWorkForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-verify-handler
       handler: index.getVerificationStatusForRovo
+      providers:
+        auth:
+          - bitbucket
 
     - key: rovo-know-handler
       handler: index.getRetainedKnowledgeForRovo
+      providers:
+        auth:
+          - bitbucket
 
   rovo:agent:
     - key: changelens-agent
@@ -52,15 +94,19 @@ modules:
         - What could this change affect?
         - What is blocking this engineering change?
         - Have similar engineering changes failed before?
+        - What governance requirements apply to this change?
         - How should we reduce the risk of this change?
         - Is this change ready to release?
         - How is the mitigation plan going?
         - Is the mitigation work verified?
         - What verified outcomes can we reuse from earlier changes?
+        - What Bitbucket code changed and what code risks does it introduce?
       actions:
         - discover-engineering-context
+        - analyze-code-intelligence
         - analyze-blast-radius
         - analyze-incident-memory
+        - analyze-governance
         - analyze-remediation
         - assess-release-confidence
         - get-mitigation-plan
@@ -90,10 +136,26 @@ modules:
       function: rovo-context-handler
       actionVerb: GET
       description: >
-        Retrieve authorized engineering context for a Jira issue
-        (ChangeLens M0): links, multi-hop dependencies, incidents,
-        services, pull requests, documentation, historical issues,
-        source coverage and a Blast Radius (M1) headline.
+        Retrieve authorized Jira engineering context (M0):
+        dependencies, incidents, services, pull requests,
+        documentation, historical issues, source coverage,
+        Bitbucket code evidence and an M1 blast radius summary.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-code-intelligence
+      name: Analyze Bitbucket code intelligence
+      function: rovo-code-handler
+      actionVerb: GET
+      description: >
+        Read-only Bitbucket code intelligence for a Jira issue (ChangeLens
+        M0): repositories, pull requests, changed files, AST symbols,
+        local dependencies, code risks, historical comparison and coverage.
+        Never executes code or modifies Bitbucket.
       inputs:
         issueKey:
           title: Jira Issue Key
@@ -110,6 +172,21 @@ modules:
         ChangeLens M2: similar past incidents, recurring root causes,
         postmortem lessons, regressions after fixes, prevention checks
         and historical fix references.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as CL-1.
+
+    - key: analyze-governance
+      name: Analyze change governance
+      function: rovo-govern-handler
+      actionVerb: GET
+      description: >
+        Analyze governance requirements for a Jira change (M3): review,
+        validation, approvals, documentation, obligations, evidence and
+        waivers using current context and saved governance state. Read only.
       inputs:
         issueKey:
           title: Jira Issue Key
@@ -224,7 +301,59 @@ resources:
   - key: rovo-resources
     path: resources/rovo
 
+providers:
+  auth:
+    - key: bitbucket
+      name: Bitbucket Cloud
+      type: oauth2
+      # Replace with the Bitbucket OAuth consumer key, then configure the
+      # client secret with: forge providers configure bitbucket
+      # The consumer callback URL must be
+      # https://id.atlassian.com/outboundAuth/finish
+      clientId: MsKC0s1h9fA8L6fHyxFQECHoKvZU0l9p
+      scopes:
+        - repository
+        - pullrequest
+      remotes:
+        - bitbucket-rest
+        - bitbucket-site
+      bearerMethod: authorization-header
+      actions:
+        authorization:
+          remote: bitbucket-site
+          path: /site/oauth2/authorize
+        exchange:
+          remote: bitbucket-site
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        refreshToken:
+          remote: bitbucket-site
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        retrieveProfile:
+          remote: bitbucket-rest
+          path: /2.0/user
+          resolvers:
+            id: account_id
+            displayName: display_name
+            avatarUrl: links.avatar.href
+
+remotes:
+  - key: bitbucket-rest
+    baseUrl: https://api.bitbucket.org
+    operations:
+      - fetch
+  - key: bitbucket-site
+    baseUrl: https://bitbucket.org
+    operations:
+      - fetch
+
 permissions:
+  external:
+    fetch:
+      backend:
+        - remote: bitbucket-rest
+        - remote: bitbucket-site
   scopes:
     # Jira
     - read:jira-work
@@ -256,30 +385,9 @@ permissions:
 
     # Assets
     - read:cmdb-object:jira
-
-    # Forge Storage
-    - storage:app
-
-    # Teamwork Graph
-    - read:graph:issue:jira
-    - read:graph:user:atlassian
-    - read:graph:team:atlassian
-    - read:graph:issue-status:jira
-    - read:graph:goal:atlassian
-    - read:graph:pull-request:external
-    - read:graph:deployment:external
-    - read:graph:design:external
-
-    # Confluence
-    - search:confluence
-    - read:page:confluence
-
-    # Jira Service Management
-    - read:ops-config:jira-service-management
-    - read:servicedesk-request
-
-    # Assets
-    - read:cmdb-object:jira
+    # Required only for the bounded schema-discovery fallback when the
+    # configured schema mapping does not return objects. Read-only.
+    - read:cmdb-schema:jira
 
     # Forge Storage
     - storage:app

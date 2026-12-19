@@ -15,11 +15,12 @@
  *   query, so the CQL cannot be manipulated by record content.
  */
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
 
 import {
   extractText
 } from '../../../shared/utils/adf.js';
+import { confluenceRequest } from '../../../shared/utils/forge-request.js';
 
 import {
   ConfluenceAccessError
@@ -39,12 +40,9 @@ export class PostmortemSearchAdapter {
 
   constructor({ requester = null } = {}) {
 
-    // The requester is injectable for testing; by default it calls
-    // Confluence as the current user.
-
-    this.requester =
-      requester ||
-      ((path, options) => api.asUser().requestConfluence(path, options));
+    // The requester is injectable for testing; when absent the shared
+    // Forge helper calls Confluence as the current user.
+    this.requester = requester;
 
   }
 
@@ -81,10 +79,11 @@ export class PostmortemSearchAdapter {
     const cql =
       `type = page AND (${keys.map(key => `text ~ "\\"${key}\\""`).join(' OR ')})`;
 
-    const response = await this.requester(
-      route`/wiki/rest/api/search?cql=${cql}&limit=10`,
-      { headers: { Accept: 'application/json' } }
-    );
+    const response = await confluenceRequest({
+      path: route`/wiki/rest/api/search?cql=${cql}&limit=10`,
+      options: { headers: { Accept: 'application/json' } },
+      requester: this.requester
+    });
 
     if (!response.ok) {
       // Carries a plain-language message and a failure code (for example
@@ -142,10 +141,11 @@ export class PostmortemSearchAdapter {
 
   async fetchPage(pageId) {
 
-    const response = await this.requester(
-      route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
-      { headers: { Accept: 'application/json' } }
-    );
+    const response = await confluenceRequest({
+      path: route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
+      options: { headers: { Accept: 'application/json' } },
+      requester: this.requester
+    });
 
     if (!response.ok) {
       throw new Error(`Page ${pageId}: ${response.status}`);

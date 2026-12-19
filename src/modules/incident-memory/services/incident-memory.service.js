@@ -570,6 +570,28 @@ export function analyzeIncidentMemory({
 
   const evidence = buildEvidence(matches, postmortems);
 
+  // Optional Bitbucket code evidence (already bounded and redacted by M0).
+  // Only referenced records are copied; raw source content is never present.
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
+
+  if (codeContext) {
+    const existingEvidenceIds = new Set(evidence.map(item => item.id));
+    for (const record of (codeContext.evidence || []).slice(0, 30)) {
+      if (!record?.id || existingEvidenceIds.has(record.id)) continue;
+      existingEvidenceIds.add(record.id);
+      evidence.push({
+        id: record.id,
+        type: 'CODE_EVIDENCE',
+        sources: ['bitbucket'],
+        reference: record.reference || null,
+        title: record.description || 'Bitbucket code evidence',
+        kind: record.kind || 'code-evidence'
+      });
+    }
+  }
+
   for (const outcome of verifiedOutcomeReport.outcomes) {
     evidence.push({
       id: outcome.evidenceRef,
@@ -595,6 +617,26 @@ export function analyzeIncidentMemory({
     recurrences,
     preventionChecks: prevention.checks
   });
+
+  if (codeContext) {
+    const codeEvidenceIds = (codeContext.findings || [])
+      .flatMap(finding => [
+        `evidence:code:finding:${finding.id}`,
+        ...(finding.evidenceIds || [])
+      ])
+      .filter(Boolean);
+    findings.push({
+      id: 'M2:code-context',
+      category: 'code-context',
+      title: `${count((codeContext.changedFiles || []).length, 'changed code file')} and ${count((codeContext.findings || []).length, 'code risk finding')} from Bitbucket`,
+      severity: 'informational',
+      description: (codeContext.changedFiles || []).slice(0, 5).map(file => `${file.path} (${file.changeType})`).join('; ')
+        || 'No changed files were observed in the authorized Bitbucket code context.',
+      recommendation: 'Use the code footprint as evidence when reviewing historical matches; code risks are deterministic heuristics, not proven causes.',
+      evidenceRefs: [...new Set(codeEvidenceIds)].slice(0, 20),
+      graphNodeIds: []
+    });
+  }
 
   if (verifiedOutcomeReport.outcomes.length > 0) {
     const graphNodeIds = new Set((snapshot?.graph?.nodes || []).map(node => node.id));
@@ -644,6 +686,24 @@ export function analyzeIncidentMemory({
   if (unresolvedNodeIds.length > 0) {
     limitations.push(
       `${unresolvedNodeIds.length} referenced entities are not present in the context graph and were not highlighted.`
+    );
+  }
+
+  if (codeContext && (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  )) {
+    limitations.push(
+      'Bitbucket code context was partial or bounded, so historical similarity based on code files, symbols and dependencies may be incomplete.'
+    );
+  }
+
+  if (codeContext && (codeContext.historicalChanges || []).some(change =>
+    change.outcome === 'MERGED_IMPLEMENTATION' || change.outcome === 'UNKNOWN_EFFECTIVENESS'
+  )) {
+    limitations.push(
+      'A merged historical pull request is not proof that its change resolved the underlying problem.'
     );
   }
 
@@ -763,6 +823,10 @@ export function analyzeIncidentMemory({
       resolutionStrategy: strategy,
 
       resolutionKnowledge: knowledge,
+
+      // Optional M0 code footprint. Present only when authorized Bitbucket
+      // code context was collected, so older results keep their shape.
+      ...(change.codeFootprint ? { codeFootprint: change.codeFootprint } : {}),
 
       // Kept for backward compatibility with earlier consumers.
       resolutionRelationships: knowledge.relationships,

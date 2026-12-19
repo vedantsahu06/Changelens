@@ -232,6 +232,7 @@ export default function KnowledgeItem({ item, access, revision, actions }) {
                 type="text"
                 className="cl-input"
                 maxLength={1000}
+                aria-label="Reason for withdrawing this retained outcome"
                 value={reason}
                 onChange={event => setReason(event.target.value)}
               />

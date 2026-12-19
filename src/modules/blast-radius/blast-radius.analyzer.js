@@ -45,6 +45,8 @@ import {
   overallSeverity
 } from './rules/severity-rules.js';
 
+import { buildCodeImpact } from '../code-intelligence/services/code-impact.service.js';
+
 
 export const BLAST_RADIUS_ANALYSIS_VERSION = '1.0.0';
 
@@ -122,6 +124,11 @@ export function analyzeBlastRadius({
 
   // Impact paths, later resolved against the M0 graph for the overlay.
   const paths = [];
+
+  // Code-level impact is optional M0 evidence; older snapshots have no
+  // codeContext and continue through the existing Jira-centric analysis.
+  const codeImpact = buildCodeImpact(snapshot);
+  const codeContext = context.codeContext || null;
 
 
   // ------------------------------------------------------------------
@@ -317,6 +324,41 @@ export function analyzeBlastRadius({
 
   findings.push(...footprint.findings);
 
+  if (codeContext && Array.isArray(codeContext.evidence)) {
+    for (const record of codeContext.evidence) {
+      evidence.addCodeEvidence(record);
+    }
+  }
+
+  if (codeImpact) {
+    if (codeImpact.limitations.length > 0) {
+      for (const item of codeImpact.limitations) {
+        limitations.push({
+          id: `m1:limitation:${String(item.code).toLowerCase().replaceAll('_', '-')}`,
+          source: 'M1',
+          code: item.code,
+          message: item.message,
+          affects: item.affects || ['codeImpact']
+        });
+      }
+    }
+
+    if (codeImpact.changedFiles.length > 0) {
+      findings.push({
+        id: 'm1:code-impact:changed-files',
+        category: 'code-impact',
+        classification: 'explicit',
+        severity: 'informational',
+        title: `${codeImpact.changedFiles.length} changed code file(s), ${codeImpact.changedSymbols.length} modified symbol(s)`,
+        description: 'Actual source changes observed in authorized Bitbucket evidence: ' +
+          codeImpact.changedFiles.slice(0, 6).map(file => `${file.path} (${file.changeType})`).join('; ') + '.',
+        entityIds: codeImpact.graphNodeIds,
+        pathId: null,
+        evidenceRefs: codeImpact.evidenceIds
+      });
+    }
+  }
+
 
   // ------------------------------------------------------------------
   // 5. Stakeholders of impacted work (never used as dependencies)
@@ -441,7 +483,12 @@ export function analyzeBlastRadius({
       releases: footprint.releases.length,
       unreleasedReleases: footprint.releases.filter(
         release => release.released !== true
-      ).length
+      ).length,
+      ...(codeImpact ? {
+        changedCodeFiles: codeImpact.changedFiles.length,
+        changedSymbols: codeImpact.changedSymbols.length,
+        codeFindings: codeContext?.findings?.length || 0
+      } : {})
     },
 
     stakeholders: stakeholders.length,
@@ -482,6 +529,7 @@ export function analyzeBlastRadius({
         components: footprint.components,
         releases: footprint.releases
       },
+      ...(codeImpact ? { codeImpact } : {}),
       stakeholders
     },
 
@@ -1747,6 +1795,17 @@ function createEvidenceRegistry() {
         description:
           `${pr.title || pr.displayId || pr.id} linked to ` +
           `${(pr.linkedIssues || []).join(', ')}`
+      });
+    },
+
+    addCodeEvidence(record) {
+      if (!record?.id) return null;
+      return add({
+        id: record.id,
+        source: 'bitbucket',
+        kind: record.kind || 'code-evidence',
+        reference: record.reference || null,
+        description: record.description || 'Bitbucket code evidence'
       });
     },
 

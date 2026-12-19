@@ -48,6 +48,7 @@ export default function GraphInspector({
         </div>
 
         <button
+          type="button"
           className="cl-icon-button"
           onClick={onClose}
           aria-label="Close inspector"

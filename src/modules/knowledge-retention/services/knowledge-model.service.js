@@ -188,6 +188,8 @@ export function buildRetainedEntry({
     riskIds: risks.riskIds,
     riskTitles: risks.riskTitles,
     riskSeverity: risks.riskSeverity,
+    evidenceRefs: (item.evidenceRefs || []).slice(0, 20),
+    entityIds: (item.entityIds || []).slice(0, 20),
     completionCriteria: clip(item.completionCriteria, LIMITS.maxReasonLength),
     expectedEvidence: clip(item.expectedEvidence, LIMITS.maxDetailLength),
     owner: item.owner?.accountId

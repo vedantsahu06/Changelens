@@ -129,16 +129,37 @@ export function createVerificationWorkflowLoader({
     }
 
 
-    // Re-check the proof of the verifications that currently count.
+    // Re-check proofs as the current user before any of them are shown.
+    // Evidence includes the full verification trail, including superseded
+    // and withdrawn attempts, so every stored proof in that trail must be
+    // checked - not only the proofs of the attempt that currently counts.
+    // Current-attempt proofs are listed first so they are never dropped by
+    // the bounded proof-check cap.
 
     const workByKey = liveWorkByKey(base.S1);
 
-    const proofs = [];
+    const currentProofs = [];
+    const historicalProofs = [];
 
     for (const item of base.S1.record.items || []) {
-      const attempt = currentAttempt(record?.entries?.[item.actionId], item.work?.issueKey || null);
-      for (const proof of attempt?.proofs || []) proofs.push(proof);
+
+      const entry = record?.entries?.[item.actionId];
+
+      const current = currentAttempt(entry, item.work?.issueKey || null);
+
+      for (const proof of current?.proofs || []) currentProofs.push(proof);
+
+      for (const attempt of entry?.attempts || []) {
+
+        if (attempt === current) continue;
+
+        for (const proof of attempt?.proofs || []) historicalProofs.push(proof);
+
+      }
+
     }
+
+    const proofs = [...currentProofs, ...historicalProofs];
 
     let proofStatus = new Map();
 

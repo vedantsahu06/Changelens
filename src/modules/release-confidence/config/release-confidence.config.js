@@ -65,7 +65,8 @@ export const CATEGORY_DIMENSION = Object.freeze({
   postmortem: 'historical',
   'similar-history': 'historical',
   'unverified-safeguard': 'validation',
-  governance: 'validation'
+  governance: 'validation',
+  'code-risk': 'impact'
 });
 
 

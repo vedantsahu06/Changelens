@@ -5,7 +5,8 @@
  *   GET /wiki/api/v2/pages?id=1,2,3   one call for every page proof
  */
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
+import { confluenceRequest } from '../../../shared/utils/forge-request.js';
 
 
 export class ConfluenceUnavailableError extends Error {
@@ -59,7 +60,7 @@ export function parseConfluencePageId(value) {
 export class ConfluenceProofClient {
 
   constructor({
-    requestConfluence = (path, options) => api.asUser().requestConfluence(path, options)
+    requestConfluence = null
   } = {}) {
 
     this.requestConfluence = requestConfluence;
@@ -80,10 +81,11 @@ export class ConfluenceProofClient {
     let response;
 
     try {
-      response = await this.requestConfluence(
-        route`/wiki/api/v2/pages?id=${unique.join(',')}&limit=${unique.length}`,
-        { headers: { Accept: 'application/json' } }
-      );
+      response = await confluenceRequest({
+        path: route`/wiki/api/v2/pages?id=${unique.join(',')}&limit=${unique.length}`,
+        options: { headers: { Accept: 'application/json' } },
+        requester: this.requestConfluence
+      });
     } catch {
       throw new ConfluenceUnavailableError('Confluence could not be reached.');
     }

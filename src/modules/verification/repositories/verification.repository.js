@@ -46,6 +46,13 @@ export class VerificationRepository {
   }
 
 
+  commitKey(issueKey, revision) {
+
+    return `verification:record-commit:${scope(issueKey)}:${revision}`;
+
+  }
+
+
   async get(issueKey) {
 
     const record = await this.storage.get(this.recordKey(issueKey));
@@ -71,9 +78,44 @@ export class VerificationRepository {
       return { saved: false, current };
     }
 
-    const next = { ...record, issueKey, revision: currentRevision + 1 };
+    const nextRevision = currentRevision + 1;
 
-    await this.storage.set(this.recordKey(issueKey), next);
+    // Atomic revision reservation: concurrent writers cannot both commit
+    // the same next revision.
+    const guardKey = this.commitKey(issueKey, nextRevision);
+
+    try {
+      await this.storage.set(
+        guardKey,
+        { issueKey, revision: nextRevision, at: Date.now() },
+        {
+          keyPolicy: 'FAIL_IF_EXISTS',
+          ttl: { value: 1, unit: 'DAYS' }
+        }
+      );
+    } catch (error) {
+      const existing = await this.storage.get(guardKey).catch(() => null);
+
+      if (existing) {
+        const latest = await this.get(issueKey).catch(() => null);
+        return { saved: false, current: latest || current };
+      }
+
+      throw error;
+    }
+
+    const next = { ...record, issueKey, revision: nextRevision };
+
+    try {
+      await this.storage.set(this.recordKey(issueKey), next);
+    } catch (error) {
+      try {
+        if (typeof this.storage.delete === 'function') await this.storage.delete(guardKey);
+      } catch {
+        // The guard expires on its own if it cannot be removed.
+      }
+      throw error;
+    }
 
     return { saved: true, record: next };
 

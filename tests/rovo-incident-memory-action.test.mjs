@@ -114,7 +114,10 @@ test('Returns a serialised M2 analysis from the persisted snapshot', async () =>
 
   const action = createAction({ discovery: discoveryService });
 
-  const result = await action({ issueKey: 'pay-10' }, CONTEXT);
+  const result = await action(
+    { issueKey: 'pay-10', context: { cloudId: CLOUD_ID } },
+    CONTEXT
+  );
 
   assert.equal(result.success, true);
 
@@ -140,7 +143,10 @@ test('Returns a serialised M2 analysis from the persisted snapshot', async () =>
 
 test('Does not expose internal graph or snapshot identifiers', async () => {
 
-  const result = await createAction()({ issueKey: 'PAY-10' }, CONTEXT);
+  const result = await createAction()(
+    { issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } },
+    CONTEXT
+  );
 
   const serialized = JSON.stringify(result);
 
@@ -236,6 +242,25 @@ test('Rejects mismatched cloud context during fresh discovery', async () => {
   );
 
   assert.equal(result.error.code, 'CLOUD_CONTEXT_MISMATCH');
+
+});
+
+
+test('Rejects mismatched cloud context before reusing a snapshot', async () => {
+
+  const discoveryService = discovery();
+
+  const result = await createAction({ discovery: discoveryService })(
+    {
+      issueKey: 'PAY-10',
+      context: { cloudId: '11111111-1111-4111-8111-111111111111' }
+    },
+    CONTEXT
+  );
+
+  assert.equal(result.success, false);
+  assert.equal(result.error.code, 'CLOUD_CONTEXT_MISMATCH');
+  assert.equal(discoveryService.calls.length, 0);
 
 });
 

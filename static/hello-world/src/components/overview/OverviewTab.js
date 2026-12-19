@@ -16,6 +16,8 @@ import VerificationCard from '../verification/VerificationCard';
 
 import KnowledgeRetentionCard from '../knowledge/KnowledgeRetentionCard';
 
+import CodeIntelligenceConnectionCard from '../code/CodeIntelligenceConnectionCard';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -44,6 +46,7 @@ export default function OverviewTab({
   verification,
   knowledge,
   onAnalysisChanged,
+  onContextChanged,
   onTabChange,
   onExploreEvidence
 }) {
@@ -229,6 +232,17 @@ export default function OverviewTab({
         onChanged={onAnalysisChanged}
 
         onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'knowledge', evidenceIds: [] })}
+
+      />
+
+
+      {/* M0 subsystem �?" optional read-only Bitbucket code intelligence. */}
+
+      <CodeIntelligenceConnectionCard
+
+        snapshot={snapshot}
+
+        onContextChanged={onContextChanged}
 
       />
 

@@ -149,6 +149,7 @@ function handlerWith(options = {}) {
     assessmentRepository: options.assessmentRepository ?? null,
     incidentMemoryHandler: options.incidentMemoryHandler || null,
     analyze: options.analyze,
+    governanceProvider: options.governanceProvider,
     logger: QUIET
   });
 
@@ -198,6 +199,10 @@ test('The request handler returns the verdict and the M4 plan of the same run', 
 
   // No stored governance state: the stateless M3 evaluation is used.
   assert.ok(['completed', 'partial'].includes(response.upstream.M3));
+
+  // The same run's M3 result is returned for the panel graph view.
+  assert.equal(response.governance.module, 'M3');
+  assert.equal(response.governance.snapshotId, TEST_SNAPSHOT_ID);
 
   assert.equal(response.upstream.M4, 'partial');
 
@@ -386,6 +391,22 @@ test('The request handler hides unexpected errors', async () => {
 });
 
 
+test('A failing governance provider does not abort the release assessment', async () => {
+
+  const response = await handlerWith({
+    governanceProvider: async () => {
+      throw new Error('secret governance detail');
+    }
+  })(request());
+
+  assert.equal(response.success, true);
+  assert.equal(response.result.module, 'M5');
+  assert.doesNotMatch(JSON.stringify(response), /secret governance detail/);
+  assert.equal(response.upstream.M3, 'partial');
+
+});
+
+
 // ---------------------------------------------------------------------
 // Rovo action
 // ---------------------------------------------------------------------
@@ -441,7 +462,10 @@ test('The Rovo action returns a serialised verdict from a fresh snapshot', async
 
   const discoveryService = discovery();
 
-  const result = await createAction({ discovery: discoveryService })({ issueKey: 'pay-10' }, CONTEXT);
+  const result = await createAction({ discovery: discoveryService })(
+    { issueKey: 'pay-10', context: { cloudId: CLOUD_ID } },
+    CONTEXT
+  );
 
   assert.equal(result.success, true);
 
@@ -495,11 +519,14 @@ test('The Rovo action rejects invalid keys, unauthorised issues and hides errors
     requestHandler: async () => ({ success: false, error: { code: 'SNAPSHOT_UNAVAILABLE', message: 'No snapshot.' } })
   });
 
-  assert.equal((await failing({ issueKey: 'PAY-10' }, CONTEXT)).error.code, 'SNAPSHOT_UNAVAILABLE');
+  assert.equal(
+    (await failing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT)).error.code,
+    'SNAPSHOT_UNAVAILABLE'
+  );
 
   const throwing = createAction({ requestHandler: async () => { throw new Error('internal stack'); } });
 
-  const result = await throwing({ issueKey: 'PAY-10' }, CONTEXT);
+  const result = await throwing({ issueKey: 'PAY-10', context: { cloudId: CLOUD_ID } }, CONTEXT);
 
   assert.equal(result.error.code, 'RELEASE_CONFIDENCE_FAILED');
 
@@ -854,4 +881,38 @@ test('Confluence page text is shown as a short excerpt, and discovery methods in
 
   assert.equal(formatPrimitive('jira_remote_link'), 'Linked from the Jira issue');
 
+});
+
+test('M5 evaluates the same governance result used by the plan and preserves verified obligations', async () => {
+  const calls = [];
+  const governance = createModuleResult({
+    module: 'M3', snapshotId: TEST_SNAPSHOT_ID, status: 'completed',
+    summary: {total: 1},
+    data: {obligations: [{id: 'gov-verified', title: 'Verified governance review', status: 'satisfied', severity: 'high'}]}
+  });
+  const handler = handlerWith({
+    governanceProvider: async (request, snapshotId, m2) => {
+      calls.push({issueKey: request.context.extension.issue.key, snapshotId, m2: m2.module});
+      return governance;
+    }
+  });
+  const result = await handler(request());
+  assert.equal(result.success, true);
+  assert.deepEqual(calls, [{issueKey: 'PAY-10', snapshotId: TEST_SNAPSHOT_ID, m2: 'M2'}]);
+  assert.ok(result.result.data.conditions.some(condition => condition.title.includes('Verified governance review') && condition.gate === 'passed'));
+  assert.ok(!result.remediation.data.risks.some(risk => risk.sourceFindingId === 'gov-verified'));
+});
+
+test('M5 does not pass missing governance coverage returned by the provider', async () => {
+  const governance = createModuleResult({
+    module: 'M3', snapshotId: TEST_SNAPSHOT_ID, status: 'partial',
+    metadata: {unavailable: true}, limitations: [{
+      id: 'm3:unavailable', code: 'GOVERNANCE_PREVIEW_UNAVAILABLE',
+      source: 'M3', message: 'Governance cannot be checked.', affects: ['all']
+    }]
+  });
+  const response = await handlerWith({governanceProvider: async () => governance})(request());
+  assert.equal(response.success, true);
+  assert.equal(response.result.summary.governanceAssessed, false);
+  assert.ok(response.result.data.conditions.some(condition => condition.category === 'governance-unassessed' && condition.gate === 'unknown'));
 });

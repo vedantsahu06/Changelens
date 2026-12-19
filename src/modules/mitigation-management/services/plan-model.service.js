@@ -184,6 +184,10 @@ function itemFromAction(action, risksById, { now, actor, origin }) {
     riskIds: risks.map(risk => risk.id),
     riskTitles: risks.map(risk => risk.title).slice(0, 5),
     riskSeverity: action.riskSeverity || null,
+    // Preserve upstream evidence/entity references (for example M0 code
+    // files/symbols) so S2 and S3 can carry the same traceability.
+    evidenceRefs: (action.evidenceRefs || []).slice(0, 20),
+    entityIds: (action.entityIds || []).slice(0, 20),
     completionCriteria: action.completionCriteria
       ? String(action.completionCriteria).slice(0, LIMITS.maxCriteria)
       : null,

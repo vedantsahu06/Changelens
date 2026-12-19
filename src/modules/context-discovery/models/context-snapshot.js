@@ -58,6 +58,12 @@ export function createContextSnapshot({
 
       historicalKnowledge: {
         status: 'not_integrated'
+      },
+
+      bitbucket: {
+        status: 'not_integrated',
+        retrievedAt: null,
+        provider: 'bitbucket'
       }
     },
 
@@ -66,7 +72,8 @@ export function createContextSnapshot({
       teamworkGraph: null,
       confluence: null,
       jiraServiceManagement: null,
-      historicalKnowledge: null
+      historicalKnowledge: null,
+      codeContext: null
     },
 
     warnings

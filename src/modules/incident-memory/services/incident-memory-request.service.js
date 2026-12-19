@@ -24,6 +24,10 @@ import {
   isValidSnapshotId
 } from './input-validation.service.js';
 
+import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
 
@@ -220,6 +224,22 @@ export function createIncidentMemoryRequestHandler({
         'No current context snapshot is available. Discover engineering context first.'
       );
     }
+
+
+    // Revalidate Bitbucket code access before analysing stored code
+    // evidence. If disconnected/revoked, code context and code graph
+    // entities are stripped from this in-memory copy.
+    stored = {
+      ...stored,
+      snapshot: await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      })
+    };
 
 
     try {

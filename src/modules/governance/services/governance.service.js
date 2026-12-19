@@ -245,10 +245,12 @@ export function createGovernanceService({
 
   async function loadPolicy(projectId) {
     let stored = null;
+    let readFailed = false;
 
     try {
       stored = await repository.getPolicy(projectId);
     } catch (error) {
+      readFailed = true;
       logger.warn?.('[ChangeLens M3] Stored policy unreadable; defaults used.', error?.message);
     }
 
@@ -256,6 +258,7 @@ export function createGovernanceService({
 
     return {
       ...normalized,
+      readFailed,
       version: stored?.version ?? 0,
       updatedAt: stored?.updatedAt ?? null,
       updatedBy: stored?.updatedBy ?? null,
@@ -282,6 +285,7 @@ export function createGovernanceService({
 
       refs.issueKeys.forEach(key => issueKeys.add(key));
       refs.pageIds.forEach(id => pageIds.add(id));
+      if (obligation.mitigationTask?.issueKey) issueKeys.add(obligation.mitigationTask.issueKey);
 
       for (const evidence of obligation.evidence || []) {
         const ref = evidenceReference(evidence);
@@ -806,6 +810,79 @@ export function createGovernanceService({
         evaluatedAt: state.lastEvaluation?.evaluatedAt || null,
         evaluatedSnapshotId: state.lastEvaluation?.snapshotId || null,
         revision: state.revision
+      }
+    });
+  }
+
+
+  /**
+   * Read-only governance evaluation for analysis consumers. Reconcile on
+   * copies of saved obligations, never write state or authorize a waiver.
+   */
+  async function previewModuleResult(ctx, upstream) {
+    requirePermission(ctx.permissions.canBrowse, 'You cannot view this issue.');
+    const { snapshot, snapshotId, m1, m2 } = upstream;
+    if (String(snapshot?.context?.jira?.issue?.id) !== String(ctx.issue.id)) {
+      throw new GovernanceError('CONTEXT_IDENTITY_MISMATCH', 'The context snapshot does not belong to this issue.');
+    }
+
+    const [state, policyInfo] = await Promise.all([
+      repository.getState(ctx.issue.id),
+      loadPolicy(ctx.issue.projectId)
+    ]);
+    const now = clock();
+    const evaluation = evaluatePolicies({ snapshot, m1, m2, policy: policyInfo.policy, now });
+    const reconciled = reconcileObligations(state?.obligations || [], evaluation, {
+      now, actor: ctx.accountId
+    });
+    const access = await accessFor(reconciled.obligations, ctx);
+    const limitations = [...evaluation.limitations, ...reconciled.limitations];
+    const visible = [];
+    let hidden = 0;
+    let restrictedEvidence = 0;
+    for (const obligation of reconciled.obligations) {
+      if (!access.obligation(obligation)) {
+        hidden++;
+        continue;
+      }
+      const evidence = (obligation.evidence || []).filter(item => access.evidence(item));
+      const missing = evidence.length !== (obligation.evidence || []).length;
+      if (missing) restrictedEvidence++;
+      // Do not present a proof the caller cannot read as verified.
+      visible.push({
+        ...obligation,
+        evidence,
+        status: missing && obligation.status === STATUS.VERIFIED
+          ? STATUS.PENDING_VERIFICATION : obligation.status,
+        verifiedAt: missing ? null : obligation.verifiedAt,
+        mitigationTask: obligation.mitigationTask?.issueKey &&
+          !access.issue(obligation.mitigationTask.issueKey) ? null : obligation.mitigationTask
+      });
+    }
+    if (hidden || restrictedEvidence || access.checkFailed) {
+      limitations.push({
+        id: 'm3:limitation:preview-access',
+        source: 'M3', code: 'RESTRICTED_GOVERNANCE_EVIDENCE',
+        message: 'Some governance obligations or supporting evidence could not be accessed; the assessment is incomplete.',
+        affects: ['all']
+      });
+    }
+    if (policyInfo.issues?.length || policyInfo.readFailed) {
+      limitations.push({
+        id: 'm3:limitation:preview-policy',
+        source: 'M3', code: 'POLICY_FALLBACK',
+        message: 'The project governance policy could not be fully verified; defaults may apply.',
+        affects: ['all']
+      });
+    }
+    return buildGovernanceResult({
+      snapshotId, obligations: visible, limitations, rules: evaluation.rules,
+      metadata: {
+        stateful: Boolean(state), preview: true, evaluatedAt: now,
+        evaluatedSnapshotId: snapshotId,
+        savedEvaluationAt: state?.lastEvaluation?.evaluatedAt || null,
+        policySource: policyInfo.source,
+        policyVersion: policyInfo.version
       }
     });
   }
@@ -1691,6 +1768,7 @@ export function createGovernanceService({
     getObligation,
     evaluate,
     moduleResult,
+    previewModuleResult,
     assignOwner,
     updateStatus,
     submitEvidence,

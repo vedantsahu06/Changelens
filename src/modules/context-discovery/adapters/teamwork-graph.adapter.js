@@ -1,11 +1,9 @@
 
-import api from '@forge/api';
+import { teamworkGraphRequest } from '../../../shared/utils/forge-request.js';
 
 export class TeamworkGraphAdapter {
   async execute(query, variables = {}) {
-    const response = await api
-      .asUser()
-      .requestTeamworkGraph(query, variables);
+    const response = await teamworkGraphRequest({ query, variables });
 
     if (!response.ok) {
       throw new Error(

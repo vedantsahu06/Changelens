@@ -22,9 +22,11 @@
  * path or a JQL query, so record content cannot change a request.
  */
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
 
 import { createHash } from 'node:crypto';
+
+import { jiraRequest } from '../../../shared/utils/forge-request.js';
 
 import { JIRA_WORK, LIMITS } from '../config/mitigation.config.js';
 
@@ -158,7 +160,7 @@ export function buildWorkDescription({ changeKey, item, planId }) {
 export class JiraWorkClient {
 
   constructor({
-    requestJira = (path, options) => api.asUser().requestJira(path, options)
+    requestJira = null
   } = {}) {
 
     this.requestJira = requestJira;
@@ -166,15 +168,20 @@ export class JiraWorkClient {
   }
 
 
-  async call(path, { method = 'GET', body } = {}) {
+  async call(path, { method = 'GET', body, idempotent } = {}) {
 
-    const response = await this.requestJira(path, {
-      method,
-      headers: {
-        Accept: 'application/json',
-        ...(body ? { 'Content-Type': 'application/json' } : {})
-      },
-      ...(body ? { body: JSON.stringify(body) } : {})
+    const response = await jiraRequest({
+      path,
+      requester: this.requestJira,
+      idempotent,
+      options: {
+        method,
+        headers: {
+          Accept: 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {})
+        },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      }
     });
 
     if (response.status === 204) return { ok: true, status: 204, body: null };
@@ -418,6 +425,7 @@ export class JiraWorkClient {
 
     const response = await this.call(route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
+      idempotent: true,
       body: {
         issueIdsOrKeys: ids,
         // resolution and attachments are read for S2 (Verification):

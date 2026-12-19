@@ -1,3 +1,6 @@
+import { validateCodeContext } from '../../code-intelligence/contracts/code-context.contract.js';
+
+
 export class ContextValidationService {
 
   validate(snapshot) {
@@ -198,6 +201,22 @@ export class ContextValidationService {
           code: 'HISTORICAL_GRAPH_MISMATCH',
           message:
             `Historical candidate missing from graph: ${candidate.key}`
+        });
+      }
+    }
+
+
+    // 7b. Validate optional Bitbucket code context while keeping older
+    // snapshots valid without it.
+    const codeValidation = validateCodeContext(
+      snapshot.context?.codeContext
+    );
+
+    if (!codeValidation.valid) {
+      for (const message of codeValidation.errors) {
+        errors.push({
+          code: 'INVALID_CODE_CONTEXT',
+          message
         });
       }
     }

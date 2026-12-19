@@ -1,3 +1,4 @@
+import { governanceProvider } from './governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -46,6 +47,7 @@ const analyzeChange = createReleaseConfidenceRequestHandler({
   snapshotRepository: new SnapshotRepository({ storage: kvs }),
   postmortemSearchAdapter: new PostmortemSearchAdapter(),
   retainedOutcomesProvider,
+  governanceProvider,
   loadWorkflow: workflowLoader
 });
 

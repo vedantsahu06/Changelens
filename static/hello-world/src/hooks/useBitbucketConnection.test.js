@@ -127,3 +127,47 @@ test('bridge failures become safe UI errors without raw details', async () => {
   expect(latest.error).toBe('Unable to load Bitbucket connection status.');
   expect(latest.error).not.toMatch(/secret/);
 });
+
+
+test('expected authorization interruption clears the error and reloads real provider status', async () => {
+  await render();
+  const initialCalls = mockBridge.getBitbucketConnection.mock.calls.length;
+
+  mockBridge.authorizeBitbucket.mockResolvedValue({
+    success: true,
+    provider: 'bitbucket',
+    connected: false,
+    pendingAuthorization: true,
+    reason: 'AUTHORIZATION_PENDING'
+  });
+  mockBridge.getBitbucketConnection.mockResolvedValue({
+    success: true,
+    provider: 'bitbucket',
+    connected: false,
+    reason: 'AUTHORIZATION_REQUIRED'
+  });
+
+  let result;
+  await act(async () => {
+    result = await latest.connect();
+  });
+
+  expect(result.pendingAuthorization).toBe(true);
+  expect(latest.error).toBeNull();
+  expect(mockBridge.getBitbucketConnection.mock.calls.length).toBeGreaterThan(initialCalls);
+});
+
+
+test('genuine authorization failure still shows the safe connect error', async () => {
+  await render();
+
+  mockBridge.authorizeBitbucket.mockRejectedValue(new Error('secret oauth failure'));
+  let result;
+  await act(async () => {
+    result = await latest.connect();
+  });
+
+  expect(result).toBeNull();
+  expect(latest.error).toBe('Unable to start Bitbucket authorization.');
+  expect(latest.error).not.toMatch(/secret/);
+});

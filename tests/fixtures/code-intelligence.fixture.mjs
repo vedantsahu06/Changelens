@@ -296,7 +296,14 @@ export function fakeClient({
   pullRequest = null,
   diffStat = null,
   commits = null,
-  directory = null
+  directory = null,
+  user = null,
+  workspaces = [],
+  workspaceRepositories = [],
+  pullRequests = [],
+  branches = [],
+  searchCommits = [],
+  paginationComplete = true
 } = {}) {
 
   const calls = [];
@@ -328,6 +335,51 @@ export function fakeClient({
   const client = {
     calls,
     budget: { used: 7, max: 70 },
+    lastPaginationComplete: paginationComplete,
+    async getCurrentUser() {
+      calls.push(['getCurrentUser']);
+      const value = typeof user === 'function' ? user() : user;
+      if (value instanceof Error) throw value;
+      return value || { account_id: 'bb-account-1', display_name: 'Dana' };
+    },
+    async listUserWorkspaces() {
+      calls.push(['listUserWorkspaces']);
+      const value = typeof workspaces === 'function' ? workspaces() : workspaces;
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
+    async listWorkspaceRepositories(workspaceSlug) {
+      calls.push(['listWorkspaceRepositories', workspaceSlug]);
+      const value = typeof workspaceRepositories === 'function'
+        ? workspaceRepositories(workspaceSlug)
+        : workspaceRepositories;
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
+    async listPullRequests(workspaceSlug, repositorySlug, options = {}) {
+      calls.push(['listPullRequests', workspaceSlug, repositorySlug, options]);
+      const value = typeof pullRequests === 'function'
+        ? pullRequests(workspaceSlug, repositorySlug, options)
+        : pullRequests;
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
+    async listBranches(workspaceSlug, repositorySlug, options = {}) {
+      calls.push(['listBranches', workspaceSlug, repositorySlug, options]);
+      const value = typeof branches === 'function'
+        ? branches(workspaceSlug, repositorySlug, options)
+        : branches;
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
+    async listCommits(workspaceSlug, repositorySlug, options = {}) {
+      calls.push(['listCommits', workspaceSlug, repositorySlug, options]);
+      const value = typeof searchCommits === 'function'
+        ? searchCommits(workspaceSlug, repositorySlug, options)
+        : searchCommits;
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
     async getRepository(workspace, repositorySlug) {
       calls.push(['getRepository', workspace, repositorySlug]);
       const value = typeof repository === 'function' ? repository(workspace, repositorySlug) : repository;

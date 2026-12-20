@@ -746,8 +746,8 @@ export class RovoEvidenceSerializer {
         releaseConfidence: 'Not included. Run assess-release-confidence for the readiness verdict.',
 
         codeIntelligence: codeContext
-          ? 'Included in codeIntelligence when Bitbucket is authorized. Run analyze-code-intelligence for a bounded, detailed read-only view.'
-          : 'No authorized Bitbucket code context is included. Run analyze-code-intelligence or explain that no Bitbucket repository is connected/associated.'
+          ? 'Included in codeIntelligence when Bitbucket is authorized. Run get-bitbucket-change-evidence (or analyze-code-intelligence) for a bounded, detailed read-only view.'
+          : 'No authorized Bitbucket code context is included. Run get-bitbucket-change-evidence (or analyze-code-intelligence) or explain that no Bitbucket repository is connected/associated.'
 
       },
 

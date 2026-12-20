@@ -111,6 +111,26 @@ function encodePathSegments(path) {
 }
 
 
+function buildQuery(params) {
+  const parts = [];
+  for (const [name, rawValue] of Object.entries(params || {})) {
+    if (rawValue === null || rawValue === undefined || rawValue === '') continue;
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    for (const value of values) {
+      const text = String(value);
+      if (/[\u0000-\u001f\u007f\\]/.test(text) || text.length > 500) {
+        throw new BitbucketClientError('INVALID_QUERY', 'Invalid Bitbucket query parameter.');
+      }
+      // Keep branch slashes readable in query parameters; the values that
+      // reach this helper are already validated identifiers/refs/issue keys.
+      const encoded = encodeURIComponent(text).replace(/%2F/gi, '/');
+      parts.push(`${encodeURIComponent(name)}=${encoded}`);
+    }
+  }
+  return parts.length > 0 ? `?${parts.join('&')}` : '';
+}
+
+
 function validateRelativePathOrUrl(value) {
   if (typeof value !== 'string' || !value) {
     throw new BitbucketClientError('INVALID_URL', 'A Bitbucket API path is required.');
@@ -452,9 +472,54 @@ export class BitbucketClient {
   }
 
 
+  async getCurrentUser() {
+    const { data } = await this.requestJson('/2.0/user');
+    return data;
+  }
+
+
+  async listUserWorkspaces({ maxPages = this.limits.maxPaginationPages } = {}) {
+    return this.fetchPaginated('/2.0/user/workspaces', { maxPages });
+  }
+
+
+  async listWorkspaceRepositories(workspace, {
+    query = null,
+    role = null,
+    maxPages = this.limits.maxPaginationPages
+  } = {}) {
+    const ws = validateIdentifier(workspace, 'workspace');
+    if (role !== null && !['member', 'contributor', 'owner', 'admin'].includes(role)) {
+      throw new BitbucketClientError('INVALID_QUERY', 'Invalid Bitbucket repository role.');
+    }
+    const querySuffix = buildQuery({ q: query, role });
+    return this.fetchPaginated(
+      `/2.0/repositories/${encodeURIComponent(ws)}${querySuffix}`,
+      { maxPages }
+    );
+  }
+
+
   async getRepository(workspace, repository) {
     const { data } = await this.requestJson(this.repoPath(workspace, repository));
     return data;
+  }
+
+
+  async listPullRequests(workspace, repository, {
+    states = ['OPEN', 'MERGED', 'DECLINED', 'SUPERSEDED'],
+    query = null,
+    maxPages = this.limits.maxPaginationPages
+  } = {}) {
+    const allowedStates = ['OPEN', 'MERGED', 'DECLINED', 'SUPERSEDED'];
+    const stateList = (Array.isArray(states) ? states : [states])
+      .map(state => String(state || '').toUpperCase())
+      .filter(Boolean);
+    if (stateList.some(state => !allowedStates.includes(state))) {
+      throw new BitbucketClientError('INVALID_QUERY', 'Invalid Bitbucket pull request state.');
+    }
+    const suffix = `/pullrequests${buildQuery({ state: stateList, q: query })}`;
+    return this.fetchPaginated(this.repoPath(workspace, repository, suffix), { maxPages });
   }
 
 
@@ -511,6 +576,31 @@ export class BitbucketClient {
       this.repoPath(workspace, repository, `/refs/branches/${encodePathSegments(branch)}`)
     );
     return data;
+  }
+
+
+  async listBranches(workspace, repository, {
+    query = null,
+    maxPages = this.limits.maxPaginationPages
+  } = {}) {
+    const suffix = `/refs/branches${buildQuery({ q: query })}`;
+    return this.fetchPaginated(this.repoPath(workspace, repository, suffix), { maxPages });
+  }
+
+
+  async listCommits(workspace, repository, {
+    include = null,
+    maxPages = this.limits.maxPaginationPages
+  } = {}) {
+    let includeValue = null;
+    if (include !== null && include !== undefined && include !== '') {
+      const text = String(include).trim();
+      includeValue = COMMIT_PATTERN.test(text)
+        ? validateCommitHash(text)
+        : validateBranchName(text);
+    }
+    const suffix = `/commits${buildQuery({ include: includeValue })}`;
+    return this.fetchPaginated(this.repoPath(workspace, repository, suffix), { maxPages });
   }
 
 

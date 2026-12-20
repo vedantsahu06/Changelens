@@ -14,6 +14,9 @@ export const CODE_CONTEXT_SCHEMA_VERSION = '1.0.0';
 export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
   maxRepositories: 3,
   maxPullRequests: 5,
+  maxDiscoveryRepositories: 8,
+  maxDiscoveryPullRequests: 5,
+  maxDiscoveryCommitMatches: 4,
   maxChangedFiles: 40,
   maxSourceFiles: 25,
   maxFileBytes: 128 * 1024,

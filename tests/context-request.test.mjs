@@ -97,6 +97,38 @@ test('Rejects missing or malformed issue and account context before discovery', 
 });
 
 
+test('Repository association lookup is scoped by the trusted account and cloud', async () => {
+  const calls = [];
+  const handler = createContextRequestHandler({
+    contextDiscoveryService: {
+      async discover(issueKey, cloudId, options) {
+        calls.push({ issueKey, cloudId, options });
+        return snapshot();
+      }
+    },
+    snapshotRepository: {
+      async save() { return { status: 'persisted', snapshotId: 'snap-1' }; }
+    },
+    repositoryAssociationRepository: {
+      async list(issueKey, owner) {
+        calls.push({ associationIssue: issueKey, owner });
+        return [{ issueKey, workspace: 'pay', repositorySlug: 'api', selectedRef: 'main' }];
+      }
+    },
+    analyze: () => ({ schemaVersion: '1.0.0', modules: {} }),
+    logger: QUIET
+  });
+
+  await handler(request());
+
+  const lookup = calls.find(item => item.associationIssue);
+  assert.equal(lookup.associationIssue, 'CL-1');
+  assert.equal(lookup.owner.accountId, 'account-1');
+  assert.equal(lookup.owner.cloudId, 'cloud-123');
+  assert.equal(calls.find(item => item.options).options.userAssociations.length, 1);
+});
+
+
 test('Discovery failures become a safe message without internal details', async () => {
   const secret = 'Jira issue retrieval failed: 403 secret backend detail';
   const { handler } = setup({ discovered: new Error(secret) });

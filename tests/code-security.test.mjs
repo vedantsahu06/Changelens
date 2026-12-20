@@ -246,7 +246,12 @@ test('Manifest and client enforce least-privilege Bitbucket read-only configurat
   assert.notEqual(clientIdLine[1].trim(), '');
   assert.doesNotMatch(manifest, /clientSecret\s*:/i);
   // Every function that calls the Bitbucket provider must declare it.
-  for (const key of ['resolver', 'rovo-code-handler', 'rovo-context-handler']) {
+  for (const key of [
+    'resolver',
+    'rovo-code-handler',
+    'rovo-code-evidence',
+    'rovo-context-handler'
+  ]) {
     const functionBlock = manifest.match(new RegExp(`- key: ${key}\\n([\\s\\S]*?)(?=\\n\\s*- key:|\\n\\n\\s*[a-z]+:)`));
     assert.ok(functionBlock, key);
     assert.match(functionBlock[1], /providers:\s*\n\s*auth:\s*\n\s*- bitbucket/, key);
@@ -264,6 +269,10 @@ test('Manifest and client enforce least-privilege Bitbucket read-only configurat
   assert.match(manifest, /baseUrl: https:\/\/bitbucket\.org/);
   assert.doesNotMatch(manifest, /fetch:\s*\n\s*backend:\s*\n\s*- ['"]?https?:\/\/\*/);
   assert.match(manifest, /key: analyze-code-intelligence[\s\S]*?actionVerb: GET/);
+  assert.match(manifest, /key: get-bitbucket-change-evidence[\s\S]*?actionVerb: GET/);
+  assert.match(manifest, /function: rovo-code-evidence/);
+  assert.match(manifest, /actions:\s*\n\s*- discover-engineering-context\s*\n\s*- get-bitbucket-change-evidence/);
+  assert.match(prompt, /Action: get-bitbucket-change-evidence/);
   assert.match(prompt, /Action: analyze-code-intelligence/);
   assert.match(prompt, /never executes code and never\s+modifies Bitbucket/i);
   assert.match(prompt, /Never ask for Bitbucket passwords,\s+tokens/i);

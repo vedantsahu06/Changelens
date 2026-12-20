@@ -19,6 +19,7 @@ import { BitbucketAuthService } from './bitbucket-auth.service.js';
 import { BitbucketClientError } from '../clients/bitbucket.client.js';
 import { RepositoryResolutionService } from './repository-resolution.service.js';
 import { PullRequestService } from './pull-request.service.js';
+import { IssueEvidenceDiscoveryService } from './issue-evidence-discovery.service.js';
 import { SourceCollectorService } from './source-collector.service.js';
 import { SymbolExtractionService } from './symbol-extraction.service.js';
 import { DependencyAnalysisService } from './dependency-analysis.service.js';
@@ -160,6 +161,7 @@ export class CodeContextService {
     authService = null,
     repositoryResolutionService = new RepositoryResolutionService(),
     pullRequestService = null,
+    issueDiscoveryService = null,
     sourceCollector = null,
     symbolExtractor = null,
     dependencyAnalysisService = new DependencyAnalysisService(),
@@ -174,6 +176,9 @@ export class CodeContextService {
     this.repositoryResolutionService = repositoryResolutionService;
     this.symbolExtractor = symbolExtractor || new SymbolExtractionService();
     this.pullRequestService = pullRequestService || new PullRequestService();
+    this.issueDiscoveryService = issueDiscoveryService || new IssueEvidenceDiscoveryService({
+      limits
+    });
     this.sourceCollector = sourceCollector || new SourceCollectorService({
       symbolExtractor: this.symbolExtractor,
       limits
@@ -206,7 +211,13 @@ export class CodeContextService {
       issueKey: issueKey || jiraContext?.issue?.key
     });
 
-    if (resolved.associations.length === 0) {
+    const canAttemptDiscovery = Boolean(identity) && Boolean(client || this.authService);
+
+    // When there is no explicit association, only report "no association"
+    // when discovery cannot run (no trusted identity or no authorized client
+    // capability). Otherwise the authorized client first searches accessible
+    // repositories for the issue key.
+    if (resolved.associations.length === 0 && !canAttemptDiscovery) {
       const reasonCode = identity ? 'NO_REPOSITORY_ASSOCIATION' : 'AUTHORIZATION_REQUIRED';
       return {
         context: null,
@@ -305,14 +316,103 @@ export class CodeContextService {
       }
     };
 
-    for (const ignored of resolved.ignored) {
-      // GitHub/GitLab PR links are intentionally ignored by the Bitbucket
-      // adapter; no warning is emitted for ordinary non-Bitbucket links.
+    const effectiveIssueKey = issueKey || jiraContext?.issue?.key || null;
+    let discoveryAssociations = [];
+    let discoveryCommitMatches = [];
+    let discoveredRepositoryCount = 0;
+
+    // Search Bitbucket PR titles/descriptions/branches, branch names and
+    // commit messages for the issue key using the same user-authorized client.
+    // Discovery warnings are recorded; terminal auth/rate-limit failures stay
+    // explicit instead of producing an empty "no association" result.
+    if (
+      effectiveIssueKey &&
+      bitbucketClient &&
+      typeof bitbucketClient.listPullRequests === 'function' &&
+      this.issueDiscoveryService?.discover
+    ) {
+      try {
+        const discovery = await this.issueDiscoveryService.discover({
+          client: bitbucketClient,
+          issueKey: effectiveIssueKey,
+          associations: resolved.associations,
+          limits: effectiveLimits
+        });
+        for (const warning of discovery.warnings || []) {
+          pushWarning(warning);
+        }
+        discoveryAssociations = discovery.prAssociations || [];
+        discoveryCommitMatches = discovery.commitMatches || [];
+        discoveredRepositoryCount = Array.isArray(discovery.discoveredRepositories)
+          ? discovery.discoveredRepositories.length
+          : 0;
+      } catch (error) {
+        const code = error?.code || 'REPOSITORY_DISCOVERY_FAILED';
+        pushWarning({
+          code,
+          message: error instanceof BitbucketClientError
+            ? clientErrorMessage(code)
+            : 'Bitbucket repository discovery could not be completed.'
+        });
+      }
     }
 
-    const selectable = resolved.associations.slice(0, effectiveLimits.maxRepositories);
+    const combinedAssociations = [...resolved.associations];
+    const knownPullRequests = new Set(
+      combinedAssociations
+        .filter(item => item.workspace && item.repositorySlug && item.pullRequestId)
+        .map(item => `${String(item.workspace).toLowerCase()}/${String(item.repositorySlug).toLowerCase()}/${Number(item.pullRequestId)}`)
+    );
+    for (const association of discoveryAssociations) {
+      const key = `${String(association.workspace).toLowerCase()}/${String(association.repositorySlug).toLowerCase()}/${Number(association.pullRequestId)}`;
+      if (knownPullRequests.has(key)) continue;
+      knownPullRequests.add(key);
+      combinedAssociations.push(association);
+    }
 
-    if (resolved.associations.length > selectable.length) {
+    if (combinedAssociations.length === 0) {
+      const benignCodes = new Set([
+        'INVALID_REPOSITORY_ASSOCIATION',
+        'REPOSITORY_ASSOCIATION_ISSUE_MISMATCH',
+        'DISCOVERY_RESULTS_TRUNCATED'
+      ]);
+      const discoveryFailure = warnings.find(warning => !benignCodes.has(warning.code));
+
+      if (!discoveryFailure) {
+        return {
+          context: null,
+          source: {
+            status: 'not_integrated',
+            retrievedAt: null,
+            provider: 'bitbucket',
+            reasonCode: 'NO_REPOSITORY_ASSOCIATION'
+          },
+          warnings: warnings.map(warning => sourceWarning(warning.code, warning.message))
+        };
+      }
+
+      const authorizationFailure = ['AUTHORIZATION_REQUIRED', 'AUTHORIZATION_EXPIRED', 'REPOSITORY_ACCESS_DENIED']
+        .includes(discoveryFailure.code);
+      const sourceStatus = authorizationFailure ? 'unavailable' : 'failed';
+      const snapshotWarning = sourceWarning(discoveryFailure.code, discoveryFailure.message);
+      return {
+        context: failureContext(
+          authorizationFailure ? 'authorization_required' : 'failed',
+          snapshotWarning
+        ),
+        source: {
+          status: sourceStatus,
+          retrievedAt: new Date().toISOString(),
+          provider: 'bitbucket',
+          reasonCode: discoveryFailure.code
+        },
+        warnings: [snapshotWarning]
+      };
+    }
+
+    const selectable = combinedAssociations.slice(0, effectiveLimits.maxRepositories);
+
+    if (combinedAssociations.length > selectable.length) {
       pushWarning({
         code: 'REPOSITORY_LIMIT_REACHED',
         message: `Only the first ${effectiveLimits.maxRepositories} repository association(s) were analysed.`
@@ -321,7 +421,10 @@ export class CodeContextService {
 
     for (const association of selectable) {
 
-      if (association.associationType === 'EXPLICIT_PR_LINK' && pullRequests.length >= effectiveLimits.maxPullRequests) {
+      if (
+        ['EXPLICIT_PR_LINK', 'ISSUE_KEY_PR_MATCH'].includes(association.associationType) &&
+        pullRequests.length >= effectiveLimits.maxPullRequests
+      ) {
         pushWarning({
           code: 'PULL_REQUEST_LIMIT_REACHED',
           message: `Only the first ${effectiveLimits.maxPullRequests} linked pull request(s) were analysed.`
@@ -412,6 +515,48 @@ export class CodeContextService {
         pushWarning({
           code: error?.code || 'BITBUCKET_COLLECTION_FAILED',
           message: 'Bitbucket repository metadata could not be collected.'
+        });
+      }
+    }
+
+    // Commit/branch matches found by issue-key search are collected as
+    // immutable source snapshots at the matched commit.
+    for (const match of discoveryCommitMatches) {
+      try {
+        const resolvedRepo = await this.pullRequestService.resolveUserRepositoryAssociation(match, {
+          client: bitbucketClient
+        });
+        const duplicate = manualRequests.some(item =>
+          item.repository.id === resolvedRepo.repository.id &&
+          item.commitHash === resolvedRepo.commitHash
+        );
+        if (duplicate) continue;
+
+        if (!repositories.has(resolvedRepo.repository.id)) {
+          repositories.set(resolvedRepo.repository.id, resolvedRepo.repository);
+        }
+        commits.push({
+          repositoryId: resolvedRepo.repository.id,
+          hash: resolvedRepo.commitHash,
+          pullRequestId: null,
+          message: match.message || null,
+          author: match.author || null,
+          date: match.date || null,
+          associationType: match.associationType,
+          matchedIn: match.matchedIn || null,
+          selectedRef: resolvedRepo.selectedRef
+        });
+        manualRequests.push({
+          ...resolvedRepo,
+          associationType: match.associationType
+        });
+      } catch (error) {
+        const code = error?.code || 'REPOSITORY_ASSOCIATION_FAILED';
+        pushWarning({
+          code,
+          message: code === 'RESOURCE_NOT_FOUND'
+            ? 'A Bitbucket branch or commit matching the issue key could not be found.'
+            : 'A Bitbucket branch or commit matching the issue key could not be accessed.'
         });
       }
     }
@@ -738,7 +883,7 @@ export class CodeContextService {
       evidence,
       candidateMatches,
       coverage: {
-        repositoriesDiscovered: resolved.associations.length,
+        repositoriesDiscovered: combinedAssociations.length + discoveredRepositoryCount,
         repositoriesAuthorized: repositoryList.length,
         filesDiscovered: effectiveChangedFiles.length + storedSourceFiles.length,
         filesAnalyzed: analysesByKey.size,

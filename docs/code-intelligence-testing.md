@@ -26,8 +26,10 @@ agent is required.
 
 | Suite | Covers |
 | --- | --- |
-| `tests/bitbucket-auth.test.mjs` | Trusted identity, provider status/profile, token-free storage/return, consent exception propagation, local disconnect marker, read-only transport, repository authorization fail-closed |
-| `tests/bitbucket-client.test.mjs` | GET-only behavior, write rejection, identifier/path/branch/hash validation, URL/redirect/pagination allow-list, HTTP status mapping, bounded retries, timeout, response size/content-type/JSON validation, budget exhaustion |
+| `tests/bitbucket-auth.test.mjs` | Trusted identity, provider status/profile, token-free storage/return, consent exception propagation, reconnect without redundant consent, local disconnect marker, read-only transport, repository authorization fail-closed |
+| Frontend `bitbucket.service.test.js` / `useBitbucketConnection.test.js` | Expected Forge `NEEDS_AUTHENTICATION_ERR` interruption is treated as pending (not an error), real OAuth failures still safe-error, authoritative status reload |
+| `tests/bitbucket-client.test.mjs` | GET-only behavior, write rejection, identifier/path/branch/hash validation, URL/redirect/pagination allow-list, HTTP status mapping, bounded retries, timeout, response size/content-type/JSON validation, budget exhaustion; `/2.0/user`, workspace repositories, pull requests, branches, commits, diff/diffstat and source endpoints |
+| `tests/bitbucket-discovery.test.mjs` | Exact issue-key matching, PR/branch/commit discovery, accessible workspace search, pagination/search error reporting, per-user+cloud association isolation |
 | `tests/bitbucket-resolution.test.mjs` | Strict Bitbucket PR URL parsing, non-Bitbucket ignore, dedupe, manual association validation, PR/fork/diffstat collection, sensitive file skip, branch/commit resolution |
 | `tests/code-diff-parser.test.mjs` | Multiple files/hunks, line counters, renames/copies/binary, quoted paths, CRLF, header-like hunk content, malformed/truncated warnings, byte/file limits |
 | `tests/code-source-collector.test.mjs` | Changed/test/imported file collection, exclusions, file/byte/depth budgets, terminal failures, bounded ranked existing repository inspection |

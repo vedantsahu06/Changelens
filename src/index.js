@@ -133,5 +133,6 @@ export {
 } from './rovo/actions/knowledge.action';
 
 export {
-  analyzeCodeIntelligenceForRovo
+  analyzeCodeIntelligenceForRovo,
+  getBitbucketChangeEvidenceForRovo
 } from './rovo/actions/code-intelligence.action';

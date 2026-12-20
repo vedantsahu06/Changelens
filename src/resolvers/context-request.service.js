@@ -12,6 +12,9 @@ import {
   runAnalysis,
   ANALYSIS_SCHEMA_VERSION
 } from '../orchestrator/analysis.orchestrator.js';
+import {
+  resolveResolverIdentity
+} from '../modules/code-intelligence/utils/identity.js';
 
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
@@ -50,24 +53,21 @@ export function createContextRequestHandler({
     let snapshot;
 
     try {
+      const identity = {
+        ...resolveResolverIdentity(request),
+        accountId,
+        cloudId
+      };
+
       let userAssociations = [];
 
       if (repositoryAssociationRepository?.list) {
         try {
-          userAssociations = await repositoryAssociationRepository.list(issueKey);
+          userAssociations = await repositoryAssociationRepository.list(issueKey, identity);
         } catch {
           userAssociations = [];
         }
       }
-
-      const identity = {
-        accountId,
-        cloudId,
-        installationId:
-          request?.context?.installationId ||
-          request?.context?.installation?.installationId ||
-          null
-      };
 
       snapshot = await contextDiscoveryService.discover(issueKey, cloudId, {
         identity,

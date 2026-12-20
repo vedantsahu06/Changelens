@@ -14,7 +14,10 @@ import { isTestPath } from '../../modules/code-intelligence/utils/path-validatio
 const LIMITS = Object.freeze({
   repositories: 5,
   pullRequests: 5,
+  commits: 20,
   changedFiles: 30,
+  sourceFiles: 30,
+  symbols: 40,
   changedSymbols: 40,
   findings: 20,
   dependencies: 20,
@@ -95,6 +98,10 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
   const coverage = codeContext.coverage || {};
   const changedFiles = list(codeContext.changedFiles, LIMITS.changedFiles);
   const findings = list(codeContext.findings, compact ? 8 : LIMITS.findings);
+  const warningRecords = list(codeContext.warnings, LIMITS.warnings).map(warning => ({
+    code: clean(warning.code, 80),
+    message: clean(warning.message || warning.code || 'Code collection warning.', 300)
+  }));
 
   return {
     provider: 'bitbucket',
@@ -104,7 +111,9 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
     summary: {
       repositories: (codeContext.repositories || []).length,
       pullRequests: (codeContext.pullRequests || []).length,
+      commits: (codeContext.commits || []).length,
       changedFiles: (codeContext.changedFiles || []).length,
+      sourceFiles: (codeContext.sourceFiles || []).length,
       symbolsExtracted: coverage.symbolsExtracted || (codeContext.symbols || []).length,
       changedSymbols: (codeContext.changedSymbols || []).length,
       findings: (codeContext.findings || []).length,
@@ -113,22 +122,42 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
       truncated: coverage.truncated === true
     },
     repositories: list(codeContext.repositories, LIMITS.repositories).map(repo => ({
+      id: clean(repo.id, 200),
+      uuid: clean(repo.uuid, 100),
       name: clean(repo.fullName || `${repo.workspace}/${repo.repositorySlug}`, 200),
       workspace: clean(repo.workspace, 100),
       repository: clean(repo.repositorySlug, 100),
+      fullName: clean(repo.fullName, 200),
       private: repo.isPrivate ?? null,
       mainBranch: clean(repo.mainBranch, 120),
-      defaultCommit: repo.defaultCommitHash || null
+      defaultCommit: repo.defaultCommitHash || null,
+      metadataStatus: clean(repo.metadataStatus, 60)
     })),
     pullRequests: list(codeContext.pullRequests, LIMITS.pullRequests).map(pr => ({
+      id: clean(pr.id, 200),
       number: pr.pullRequestId ?? null,
       title: clean(pr.title, 200),
       state: clean(pr.state || pr.status, 40),
       url: safeBitbucketUrl(pr.url),
+      workspace: clean(pr.workspace, 100),
+      repository: clean(pr.repositorySlug, 100),
       sourceBranch: clean(pr.sourceBranch, 150),
       destinationBranch: clean(pr.destinationBranch, 150),
       sourceCommit: pr.sourceCommit || null,
+      destinationCommit: pr.destinationCommit || null,
+      mergeCommit: pr.mergeCommit || null,
+      linkedIssues: Array.isArray(pr.linkedIssues) ? pr.linkedIssues.slice(0, 10) : [],
+      associationType: clean(pr.associationType, 80),
       fork: Boolean(pr.fork)
+    })),
+    commits: list(codeContext.commits, LIMITS.commits).map(commit => ({
+      hash: commit.hash || null,
+      message: clean(commit.message, 300),
+      date: commit.date || null,
+      author: clean(commit.author, 150),
+      repositoryId: clean(commit.repositoryId, 200),
+      pullRequestId: commit.pullRequestId || null,
+      associationType: clean(commit.associationType, 80)
     })),
     changedFiles: changedFiles.map(file => ({
       path: clean(file.path || file.newPath || file.oldPath, 300),
@@ -139,6 +168,27 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
       test: typeof file.testFile === 'boolean' ? file.testFile : isTestPath(file.path),
       truncated: Boolean(file.truncated)
     })),
+    sourceFiles: list(codeContext.sourceFiles, LIMITS.sourceFiles).map(file => ({
+      path: clean(file.path, 300),
+      repositoryId: clean(file.repositoryId, 200),
+      commitHash: file.commitHash || null,
+      language: file.language || 'unknown',
+      bytes: file.bytes ?? null,
+      test: Boolean(file.testFile ?? isTestPath(file.path)),
+      origin: clean(file.origin, 80)
+    })),
+    symbols: list(codeContext.symbols, LIMITS.symbols).map(symbol => ({
+      name: clean(symbol.name, 150),
+      kind: symbol.kind || 'UNKNOWN',
+      filePath: clean(symbol.filePath, 300),
+      repositoryId: clean(symbol.repositoryId, 200),
+      commitHash: symbol.commitHash || null,
+      startLine: symbol.startLine ?? null,
+      endLine: symbol.endLine ?? null,
+      exported: Boolean(symbol.exported),
+      apiHandler: Boolean(symbol.apiHandler),
+      language: symbol.language || 'unknown'
+    })),
     changedSymbols: list(codeContext.changedSymbols, LIMITS.changedSymbols).map(symbol => ({
       name: clean(symbol.name, 150),
       kind: symbol.kind || 'UNKNOWN',
@@ -148,19 +198,27 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
       lines: symbol.changedLineRanges || []
     })),
     findings: findings.map(finding => ({
+      id: clean(finding.id, 200),
+      ruleId: clean(finding.ruleId, 120),
       title: clean(finding.title, 200),
       severity: clean(finding.severity, 30),
       confidence: CONFIDENCE_WORDING[finding.confidence] || clean(finding.confidence, 40) || 'Unknown',
       description: clean(finding.description, 400),
       recommendation: clean(finding.recommendation, 400),
+      repositoryId: clean(finding.repositoryId, 200),
+      commitHash: finding.commitHash || null,
       filePath: clean(finding.filePath, 300),
       limitation: clean((finding.limitations || [])[0], 300)
     })),
     dependencies: list(codeContext.dependencies, LIMITS.dependencies).map(dep => ({
       sourcePath: clean(dep.sourcePath, 300),
       target: clean(dep.targetPath || dep.packageName || dep.target, 200),
+      packageName: clean(dep.packageName, 200),
+      repositoryId: clean(dep.repositoryId, 200),
+      commitHash: dep.commitHash || null,
       type: dep.resolutionStatus || 'UNKNOWN',
-      importKind: dep.importKind || 'IMPORT'
+      importKind: dep.importKind || 'IMPORT',
+      depth: dep.depth ?? null
     })),
     historicalChanges: list(codeContext.historicalChanges, LIMITS.historicalChanges).map(change => ({
       issueKey: clean(change.issueKey, 60),
@@ -181,9 +239,11 @@ export function serializeCodeIntelligenceForRovo(codeContext, { compact = false 
       dependencyGraphComplete: coverage.dependencyGraphComplete === true,
       truncated: coverage.truncated === true
     },
-    warnings: list(codeContext.warnings, LIMITS.warnings).map(warning => ({
-      message: clean(warning.message || warning.code || 'Code collection warning.', 300)
-    })),
+    warnings: warningRecords,
+    missingInformation: warningRecords,
+    retrievalErrors: warningRecords.filter(warning =>
+      /(?:FAILED|UNAVAILABLE|DENIED|EXPIRED|NOT_FOUND|RATE_LIMITED|BUDGET_EXHAUSTED|TIMEOUT|UNEXPECTED_CONTENT_TYPE|INVALID_PROVIDER_RESPONSE|RESPONSE_TOO_LARGE|UNSAFE_|READ_ONLY_VIOLATION)/.test(warning.code || '')
+    ),
     interpretation: CODE_INTERPRETATION
   };
 }

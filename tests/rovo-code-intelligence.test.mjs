@@ -225,7 +225,7 @@ test('Rovo code action discovers with trusted identity and user associations whe
 });
 
 
-test('Rovo context action passes trusted identity and strips code evidence when disconnected', async () => {
+test('Rovo context action passes trusted identity and tenant-scoped user associations', async () => {
   const snapshot = buildSnapshotWithCode();
   const calls = [];
   const serializedSnapshots = [];
@@ -244,23 +244,58 @@ test('Rovo context action passes trusted identity and strips code evidence when 
       }
     },
     repositoryAssociationRepository: {
-      async list(issueKey) {
-        calls.push({ listFor: issueKey });
+      async list(issueKey, owner) {
+        calls.push({ listFor: issueKey, owner });
         return [{ issueKey, workspace: 'pay', repositorySlug: 'api', selectedRef: 'main' }];
       }
     },
     bitbucketAuthService: {
-      async getConnectionStatus() { return { connected: false, reason: 'DISCONNECTED' }; }
+      async getConnectionStatus() { return { connected: true }; }
     },
-    logger: { log() {}, error() {} }
+    logger: { log() {}, error() {}, warn() {} }
   });
 
   const result = await action(payload(), invocationContext('account-1'));
 
   assert.equal(result.success, true);
   assert.equal(calls[0].listFor, 'CL-1');
+  assert.equal(calls[0].owner.accountId, 'account-1');
+  assert.equal(calls[0].owner.cloudId, CLOUD_ID);
   assert.equal(calls[1].options.identity.accountId, 'account-1');
   assert.equal(calls[1].options.userAssociations.length, 1);
+  // Fresh collection with repositories already proved access.
+  assert.ok(serializedSnapshots[0].context.codeContext);
+});
+
+
+test('Rovo context action strips non-collected code evidence when disconnected', async () => {
+  const snapshot = buildSnapshotWithCode();
+  snapshot.context.codeContext.status = 'authorization_required';
+  snapshot.context.codeContext.repositories = [];
+  const serializedSnapshots = [];
+  const action = createContextAction({
+    authorizationService: authorizationService(),
+    contextDiscoveryService: {
+      async discover() { return structuredClone(snapshot); }
+    },
+    evidenceSerializer: {
+      serialize(value, options) {
+        serializedSnapshots.push(structuredClone(value));
+        return new RovoEvidenceSerializer().serialize(value, options);
+      }
+    },
+    repositoryAssociationRepository: {
+      async list() { return []; }
+    },
+    bitbucketAuthService: {
+      async getConnectionStatus() { return { connected: false, reason: 'DISCONNECTED' }; }
+    },
+    logger: { log() {}, error() {}, warn() {} }
+  });
+
+  const result = await action(payload(), invocationContext('account-1'));
+
+  assert.equal(result.success, true);
   assert.equal(serializedSnapshots[0].context.codeContext, null);
   assert.equal(serializedSnapshots[0].sources.bitbucket.status, 'unavailable');
 });
@@ -326,9 +361,10 @@ test('Rovo code action does not double-revalidate a freshly collected code conte
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.codeIntelligence.status, 'collected');
   assert.equal(result.codeIntelligence.repositories.length, 1);
-  // Collection itself authorized the read; no transient second credential
-  // check strips freshly collected evidence.
-  assert.equal(authCalls, 0);
+  // Collection itself authorized the read; the single status lookup is for
+  // the response metadata and never strips freshly collected evidence.
+  assert.equal(authCalls, 1);
+  assert.equal(result.connectionStatus.connected, true);
 });
 
 
@@ -360,9 +396,115 @@ test('Rovo code action reuses the already-checked snapshot guard result', async 
     const result = await action(payload(), invocationContext('account-1'));
     assert.equal(result.success, true, JSON.stringify(result));
     assert.equal(result.codeIntelligence.status, 'collected');
-    assert.equal(authCalls, 0);
+    // The snapshot guard already revalidated access; the later status call
+    // is metadata only and does not re-check or strip the evidence.
+    assert.equal(authCalls, 1);
+    assert.equal(result.codeIntelligence.repositories.length, 1);
   } finally {
     setSnapshotCodeAccessChecker(null);
+  }
+});
+
+
+test('Rovo change-evidence response contains structured grounded Bitbucket evidence', async () => {
+  const snapshot = buildSnapshotWithCode();
+  const action = createCodeIntelligenceAction({
+    authorizationService: authorizationService(),
+    snapshotRepository: {
+      async getLatest() {
+        return { snapshot, snapshotId: 'snap-1', createdAt: NOW() };
+      }
+    },
+    contextDiscoveryService: { async discover() { throw new Error('should reuse'); } },
+    repositoryAssociationRepository: { async list() { return []; } },
+    bitbucketAuthService: {
+      async getConnectionStatus() {
+        return {
+          connected: true,
+          reason: null,
+          account: { id: 'bb-1', displayName: 'Dana' }
+        };
+      }
+    },
+    logger: { error() {}, log() {}, warn() {} }
+  });
+
+  try {
+    setSnapshotCodeAccessChecker(async () => ({ allowed: true }));
+    const result = await action(payload(), invocationContext('account-1'));
+    assert.equal(result.success, true, JSON.stringify(result));
+
+    const evidence = result.bitbucketEvidence;
+    assert.ok(evidence);
+    assert.equal(evidence.issueKey, 'CL-1');
+    assert.equal(evidence.connectionStatus.connected, true);
+    assert.equal(evidence.connectionStatus.account.displayName, 'Dana');
+    assert.equal(evidence.repositories.length, 1);
+    assert.equal(evidence.repositories[0].fullName, 'pay/api');
+    assert.equal(evidence.pullRequests.length, 1);
+    assert.equal(evidence.pullRequests[0].number, 7);
+    assert.equal(evidence.pullRequests[0].sourceCommit.length > 0, true);
+    assert.equal(evidence.commits.length, 1);
+    assert.equal(evidence.commits[0].hash.length > 0, true);
+    assert.equal(evidence.changedFiles[0].path, 'src/auth.js');
+    assert.ok(evidence.sourceEvidence.files.some(file => file.path === 'src/helper.js'));
+    assert.ok(evidence.symbols.some(symbol => symbol.name === 'loginHandler'));
+    assert.ok(evidence.symbols.some(symbol => symbol.name === 'helper'));
+    assert.ok(evidence.dependencies.some(dep =>
+      dep.target === 'src/helper.js' && dep.type === 'RESOLVED'
+    ));
+    assert.equal(evidence.codeRisks.length, 2);
+    assert.ok(Array.isArray(evidence.missingInformation));
+    assert.ok(Array.isArray(evidence.retrievalErrors));
+    assert.equal(JSON.stringify(result).includes('const secret'), false);
+    assert.equal(JSON.stringify(result).includes('supersecret123'), false);
+  } finally {
+    setSnapshotCodeAccessChecker(null);
+  }
+});
+
+
+test('Rovo change-evidence reports disconnected and no-association failures explicitly', async () => {
+  for (const [reasonCode, sourceStatus, expectedText] of [
+    ['DISCONNECTED', 'unavailable', /disconnected/i],
+    ['NO_REPOSITORY_ASSOCIATION', 'not_integrated', /repository is associated/i],
+    ['RATE_LIMITED', 'failed', /rate-limited/i]
+  ]) {
+    const snapshot = buildSnapshotWithCode({ codeContext: null });
+    snapshot.sources.bitbucket = {
+      status: sourceStatus,
+      retrievedAt: null,
+      provider: 'bitbucket',
+      reasonCode
+    };
+
+    const action = createCodeIntelligenceAction({
+      authorizationService: authorizationService(),
+      snapshotRepository: {
+        async getLatest() {
+          return { snapshot, snapshotId: 'snap-1', createdAt: NOW() };
+        }
+      },
+      contextDiscoveryService: { async discover() { throw new Error('should reuse'); } },
+      repositoryAssociationRepository: { async list() { return []; } },
+      bitbucketAuthService: {
+        async getConnectionStatus() {
+          return {
+            connected: reasonCode !== 'DISCONNECTED',
+            reason: reasonCode === 'DISCONNECTED' ? 'DISCONNECTED' : null
+          };
+        }
+      },
+      logger: { error() {}, log() {}, warn() {} }
+    });
+
+    const result = await action(payload(), invocationContext('account-1'));
+    assert.equal(result.success, true, JSON.stringify(result));
+    assert.equal(result.codeIntelligence.status, sourceStatus);
+    assert.match(result.codeIntelligence.explanation, expectedText);
+    assert.equal(result.bitbucketEvidence.repositories.length, 0);
+    assert.ok(result.bitbucketEvidence.missingInformation.some(item => item.code === reasonCode));
+    assert.ok(result.bitbucketEvidence.retrievalErrors.some(item => item.code === reasonCode));
   }
 });
 

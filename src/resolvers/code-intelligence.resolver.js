@@ -154,11 +154,12 @@ export function createCodeIntelligenceHandlers({
     },
 
     async getRepositoryAssociations(request) {
+      const identity = trustedIdentity(request);
       const issueKey = trustedIssueKey(request);
       if (!associationRepository) {
         return { success: true, issueKey, associations: [] };
       }
-      const associations = await associationRepository.list(issueKey);
+      const associations = await associationRepository.list(issueKey, identity);
       return { success: true, issueKey, associations };
     },
 
@@ -198,7 +199,7 @@ export function createCodeIntelligenceHandlers({
         const association = await associationRepository.save(
           issueKey,
           normalized,
-          { accountId: identity.accountId }
+          identity
         );
         return { success: true, issueKey, association };
       } catch (error) {
@@ -207,6 +208,7 @@ export function createCodeIntelligenceHandlers({
     },
 
     async removeRepositoryAssociation(request) {
+      const identity = trustedIdentity(request);
       const issueKey = trustedIssueKey(request);
       if (!associationRepository) {
         return { success: true, removed: false };
@@ -216,7 +218,7 @@ export function createCodeIntelligenceHandlers({
         const result = await associationRepository.remove(issueKey, {
           workspace: request?.payload?.workspace,
           repositorySlug: request?.payload?.repositorySlug || request?.payload?.repository
-        });
+        }, identity);
         return { success: true, issueKey, ...result };
       } catch (error) {
         return safeFailure(error, 'The repository association could not be removed.');

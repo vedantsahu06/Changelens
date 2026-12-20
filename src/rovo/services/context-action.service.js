@@ -174,19 +174,21 @@ export function createContextAction({
 
 
       // Execute M0 with the trusted principal so repository-scoped code
-      // intelligence is only collected for the acting user.
+      // intelligence is only collected for the acting user. The association
+      // lookup must use the same account/cloud ownership scope as the panel.
+      const identity = resolveRovoIdentity({ authorization, payload, context });
+
       let userAssociations = [];
       if (repositoryAssociationRepository?.list) {
         try {
           userAssociations = await repositoryAssociationRepository.list(
-            authorization.issueKey
+            authorization.issueKey,
+            identity
           );
         } catch {
           userAssociations = [];
         }
       }
-
-      const identity = resolveRovoIdentity({ authorization, payload, context });
 
       let snapshot =
         await contextDiscoveryService.discover(
@@ -195,12 +197,27 @@ export function createContextAction({
           { identity, userAssociations }
         );
 
-      // Fail closed for stored/returned code evidence if the connection was
-      // disconnected after collection.
-      if (snapshot?.context?.codeContext && bitbucketAuthService) {
+      // Fail closed for code evidence that was not freshly collected with
+      // repositories. Fresh successful collection already proved the user's
+      // access; a second transient credential check must not strip it.
+      const codeContext = snapshot?.context?.codeContext;
+      const collectedWithAccess = Boolean(
+        codeContext &&
+        ['collected', 'partial'].includes(codeContext.status) &&
+        Array.isArray(codeContext.repositories) &&
+        codeContext.repositories.length > 0
+      );
+      if (codeContext && bitbucketAuthService && !collectedWithAccess) {
         try {
           const status = await bitbucketAuthService.getConnectionStatus(identity);
           if (!status?.connected) {
+            logger.warn?.(
+              '[ChangeLens:Rovo] Context code evidence hidden because access is not authorized.',
+              JSON.stringify({
+                reason: status?.reason || 'AUTHORIZATION_REQUIRED',
+                identityComplete: Boolean(identity.accountId && identity.cloudId)
+              })
+            );
             snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
               allowed: false,
               reasonCode: status?.reason || 'AUTHORIZATION_REQUIRED'

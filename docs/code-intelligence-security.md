@@ -12,6 +12,12 @@ Intelligence and the limits that remain for live verification.
   repository paths are validated before use.
 - `BitbucketAuthService` requires both a non-empty trimmed `accountId` and
   `cloudId`; it never silently falls back to a shared workspace token.
+- Repository associations are keyed by issue + acting user + cloud tenant;
+  a missing owner fails closed instead of reading an unscoped record.
+- Issue-key discovery only searches repositories accessible to the acting
+  user through the same provider credentials, is bounded by repository,
+  pagination, PR and commit-match limits, and records structured errors
+  instead of fabricating empty results.
 
 ## Provider authentication
 

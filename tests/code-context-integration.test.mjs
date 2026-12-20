@@ -204,6 +204,87 @@ test('Manual repository association collects existing-repository source and cand
 });
 
 
+test('Issue key discovery finds an accessible PR without an explicit association', async () => {
+  const client = fakeClient({
+    workspaces: [{ slug: 'pay' }],
+    workspaceRepositories: [{
+      slug: 'api',
+      full_name: 'pay/api',
+      uuid: '{11111111-1111-1111-1111-111111111111}',
+      mainbranch: { name: 'main' }
+    }],
+    pullRequests: [{
+      id: 7,
+      title: 'PLAT-33571 fix login handler',
+      description: 'Implements PLAT-33571',
+      state: 'OPEN',
+      source: {
+        branch: { name: 'feature/PLAT-33571' },
+        commit: { hash: COMMIT },
+        repository: {
+          uuid: '{11111111-1111-1111-1111-111111111111}',
+          slug: 'api',
+          full_name: 'pay/api'
+        }
+      },
+      destination: {
+        branch: { name: 'main' },
+        commit: { hash: '1234567890abcdef1234567890abcdef12345678' }
+      }
+    }]
+  });
+
+  const service = new CodeContextService({ logger: { info() {} } });
+  const result = await service.collect({
+    issueKey: 'PLAT-33571',
+    jiraContext: { issue: { key: 'PLAT-33571', summary: 'Fix login handler' } },
+    developmentContext: { pullRequests: [] },
+    identity: IDENTITY,
+    client
+  });
+
+  assert.equal(result.source.status, 'collected', JSON.stringify(result.warnings));
+  assert.equal(result.context.repositories.length, 1);
+  assert.equal(result.context.repositories[0].fullName, 'pay/api');
+  assert.equal(result.context.pullRequests.length, 1);
+  assert.equal(result.context.pullRequests[0].pullRequestId, 7);
+  assert.equal(result.context.pullRequests[0].associationType, 'ISSUE_KEY_PR_MATCH');
+  assert.ok(result.context.commits.some(commit => commit.hash === COMMIT));
+  assert.ok(result.context.changedFiles.some(file => file.path === 'src/auth.js'));
+  assert.ok(result.context.sourceFiles.some(file => file.path === 'src/auth.js'));
+  assert.ok(result.context.symbols.some(symbol => symbol.name === 'loginHandler'));
+  assert.ok(result.context.dependencies.some(dep =>
+    dep.targetPath === 'src/helper.js' && dep.resolutionStatus === 'RESOLVED'
+  ));
+  assert.ok(result.context.findings.length > 0);
+  assert.equal(validateCodeContext(result.context).valid, true);
+});
+
+
+test('Expired Bitbucket authorization is reported distinctly and hides code', async () => {
+  const service = new CodeContextService({ logger: { info() {} } });
+  const client = fakeClient();
+  client.getRepository = async () => {
+    throw new BitbucketClientError('AUTHORIZATION_EXPIRED', 'provider secret');
+  };
+
+  const result = await service.collect({
+    issueKey: 'CL-1',
+    jiraContext: { issue: { key: 'CL-1', summary: 'auth' } },
+    developmentContext: developmentContext(),
+    identity: IDENTITY,
+    client
+  });
+
+  assert.equal(result.source.status, 'unavailable');
+  assert.equal(result.source.reasonCode, 'AUTHORIZATION_EXPIRED');
+  assert.equal(result.context.status, 'authorization_required');
+  assert.equal(result.warnings.some(warning => warning.code === 'AUTHORIZATION_EXPIRED'), true);
+  assert.equal(result.context.repositories.length, 0);
+  assert.doesNotMatch(JSON.stringify(result), /provider secret/);
+});
+
+
 test('Dependencies stay grouped per repository and commit', async () => {
   const repoA = 'aaa1111111111111111111111111111111111111';
   const repoB = 'bbb2222222222222222222222222222222222222';

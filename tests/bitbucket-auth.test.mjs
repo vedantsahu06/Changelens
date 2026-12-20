@@ -76,7 +76,8 @@ test('Status and authorization never return or store OAuth tokens', async () => 
 
   const authorized = await service.authorize(IDENTITY);
   assert.equal(authorized.connected, true);
-  assert.equal(fakeProvider.calls.includes('requestCredentials'), true);
+  // Already authorized above: re-authorizing must not restart consent.
+  assert.equal(fakeProvider.calls.includes('requestCredentials'), false);
 
   const storedText = JSON.stringify([...storage.data.entries()]);
   assert.doesNotMatch(storedText, /access_token|refresh_token|supersecret/);
@@ -86,10 +87,15 @@ test('Status and authorization never return or store OAuth tokens', async () => 
 test('Consent control exception from requestCredentials propagates to Forge', async () => {
   const needsAuthentication = Object.assign(
     new Error('Authentication Required'),
-    { code: 'NEEDS_AUTHENTICATION_ERR' }
+    {
+      name: 'NEEDS_AUTHENTICATION_ERR',
+      code: 'NEEDS_AUTHENTICATION_ERR',
+      options: { isExpectedError: true }
+    }
   );
   const service = new BitbucketAuthService({
     providerFactory: () => provider({
+      connected: false,
       async requestCredentials() { throw needsAuthentication; }
     })
   });
@@ -98,6 +104,32 @@ test('Consent control exception from requestCredentials propagates to Forge', as
     () => service.authorize(IDENTITY),
     error => error === needsAuthentication
   );
+});
+
+
+test('Reconnect clears the local suppression marker when Forge credentials still exist', async () => {
+  const storage = memoryStorage();
+  const fakeProvider = provider({
+    connected: true,
+    async getAccount() {
+      return { id: 'bb-account', displayName: 'Dana' };
+    },
+    async requestCredentials() {
+      throw new Error('requestCredentials must not run while connected');
+    }
+  });
+  const service = new BitbucketAuthService({
+    storage,
+    providerFactory: () => fakeProvider
+  });
+
+  await service.disconnect(IDENTITY);
+  assert.equal((await service.getConnectionStatus(IDENTITY)).reason, 'DISCONNECTED');
+
+  const reconnected = await service.authorize(IDENTITY);
+  assert.equal(reconnected.connected, true);
+  assert.equal(reconnected.account.displayName, 'Dana');
+  assert.equal(storage.data.size, 0);
 });
 
 

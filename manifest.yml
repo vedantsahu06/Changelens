@@ -27,6 +27,12 @@ modules:
         auth:
           - bitbucket
 
+    - key: rovo-code-evidence
+      handler: index.getBitbucketChangeEvidenceForRovo
+      providers:
+        auth:
+          - bitbucket
+
     - key: rovo-memory-handler
       handler: index.analyzeIncidentMemoryForRovo
       providers:
@@ -103,6 +109,7 @@ modules:
         - What Bitbucket code changed and what code risks does it introduce?
       actions:
         - discover-engineering-context
+        - get-bitbucket-change-evidence
         - analyze-code-intelligence
         - analyze-blast-radius
         - analyze-incident-memory
@@ -147,21 +154,37 @@ modules:
           required: true
           description: The Jira issue key to analyze, such as CL-1.
 
-    - key: analyze-code-intelligence
-      name: Analyze Bitbucket code intelligence
-      function: rovo-code-handler
+    - key: get-bitbucket-change-evidence
+      name: Get Bitbucket change evidence
+      function: rovo-code-evidence
       actionVerb: GET
       description: >
-        Read-only Bitbucket code intelligence for a Jira issue (ChangeLens
-        M0): repositories, pull requests, changed files, AST symbols,
-        local dependencies, code risks, historical comparison and coverage.
-        Never executes code or modifies Bitbucket.
+        Use for Bitbucket code questions: changed files, functions/symbols,
+        commits, PRs, dependencies, code risks. Returns issue key,
+        connection status, repos, PR/commit refs, source/symbols, deps,
+        risks, missing info and errors. Read-only.
       inputs:
         issueKey:
           title: Jira Issue Key
           type: string
           required: true
-          description: The Jira issue key to analyze, such as CL-1.
+          description: The Jira issue key to analyze, such as PLAT-33571.
+
+    - key: analyze-code-intelligence
+      name: Analyze Bitbucket code intelligence
+      function: rovo-code-handler
+      actionVerb: GET
+      description: >
+        Read-only Bitbucket code intelligence for a Jira issue (M0):
+        repositories, PRs, commits, changed files, AST symbols, local
+        dependencies, code risks, historical comparison and coverage.
+        Compatible alias for get-bitbucket-change-evidence.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to analyze, such as PLAT-33571.
 
     - key: analyze-incident-memory
       name: Analyze incident memory

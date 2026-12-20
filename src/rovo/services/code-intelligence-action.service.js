@@ -13,7 +13,8 @@ import {
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
 import {
-  serializeCodeIntelligenceForRovo
+  serializeCodeIntelligenceForRovo,
+  CODE_INTERPRETATION
 } from './code-intelligence-serializer.service.js';
 import {
   sanitizeSnapshotForCodeAccess
@@ -38,6 +39,7 @@ const REASON_TEXT = Object.freeze({
   REQUEST_BUDGET_EXHAUSTED: 'The bounded Bitbucket request budget was exhausted before all code could be inspected.',
   PROVIDER_TIMEOUT: 'Bitbucket did not respond within the configured timeout.',
   SOURCE_COLLECTION_FAILED: 'Repository source code could not be fully retrieved.',
+  REPOSITORY_DISCOVERY_FAILED: 'Accessible Bitbucket repositories could not be discovered.',
   NO_CONTEXT_SNAPSHOT: 'No context snapshot is available for this issue yet.'
 });
 
@@ -86,11 +88,14 @@ export function createCodeIntelligenceAction({
         return failure(authorization.code, authorization.message);
       }
 
+      const identity = resolveRovoIdentity({ authorization, payload, context });
+
       let userAssociations = [];
       if (repositoryAssociationRepository?.list) {
         try {
           userAssociations = await repositoryAssociationRepository.list(
-            authorization.issueKey
+            authorization.issueKey,
+            identity
           );
         } catch {
           userAssociations = [];
@@ -142,8 +147,6 @@ export function createCodeIntelligenceAction({
         snapshot?.context?.codeContext &&
         !resolved.codeAccessChecked
       ) {
-        const identity = resolveRovoIdentity({ authorization, payload, context });
-
         try {
           const status = await bitbucketAuthService.getConnectionStatus(identity);
           if (!status?.connected) {
@@ -175,32 +178,123 @@ export function createCodeIntelligenceAction({
         reasonCode: 'NOT_CONFIGURED'
       };
 
+      const explanation = explanationFor(source)
+        || 'No authorized Bitbucket code context is available for this issue.';
+
       const codeIntelligence = codeContext
         ? serializeCodeIntelligenceForRovo(codeContext, { compact: false })
         : {
             provider: 'bitbucket',
             readOnly: true,
             status: source.status || 'not_integrated',
-            explanation: explanationFor(source)
-              || 'No authorized Bitbucket code context is available for this issue.',
+            explanation,
+            summary: {
+              repositories: 0,
+              pullRequests: 0,
+              commits: 0,
+              changedFiles: 0,
+              sourceFiles: 0,
+              symbolsExtracted: 0,
+              changedSymbols: 0,
+              findings: 0,
+              dependenciesResolved: 0,
+              dependencyGraphComplete: false,
+              truncated: false
+            },
             repositories: [],
             pullRequests: [],
+            commits: [],
             changedFiles: [],
+            sourceFiles: [],
+            symbols: [],
             changedSymbols: [],
             findings: [],
             dependencies: [],
             historicalChanges: [],
             coverage: null,
-            warnings: [],
-            interpretation: []
+            warnings: source?.reasonCode
+              ? [{ code: source.reasonCode, message: explanation }]
+              : [],
+            missingInformation: source?.reasonCode
+              ? [{ code: source.reasonCode, message: explanation }]
+              : [],
+            retrievalErrors: source?.reasonCode
+              ? [{ code: source.reasonCode, message: explanation }]
+              : [],
+            interpretation: CODE_INTERPRETATION
           };
+
+      // Actual Forge credential state / provider account for the acting user.
+      // This metadata call never grants or strips evidence by itself; stored
+      // evidence revalidation already ran in the snapshot access guard.
+      let connectionStatus;
+      if (bitbucketAuthService?.getConnectionStatus) {
+        try {
+          const status = await bitbucketAuthService.getConnectionStatus(identity);
+          connectionStatus = {
+            provider: 'bitbucket',
+            connected: Boolean(status?.connected),
+            reason: status?.reason || null,
+            account: status?.account || null,
+            source: 'forge-external-auth'
+          };
+        } catch (error) {
+          connectionStatus = {
+            provider: 'bitbucket',
+            connected: false,
+            reason: error?.code || 'CONNECTION_CHECK_FAILED',
+            account: null,
+            source: 'forge-external-auth'
+          };
+        }
+      } else {
+        connectionStatus = {
+          provider: 'bitbucket',
+          connected: Boolean(codeContext && (codeContext.repositories || []).length > 0),
+          reason: codeContext ? null : (source?.reasonCode || 'AUTHORIZATION_REQUIRED'),
+          account: null,
+          source: 'code-context'
+        };
+      }
+
+      const missingInformation = codeIntelligence.missingInformation ||
+        codeIntelligence.warnings || [];
+      const retrievalErrors = codeIntelligence.retrievalErrors || [];
+
+      // Structured, grounded evidence block consumed by the dedicated
+      // get-bitbucket-change-evidence Rovo action (and kept alongside the
+      // existing analyze-code-intelligence payload for compatibility).
+      const bitbucketEvidence = {
+        issueKey: authorization.issueKey,
+        connectionStatus,
+        repositories: codeIntelligence.repositories,
+        pullRequests: codeIntelligence.pullRequests,
+        commits: codeIntelligence.commits || [],
+        changedFiles: codeIntelligence.changedFiles,
+        sourceEvidence: {
+          files: codeIntelligence.sourceFiles || [],
+          symbols: codeIntelligence.symbols || [],
+          changedSymbols: codeIntelligence.changedSymbols,
+          basis: 'Bitbucket repository metadata, changed files, AST symbols and deterministic code-risk evidence; raw source content is not returned.'
+        },
+        symbols: codeIntelligence.symbols || [],
+        changedSymbols: codeIntelligence.changedSymbols,
+        dependencies: codeIntelligence.dependencies,
+        codeRisks: codeIntelligence.findings,
+        missingInformation,
+        retrievalErrors,
+        coverage: codeIntelligence.coverage,
+        warnings: codeIntelligence.warnings
+      };
 
       const result = {
         success: true,
         module: 'M0',
         status: codeContext?.status || source.status || 'not_integrated',
         issueKey: authorization.issueKey,
+        connectionStatus,
         codeIntelligence,
+        bitbucketEvidence,
         execution: {
           durationMs: Date.now() - startedAt,
           completedAt: new Date().toISOString(),

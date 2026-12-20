@@ -26,6 +26,49 @@ function validationError(message) {
 }
 
 
+/**
+ * Forge's external auth `requestCredentials()` intentionally interrupts the
+ * resolver invocation by throwing a NeedsAuthenticationError named
+ * `NEEDS_AUTHENTICATION_ERR` with `isExpectedError: true`. The platform uses
+ * that control exception to launch the OAuth consent screen. It is not a
+ * failure, so the panel must not display an authorization error for it.
+ *
+ * Only this exact platform control error is treated as an expected
+ * interruption; real OAuth/provider failures continue to surface normally.
+ */
+export function isExpectedBitbucketAuthorizationInterruption(error) {
+  if (!error) return false;
+
+  const candidates = [
+    error,
+    error.cause,
+    error.error,
+    error.data
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const names = [
+      candidate.name,
+      candidate.code,
+      candidate.type,
+      candidate.errorCode
+    ].filter(value => typeof value === 'string');
+
+    if (names.includes('NEEDS_AUTHENTICATION_ERR')) return true;
+    if (candidate.options?.isExpectedError === true || candidate.isExpectedError === true) {
+      return true;
+    }
+  }
+
+  // Some bridge serializations flatten Forge platform errors into a string
+  // message. Match only the explicit platform error identifier.
+  const flattened = [error.message, error.stack]
+    .filter(value => typeof value === 'string')
+    .join(' ');
+  return /\bNEEDS_AUTHENTICATION_ERR\b/.test(flattened);
+}
+
+
 export async function getBitbucketConnection() {
   try {
     return await invoke('getBitbucketConnection');
@@ -39,6 +82,18 @@ export async function authorizeBitbucket() {
   try {
     return await invoke('authorizeBitbucket');
   } catch (error) {
+    if (isExpectedBitbucketAuthorizationInterruption(error)) {
+      // The OAuth consent flow was started by Forge. Return a neutral
+      // pending state instead of an error; the hook reloads real status from
+      // Forge after the flow/refresh.
+      return {
+        success: true,
+        provider: 'bitbucket',
+        connected: false,
+        pendingAuthorization: true,
+        reason: 'AUTHORIZATION_PENDING'
+      };
+    }
     throw safeError(error, 'Unable to start Bitbucket authorization.');
   }
 }

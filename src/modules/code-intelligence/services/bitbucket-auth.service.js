@@ -200,15 +200,39 @@ export class BitbucketAuthService {
     const safeIdentity = normalizeIdentity(identity);
     const { provider } = await this.getProvider(safeIdentity);
 
+    // Reconnecting after ChangeLens disconnect must work even though Forge
+    // still holds the provider credential (the runtime has no delete API).
+    // Check the real provider state before requesting consent again.
+    let alreadyConnected = false;
+    try {
+      alreadyConnected = Boolean(await provider.hasCredentials());
+    } catch {
+      alreadyConnected = false;
+    }
+
+    if (alreadyConnected) {
+      await this.clearDisconnected(safeIdentity);
+      return this.getConnectionStatus(safeIdentity);
+    }
+
     if (await this.isLocallyDisconnected(safeIdentity)) {
       await this.clearDisconnected(safeIdentity);
     }
 
     // requestCredentials throws Forge's NeedsAuthenticationError, which the
-    // platform intercepts to run the OAuth consent flow. It must be allowed
-    // to propagate instead of being swallowed as a generic failure.
+    // platform intercepts to run the OAuth consent flow and stops this
+    // invocation. It must propagate to Forge (and be handled as expected in
+    // the panel) instead of being swallowed as a generic failure.
     if (typeof provider.requestCredentials === 'function') {
-      await provider.requestCredentials();
+      const outcome = await provider.requestCredentials();
+      if (outcome === false) {
+        return {
+          provider: 'bitbucket',
+          connected: false,
+          pendingAuthorization: true,
+          reason: 'AUTHORIZATION_PENDING'
+        };
+      }
     }
 
     try {
@@ -217,6 +241,7 @@ export class BitbucketAuthService {
         return {
           provider: 'bitbucket',
           connected: false,
+          pendingAuthorization: true,
           reason: 'AUTHORIZATION_REQUIRED'
         };
       }

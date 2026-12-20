@@ -8,6 +8,7 @@ export { BitbucketClient, BitbucketClientError, BitbucketWriteOperationError } f
 export { BitbucketAuthService, BitbucketAuthError, BITBUCKET_PROVIDER_KEY, BITBUCKET_REMOTE_KEY } from './services/bitbucket-auth.service.js';
 export { RepositoryResolutionService, parseBitbucketPullRequestUrl, normalizeUserRepositoryAssociation } from './services/repository-resolution.service.js';
 export { PullRequestService, normalizeRepositoryRecord } from './services/pull-request.service.js';
+export { IssueEvidenceDiscoveryService, matchesIssueKey } from './services/issue-evidence-discovery.service.js';
 export { SourceCollectorService } from './services/source-collector.service.js';
 export { parseUnifiedDiff } from './services/diff-parser.service.js';
 export { SymbolExtractionService } from './services/symbol-extraction.service.js';

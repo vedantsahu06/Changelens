@@ -81,6 +81,13 @@ export function useBitbucketConnection({ enabled = true } = {}) {
     try {
       const result = await authorizeBitbucket();
       if (!mounted.current) return result;
+      if (result?.pendingAuthorization === true) {
+        // Forge launched the external OAuth consent flow. Do not show an
+        // error and do not trust a stale local flag: reload the authoritative
+        // provider status when the hook can.
+        await reload();
+        return result;
+      }
       if (result?.success === false) {
         setError(result?.error?.message || 'Unable to connect Bitbucket.');
         return result;

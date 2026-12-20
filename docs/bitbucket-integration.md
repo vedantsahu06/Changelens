@@ -51,11 +51,12 @@ apps. Residual stored code evidence is hidden through revalidation hooks
     `display_name` and `links.avatar.href`
 - External fetch backend permissions reference only the two remotes (no
   wildcard domains).
-- The resolver function and Rovo functions declare
+- The resolver function and Rovo functions (including
+  `rovo-code-evidence`) declare
   `providers.auth: [bitbucket]`.
-- `clientId` is a placeholder:
-  `REPLACE_WITH_BITBUCKET_OAUTH_CLIENT_ID`. Replace it with the Bitbucket
-  OAuth consumer key before deployment.
+- `clientId` contains the Bitbucket OAuth consumer key for this app; the
+  matching client secret is configured per environment with
+  `forge providers configure bitbucket` and is never stored in the manifest.
 
 ## One-time setup (not executed in this repository task)
 
@@ -93,23 +94,51 @@ honest verification status.
 1. The Jira issue panel or Rovo action invokes context discovery with the
    trusted Forge invocation context (`accountId`, `cloudId`, issue key).
 2. M0 resolves Bitbucket pull requests from the Jira development context
-   and optional user-configured repository associations stored in KVS.
-3. `BitbucketAuthService` verifies credentials and creates a read-only
+   and user-configured repository associations stored in KVS. Associations
+   are scoped by Jira issue + acting Atlassian account + cloud tenant.
+3. When no explicit PR/repository link exists (or in addition to a manual
+   repository association), `IssueEvidenceDiscoveryService` searches
+   accessible Workspaces/repositories and matches the exact issue key in PR
+   titles, descriptions, branches, branch names and commit messages. Manual
+   associations remain the explicit fallback.
+4. `BitbucketAuthService` verifies credentials and creates a read-only
    `BitbucketClient` through the Forge provider transport.
-4. The client reads repository, pull request, commit, diff, diffstat and
-   selected source files through allow-listed
+5. The client reads repository, pull request, commit, diff, diffstat,
+   branch/commit search and selected source files through allow-listed
    `https://api.bitbucket.org/2.0/...` endpoints.
-5. The diff parser, Babel AST extractor, dependency analyzer, deterministic
+6. The diff parser, Babel AST extractor, dependency analyzer, deterministic
    risk rules and historical comparator produce bounded metadata and
    evidence references stored in `context.codeContext`.
-6. Downloads are never executed; source files stay in memory and only
+7. Downloads are never executed; source files stay in memory and only
    bounded, redacted metadata/diff snippets are stored in the snapshot.
+8. Rovo exposes `get-bitbucket-change-evidence` (preferred) and
+   `analyze-code-intelligence` (compatible alias). Both return connection
+   status, repositories, PR/commit references, changed files, source/symbol
+   evidence, local dependencies, code risks, missing information and
+   retrieval errors from the same snapshot pipeline.
+
+### Authorization interruption handling
+
+Forge's `requestCredentials()` intentionally throws
+`NeedsAuthenticationError` (`NEEDS_AUTHENTICATION_ERR`,
+`isExpectedError: true`) to launch the OAuth consent flow and stop the
+current function invocation. `BitbucketAuthService.authorize()` propagates
+that exception; the Custom UI `authorizeBitbucket` wrapper recognizes only
+that platform error and returns a neutral `pendingAuthorization` state instead
+of displaying `Unable to start Bitbucket authorization.`. Real OAuth/provider
+failures still surface as safe errors. If Forge credentials already exist,
+`authorize()` clears only the local ChangeLens disconnect marker and does not
+restart consent.
 
 ## API coverage (read-only GET only)
 
 | Capability | Endpoint shape | Method | Use |
 | --- | --- | --- | --- |
+| Authenticated user | `/2.0/user` | GET | Verify current authenticated Bitbucket account/API connectivity |
+| Accessible workspaces | `/2.0/user/workspaces` | GET | Bounded automatic repository discovery when no association exists |
+| Workspace repositories | `/2.0/repositories/{workspace}` | GET | List accessible repositories for issue-key discovery |
 | Repository metadata | `/2.0/repositories/{workspace}/{repo}` | GET | Authorize/identify repository, default branch |
+| Pull requests list | `/2.0/repositories/{workspace}/{repo}/pullrequests` | GET | Search PR titles/descriptions/branches across PR states |
 | Pull request | `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}` | GET | PR metadata, source/destination commits and fork repository |
 | PR commits | `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}/commits` | GET | Commit summaries |
 | PR diff | `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}/diff` | GET | Bounded unified diff parsing |
@@ -117,6 +146,8 @@ honest verification status.
 | PR statuses | `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}/statuses` | GET | Available to the client; not required for core context |
 | Commit | `/2.0/repositories/{workspace}/{repo}/commit/{hash}` | GET | Immutable commit metadata |
 | Branch | `/2.0/repositories/{workspace}/{repo}/refs/branches/{branch}` | GET | Resolve manual branch association to commit |
+| Branch search | `/2.0/repositories/{workspace}/{repo}/refs/branches?q=...` | GET | Find branches naming the Jira issue key |
+| Commit search | `/2.0/repositories/{workspace}/{repo}/commits?include=...` | GET | Bounded commit messages matched against the issue key |
 | Source file | `/2.0/repositories/{workspace}/{repo}/src/{commit}/{path}` | GET | Bounded changed/imported source retrieval |
 | Repository directory | `/2.0/repositories/{workspace}/{repo}/src/{commit}/{dir}` | GET | Bounded manual-association repository inspection |
 | File history | `/2.0/repositories/{workspace}/{repo}/filehistory/{commit}/{path}` | GET | Available to the client; bounded pagination |
@@ -130,6 +161,15 @@ Security constraints on every request:
   response size and content type are bounded (`config/code-intelligence.config.js`).
 - 401/403/404 are not retried; 429/5xx/timeouts use bounded shared
   resilience.
+
+## Multi-user authorization model
+
+ChangeLens uses **individual engineer authorization**: Forge external
+authentication runs as the invoking Jira user (`api.asUser().withProvider`).
+One engineer's Bitbucket grant is never used for another user. Repository
+associations are stored under a hash of `(issueKey, accountId, cloudId)`, and
+snapshots/provider status are user scoped. Disconnect markers are scoped by
+`(accountId, cloudId, installationId)`.
 
 ## Disconnect and revocation behavior
 

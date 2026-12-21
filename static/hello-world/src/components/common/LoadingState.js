@@ -11,9 +11,22 @@ export default function LoadingState() {
     >
 
       <div
-        className="cl-loading-spinner"
+        className="cl-skeleton"
         aria-hidden="true"
-      />
+      >
+
+        <span className="cl-skeleton-line cl-skeleton-line--title" />
+        <span className="cl-skeleton-line" />
+        <span className="cl-skeleton-line cl-skeleton-line--short" />
+
+        <div className="cl-skeleton-cards">
+          <span className="cl-skeleton-card" />
+          <span className="cl-skeleton-card" />
+          <span className="cl-skeleton-card" />
+          <span className="cl-skeleton-card" />
+        </div>
+
+      </div>
 
       <h3>Discovering engineering context</h3>
 
@@ -25,4 +38,5 @@ export default function LoadingState() {
     </div>
 
   );
+
 }

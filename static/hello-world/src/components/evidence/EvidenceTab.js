@@ -158,7 +158,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge) {
+export function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge) {
 
   const context = snapshot?.context || {};
 

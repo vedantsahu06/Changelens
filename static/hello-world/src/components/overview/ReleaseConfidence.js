@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 
 // Pill styles reuse the Overview severity pills.
@@ -24,6 +24,35 @@ export default function ReleaseConfidence({
   onExplore,
   onOpenAssessment
 }) {
+
+  const [displayScore, setDisplayScore] = useState(0);
+
+  useEffect(() => {
+    if (!model || model.status !== 'ready') return undefined;
+
+    const target = Math.max(0, Math.min(100, model.score));
+    const reduceMotion = window.matchMedia
+      ?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduceMotion) {
+      setDisplayScore(target);
+      return undefined;
+    }
+
+    let frame;
+    const start = performance.now();
+    const duration = 650;
+
+    setDisplayScore(0);
+    frame = requestAnimationFrame(function tick(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayScore(Math.round(eased * target));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [model?.status, model?.score]);
 
   if (!model) return null;
 
@@ -70,7 +99,7 @@ export default function ReleaseConfidence({
               title={model.scoreMeaning}
             >
 
-              <strong>{model.score}</strong>
+              <strong>{displayScore}</strong>
 
               <span>/ 100 readiness</span>
 

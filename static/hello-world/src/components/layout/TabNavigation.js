@@ -21,7 +21,8 @@ const TABS = [
 
 export default function TabNavigation({
   activeTab,
-  onTabChange
+  onTabChange,
+  counts = {}
 }) {
 
   function handleKeyDown(event, index) {
@@ -97,6 +98,12 @@ export default function TabNavigation({
         >
 
           {tab.label}
+
+          {counts[tab.id] > 0 && (
+            <span className="cl-tab-badge">
+              {counts[tab.id] > 99 ? '99+' : counts[tab.id]}
+            </span>
+          )}
 
         </button>
 

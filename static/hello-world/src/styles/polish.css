@@ -137,7 +137,7 @@
 
 .cl-brand-subtitle {
   margin-top: 2px;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.88);
   font-size: 12px;
   font-weight: 450;
   max-height: 30px;
@@ -934,7 +934,15 @@
   border: 1px solid rgba(9, 30, 66, 0.35);
   border-radius: 14px;
   color: #ffffff;
-  background: linear-gradient(135deg, #091e42 0%, #0c3b7a 60%, #0c56d0 130%);
+  /* Same translucent left→right blue as the header. */
+  background:
+    linear-gradient(
+      102deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      rgba(255, 255, 255, 0.03) 34%,
+      rgba(255, 255, 255, 0) 60%
+    ),
+    linear-gradient(100deg, #1a7ad2 0%, #1469c8 42%, #0d50a3 72%, #0a3c7e 100%);
   box-shadow: var(--cl-new-shadow-md);
 }
 

@@ -275,53 +275,103 @@ export function createCodeIntelligenceAction({
         };
       }
 
-      const missingInformation = codeIntelligence.missingInformation ||
-        codeIntelligence.warnings || [];
-      const retrievalErrors = codeIntelligence.retrievalErrors || [];
+      const buildResult = (currentCodeIntelligence, { responseCompacted = false } = {}) => {
+        const missingInformation = currentCodeIntelligence.missingInformation ||
+          currentCodeIntelligence.warnings || [];
+        const retrievalErrors = currentCodeIntelligence.retrievalErrors || [];
 
-      // Structured, grounded evidence block consumed by the dedicated
-      // get-bitbucket-change-evidence Rovo action (and kept alongside the
-      // existing analyze-code-intelligence payload for compatibility).
-      const bitbucketEvidence = {
-        issueKey: authorization.issueKey,
-        connectionStatus,
-        repositories: codeIntelligence.repositories,
-        pullRequests: codeIntelligence.pullRequests,
-        commits: codeIntelligence.commits || [],
-        changedFiles: codeIntelligence.changedFiles,
-        sourceEvidence: {
-          files: codeIntelligence.sourceFiles || [],
-          symbols: codeIntelligence.symbols || [],
-          changedSymbols: codeIntelligence.changedSymbols,
-          basis: 'Bitbucket repository metadata, changed files, AST symbols and deterministic code-risk evidence; raw source content is not returned.'
+        // Structured, grounded evidence block consumed by the dedicated
+        // get-bitbucket-change-evidence Rovo action (and kept alongside the
+        // existing analyze-code-intelligence payload for compatibility).
+        const bitbucketEvidence = {
+          issueKey: authorization.issueKey,
+          connectionStatus,
+          repositories: currentCodeIntelligence.repositories,
+          pullRequests: currentCodeIntelligence.pullRequests,
+          commits: currentCodeIntelligence.commits || [],
+          changedFiles: currentCodeIntelligence.changedFiles,
+          sourceEvidence: {
+            files: currentCodeIntelligence.sourceFiles || [],
+            symbols: currentCodeIntelligence.symbols || [],
+            changedSymbols: currentCodeIntelligence.changedSymbols,
+            basis: 'Bitbucket repository metadata, changed files, AST symbols and deterministic code-risk evidence; raw source content is not returned.'
+          },
+          symbols: currentCodeIntelligence.symbols || [],
+          changedSymbols: currentCodeIntelligence.changedSymbols,
+          dependencies: currentCodeIntelligence.dependencies,
+          codeRisks: currentCodeIntelligence.findings,
+          missingInformation,
+          retrievalErrors,
+          coverage: currentCodeIntelligence.coverage,
+          warnings: currentCodeIntelligence.warnings
+        };
+
+        return {
+          success: true,
+          module: 'M0',
+          status: codeContext?.status || source.status || 'not_integrated',
+          issueKey: authorization.issueKey,
+          connectionStatus,
+          codeIntelligence: currentCodeIntelligence,
+          bitbucketEvidence,
+          execution: {
+            durationMs: Date.now() - startedAt,
+            completedAt: new Date().toISOString(),
+            contextMode: resolved.contextMode,
+            contextCollectedAt: resolved.snapshotCreatedAt,
+            ...(responseCompacted ? { responseCompacted: true } : {})
+          }
+        };
+      };
+
+      const compactCodeIntelligence = (current, caps) => ({
+        ...current,
+        summary: {
+          ...current.summary,
+          responseCompacted: true
         },
-        symbols: codeIntelligence.symbols || [],
-        changedSymbols: codeIntelligence.changedSymbols,
-        dependencies: codeIntelligence.dependencies,
-        codeRisks: codeIntelligence.findings,
-        missingInformation,
-        retrievalErrors,
-        coverage: codeIntelligence.coverage,
-        warnings: codeIntelligence.warnings
-      };
+        repositories: (current.repositories || []).slice(0, caps.repositories),
+        pullRequests: (current.pullRequests || []).slice(0, caps.pullRequests),
+        commits: (current.commits || []).slice(0, caps.commits),
+        changedFiles: (current.changedFiles || []).slice(0, caps.changedFiles),
+        sourceFiles: (current.sourceFiles || []).slice(0, caps.sourceFiles),
+        symbols: (current.symbols || []).slice(0, caps.symbols),
+        changedSymbols: (current.changedSymbols || []).slice(0, caps.changedSymbols),
+        findings: (current.findings || []).slice(0, caps.findings),
+        dependencies: (current.dependencies || []).slice(0, caps.dependencies),
+        historicalChanges: (current.historicalChanges || []).slice(0, caps.historicalChanges),
+        warnings: (current.warnings || []).slice(0, caps.warnings),
+        missingInformation: (current.missingInformation || []).slice(0, caps.warnings),
+        retrievalErrors: (current.retrievalErrors || []).slice(0, caps.warnings)
+      });
 
-      const result = {
-        success: true,
-        module: 'M0',
-        status: codeContext?.status || source.status || 'not_integrated',
-        issueKey: authorization.issueKey,
-        connectionStatus,
-        codeIntelligence,
-        bitbucketEvidence,
-        execution: {
-          durationMs: Date.now() - startedAt,
-          completedAt: new Date().toISOString(),
-          contextMode: resolved.contextMode,
-          contextCollectedAt: resolved.snapshotCreatedAt
+      let result = buildResult(codeIntelligence);
+      let responseBytes = Buffer.byteLength(JSON.stringify(result), 'utf8');
+
+      // Instead of discarding an otherwise valid analysis when a large
+      // repository exceeds the response budget, progressively trim list
+      // sections (both payload views stay consistent) until it fits.
+      if (responseBytes > maxResponseBytes) {
+        const compactionLevels = [
+          { repositories: 3, pullRequests: 3, commits: 10, changedFiles: 15, sourceFiles: 15, symbols: 20, changedSymbols: 20, findings: 10, dependencies: 10, historicalChanges: 3, warnings: 8 },
+          { repositories: 2, pullRequests: 2, commits: 5, changedFiles: 8, sourceFiles: 8, symbols: 10, changedSymbols: 10, findings: 5, dependencies: 5, historicalChanges: 2, warnings: 5 },
+          { repositories: 1, pullRequests: 1, commits: 3, changedFiles: 4, sourceFiles: 4, symbols: 5, changedSymbols: 5, findings: 3, dependencies: 3, historicalChanges: 1, warnings: 3 },
+          { repositories: 1, pullRequests: 1, commits: 1, changedFiles: 2, sourceFiles: 2, symbols: 2, changedSymbols: 2, findings: 1, dependencies: 1, historicalChanges: 0, warnings: 1 }
+        ];
+
+        for (const caps of compactionLevels) {
+          const candidate = buildResult(
+            compactCodeIntelligence(codeIntelligence, caps),
+            { responseCompacted: true }
+          );
+          const candidateBytes = Buffer.byteLength(JSON.stringify(candidate), 'utf8');
+          if (candidateBytes <= maxResponseBytes) {
+            result = candidate;
+            responseBytes = candidateBytes;
+            break;
+          }
         }
-      };
-
-      const responseBytes = Buffer.byteLength(JSON.stringify(result), 'utf8');
+      }
 
       if (responseBytes > maxResponseBytes) {
         return failure(

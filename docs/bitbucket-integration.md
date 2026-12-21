@@ -117,6 +117,19 @@ honest verification status.
    evidence, local dependencies, code risks, missing information and
    retrieval errors from the same snapshot pipeline.
 
+### Rovo invocation compatibility and panel snapshot reuse
+
+Forge can hide a user's external-auth grant in a Rovo action invocation
+(`hasCredentials()` returns false) even though the Jira issue-panel resolver
+sees the same grant. Rovo code/context actions therefore reuse a recent
+panel-collected snapshot for the same account and issue (up to 60 minutes)
+when the provider is not directly visible, and report the source as
+`recent-panel-snapshot`. Explicit ChangeLens Disconnect still fails closed.
+The panel itself returns a fresh persisted snapshot (up to 5 minutes old) on
+initial load instead of repeating full M0 discovery; the Refresh button
+always forces a new discovery. Oversized Rovo code-evidence responses are
+compactly trimmed instead of failing outright.
+
 ### Authorization interruption handling
 
 Forge's `requestCredentials()` intentionally throws

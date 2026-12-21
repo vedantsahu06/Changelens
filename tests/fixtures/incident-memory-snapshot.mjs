@@ -283,7 +283,7 @@ export function createSnapshot(overrides = {}) {
       ]
     },
 
-    validation: { status: 'valid' },
+    validation: { status: 'valid', graphIntegrity: 'passed' },
 
     warnings: []
   };

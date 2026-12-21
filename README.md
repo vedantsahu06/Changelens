@@ -99,11 +99,11 @@ read-only `read:cmdb-schema:jira` scope, so existing installations need
 ## Bitbucket Code Intelligence setup
 
 The manifest declares a Forge external OAuth provider `bitbucket` with the
-minimum scopes `repository` and `pullrequest`. Replace the placeholder
-`clientId` in `manifest.yml` with a Bitbucket OAuth consumer key whose
-callback is `https://id.atlassian.com/outboundAuth/finish`, configure the
-client secret, then deploy to an authorized environment (adding external auth
-triggers a Forge major-version approval):
+minimum scopes `repository` and `pullrequest`. `manifest.yml` carries the
+Bitbucket OAuth consumer key as `clientId`; the consumer callback must be
+`https://id.atlassian.com/outboundAuth/finish`. Configure the client secret
+per environment, then deploy to an authorized environment (adding external
+auth triggers a Forge major-version approval):
 
 ```powershell
 forge providers configure bitbucket -e <environment>
@@ -114,8 +114,11 @@ forge install --non-interactive --upgrade --site <site-url> --product jira --env
 No tokens are stored by ChangeLens. Users connect/disconnect Bitbucket from
 the Overview card (or Atlassian connected apps for full revocation), and can
 add a manual workspace/repository/branch association when no Bitbucket PR is
-linked to the issue. Live OAuth/Bitbucket/Rovo verification has not been
-executed in this repository; see `docs/code-intelligence-testing.md`.
+linked to the issue. Opening the panel reuses a fresh persisted context
+snapshot (5 minutes) to avoid repeating full discovery; Refresh always
+rediscovers. Rovo actions reuse a recent panel-collected snapshot when the
+Forge Rovo invocation cannot see the resolver's external-auth grant. See
+`docs/code-intelligence-testing.md` and `docs/bitbucket-integration.md`.
 
 ## Documentation
 

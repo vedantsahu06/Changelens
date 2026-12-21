@@ -512,7 +512,8 @@ export default function EvidenceTab({
   mitigation,
   verification,
   knowledge,
-  focusRequest
+  focusRequest,
+  onAnalysisChanged = null
 }) {
 
   const [search, setSearch] =
@@ -726,7 +727,10 @@ export default function EvidenceTab({
 
           </div>
 
-          <GovernanceView snapshotId={snapshotId} />
+          <GovernanceView
+            snapshotId={snapshotId}
+            onChanged={onAnalysisChanged}
+          />
 
         </>
 

@@ -9,7 +9,8 @@ import {
 import { kvs } from '@forge/kvs';
 
 import {
-  createContextRequestHandler
+  createContextRequestHandler,
+  createLatestContextHandler
 } from './context-request.service';
 
 
@@ -20,7 +21,8 @@ const snapshotRepository =
 
 
 import {
-  repositoryAssociationRepository
+  repositoryAssociationRepository,
+  sanitizeSnapshotForRequest
 } from '../modules/code-intelligence/runtime.js';
 
 const handleContextRequest = createContextRequestHandler({
@@ -29,9 +31,15 @@ const handleContextRequest = createContextRequestHandler({
   repositoryAssociationRepository
 });
 
+const handleLatestContext = createLatestContextHandler({
+  snapshotRepository,
+  sanitizeSnapshotForRequest
+});
+
 
 export function registerContextResolvers(resolver) {
 
   resolver.define('discoverContext', handleContextRequest);
+  resolver.define('getLatestContext', handleLatestContext);
 
 }

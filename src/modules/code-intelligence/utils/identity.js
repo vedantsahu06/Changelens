@@ -32,6 +32,32 @@ export function resolveResolverIdentity(request) {
 }
 
 
+/**
+ * Trusted context object passed from Rovo actions into module request
+ * handlers. It carries the full account/cloud/installation identity so
+ * downstream Bitbucket access revalidation uses the same scope as the panel
+ * instead of a synthetic context missing cloudId/installationId.
+ */
+export function handlerContextForRovo({
+  authorization = null,
+  payload = null,
+  context = null,
+  issueKey = null
+} = {}) {
+  const identity = resolveRovoIdentity({ authorization, payload, context });
+  return {
+    accountId: authorization?.accountId || identity.accountId,
+    cloudId: identity.cloudId,
+    installationId: identity.installationId,
+    extension: {
+      issue: {
+        key: authorization?.issueKey || issueKey || null
+      }
+    }
+  };
+}
+
+
 export function resolveRovoIdentity({
   authorization = null,
   payload = null,

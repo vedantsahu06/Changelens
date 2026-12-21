@@ -35,6 +35,9 @@ import {
 import {
   guardSnapshotCodeAccess
 } from '../../../shared/utils/snapshot-code-access.js';
+import {
+  installationIdFromContext
+} from '../../code-intelligence/utils/identity.js';
 
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
@@ -190,10 +193,7 @@ export function createRemediationRequestHandler({
       const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
         accountId,
         cloudId: request?.context?.cloudId || null,
-        installationId:
-          request?.context?.installationId ||
-          request?.context?.installation?.installationId ||
-          null
+        installationId: installationIdFromContext(request?.context)
       });
       const snapshot = {
         ...guardedSnapshot,

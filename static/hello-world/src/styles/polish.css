@@ -637,9 +637,13 @@
 }
 
 .cl-finding-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
-  margin-top: 1px;
+  margin-top: 0;
+  padding-top: 0;
   flex-shrink: 0;
   border-radius: 8px;
   border: none;
@@ -1248,6 +1252,12 @@
 }
 
 .cl-evidence-section-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
   border-radius: 8px;
   background: var(--cl-new-soft);
   color: var(--cl-new-secondary);

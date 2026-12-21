@@ -465,11 +465,16 @@
   gap: 14px;
 }
 
-/* Two-column pairing on wide panels; degrades to one column where
-   :has() is unsupported or the release card is absent. */
+/* Two-column pairing on wide panels: the left column stacks the
+   assessment, metrics and findings while the (much taller) release
+   card spans all three rows, so neither column leaves an empty
+   stretched card. align-items:start keeps every card at its natural
+   height. Degrades to one column where :has() is unsupported or the
+   release card is absent. */
 @media (min-width: 760px) {
   .cl-overview:has(> .cl-assessment + .cl-release) {
     grid-template-columns: 1fr 1fr;
+    align-items: start;
   }
 
   .cl-overview:has(> .cl-assessment + .cl-release) > * {
@@ -481,9 +486,19 @@
     grid-row: 1;
   }
 
+  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-metric-grid {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-findings {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
   .cl-overview:has(> .cl-assessment + .cl-release) > .cl-release {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / 4;
   }
 }
 

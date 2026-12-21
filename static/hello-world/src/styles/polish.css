@@ -465,40 +465,29 @@
   gap: 14px;
 }
 
-/* Two-column pairing on wide panels: the left column stacks the
-   assessment, metrics and findings while the (much taller) release
-   card spans all three rows, so neither column leaves an empty
-   stretched card. align-items:start keeps every card at its natural
-   height. Degrades to one column where :has() is unsupported or the
-   release card is absent. */
+/* Two-column pairing on wide panels: the assessment and the metric
+   tiles have comparable heights, so they share row one, while the
+   (much taller) release card gets its own full-width row below.
+   Nothing is ever stretched to match a taller neighbour, so no voids
+   open up between cards. All other children flow full-width from row
+   two onwards. Degrades to one column where :has() is unsupported. */
 @media (min-width: 760px) {
-  .cl-overview:has(> .cl-assessment + .cl-release) {
+  .cl-overview:has(> .cl-assessment + .cl-metric-grid) {
     grid-template-columns: 1fr 1fr;
-    align-items: start;
   }
 
-  .cl-overview:has(> .cl-assessment + .cl-release) > * {
+  .cl-overview:has(> .cl-assessment + .cl-metric-grid) > * {
     grid-column: 1 / -1;
   }
 
-  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-assessment {
+  .cl-overview:has(> .cl-assessment + .cl-metric-grid) > .cl-assessment {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-metric-grid {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-findings:not(.cl-mitigations) {
-    grid-column: 1;
-    grid-row: 3;
-  }
-
-  .cl-overview:has(> .cl-assessment + .cl-release) > .cl-release {
+  .cl-overview:has(> .cl-assessment + .cl-metric-grid) > .cl-metric-grid {
     grid-column: 2;
-    grid-row: 1 / 4;
+    grid-row: 1;
   }
 }
 

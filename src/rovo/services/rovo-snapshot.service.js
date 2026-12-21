@@ -32,6 +32,22 @@ import {
 
 export const DEFAULT_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 
+// A panel-collected snapshot can be reused by Rovo for up to an hour when
+// Forge's Rovo invocation context cannot see the resolver's external-auth
+// grant. Explicit ChangeLens disconnect still fails closed.
+export const PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS = 60 * 60 * 1000;
+
+
+function hasUsableCodeEvidence(snapshot) {
+  const code = snapshot?.context?.codeContext;
+  return Boolean(
+    code &&
+    ['collected', 'partial'].includes(code.status) &&
+    Array.isArray(code.repositories) &&
+    code.repositories.length > 0
+  );
+}
+
 const CLOUD_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -221,7 +237,9 @@ export async function resolveAnalysisSnapshot({
   if (isFreshSnapshot(existing, maxAgeMs)) {
     const identity = resolveRovoIdentity({ authorization, payload, context });
     const hadCode = Boolean(existing.snapshot?.context?.codeContext);
-    const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity);
+    const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity, {
+      allowRecentPanelSnapshot: true
+    });
     return {
       snapshot: guarded,
       snapshotId: existing.snapshotId,
@@ -243,7 +261,36 @@ export async function resolveAnalysisSnapshot({
 
   if (discovered.failure) return discovered;
 
-  const snapshot = discovered.snapshot;
+  let snapshot = discovered.snapshot;
+
+  // In a Rovo invocation Forge can hide the user's external-auth grant from
+  // `hasCredentials()` (while the Jira panel resolver sees it). When fresh
+  // discovery therefore lacks code evidence, fall back to a recent snapshot
+  // that the ChangeLens panel collected for the same account + issue. The
+  // access guard still blocks explicit disconnect.
+  if (
+    !hasUsableCodeEvidence(snapshot) &&
+    existing?.snapshot &&
+    hasUsableCodeEvidence(existing.snapshot) &&
+    isFreshSnapshot(existing, Math.max(maxAgeMs, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS))
+  ) {
+    const identity = resolveRovoIdentity({ authorization, payload, context });
+    const guardedFallback = await guardSnapshotCodeAccess(
+      existing.snapshot,
+      identity,
+      { allowRecentPanelSnapshot: true }
+    );
+    if (hasUsableCodeEvidence(guardedFallback)) {
+      return {
+        snapshot: guardedFallback,
+        snapshotId: existing.snapshotId,
+        snapshotCreatedAt: existing.createdAt,
+        contextMode: 'reused-panel-snapshot',
+        persisted: true,
+        codeAccessChecked: true
+      };
+    }
+  }
 
   let persistence = null;
 

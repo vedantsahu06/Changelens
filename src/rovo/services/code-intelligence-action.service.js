@@ -29,7 +29,7 @@ const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024;
 const REASON_TEXT = Object.freeze({
   NO_REPOSITORY_ASSOCIATION: 'No Bitbucket repository is associated with this issue yet. Add one in the ChangeLens panel or link a Bitbucket pull request.',
   NOT_CONFIGURED: 'Bitbucket Code Intelligence is not configured for this app.',
-  AUTHORIZATION_REQUIRED: 'Bitbucket is not connected or the connection was disconnected for this user.',
+  AUTHORIZATION_REQUIRED: 'Bitbucket is not connected for this user, or Rovo could not see a recent ChangeLens panel snapshot. Open the ChangeLens panel for this issue, confirm Bitbucket shows Connected, click Refresh, then ask again.',
   AUTHORIZATION_UNAVAILABLE: 'Bitbucket authorization is not configured for this app.',
   REPOSITORY_ACCESS_DENIED: 'The acting user does not have access to the associated Bitbucket repository.',
   DISCONNECTED: 'Bitbucket access was disconnected in ChangeLens.',
@@ -227,24 +227,42 @@ export function createCodeIntelligenceAction({
       // Actual Forge credential state / provider account for the acting user.
       // This metadata call never grants or strips evidence by itself; stored
       // evidence revalidation already ran in the snapshot access guard.
+      const evidenceAvailable = Boolean(
+        codeContext &&
+        (codeContext.repositories || []).length > 0 &&
+        ['collected', 'partial'].includes(codeContext.status)
+      );
       let connectionStatus;
       if (bitbucketAuthService?.getConnectionStatus) {
         try {
           const status = await bitbucketAuthService.getConnectionStatus(identity);
+          const providerUnavailableInRovo = ['AUTHORIZATION_REQUIRED', 'AUTHORIZATION_UNAVAILABLE']
+            .includes(status?.reason);
+          // Rovo action invocations can fail to see the user's Forge
+          // external-auth grant while the Jira panel resolver sees it. If a
+          // recent panel snapshot supplied valid code evidence and explicit
+          // disconnect did not block it, report that validated state rather
+          // than claiming connected=false and contradicting the evidence.
+          const effectiveConnected = Boolean(status?.connected) ||
+            (evidenceAvailable && providerUnavailableInRovo);
           connectionStatus = {
             provider: 'bitbucket',
-            connected: Boolean(status?.connected),
-            reason: status?.reason || null,
+            connected: effectiveConnected,
+            reason: effectiveConnected ? null : (status?.reason || 'AUTHORIZATION_REQUIRED'),
             account: status?.account || null,
-            source: 'forge-external-auth'
+            source: status?.connected
+              ? 'forge-external-auth'
+              : effectiveConnected
+                ? 'recent-panel-snapshot'
+                : 'forge-external-auth'
           };
         } catch (error) {
           connectionStatus = {
             provider: 'bitbucket',
-            connected: false,
-            reason: error?.code || 'CONNECTION_CHECK_FAILED',
+            connected: evidenceAvailable,
+            reason: evidenceAvailable ? null : (error?.code || 'CONNECTION_CHECK_FAILED'),
             account: null,
-            source: 'forge-external-auth'
+            source: evidenceAvailable ? 'recent-panel-snapshot' : 'forge-external-auth'
           };
         }
       } else {

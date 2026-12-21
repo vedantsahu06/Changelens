@@ -7,6 +7,13 @@ import {
 import {
   resolveRovoIdentity
 } from '../../modules/code-intelligence/utils/identity.js';
+import {
+  guardSnapshotCodeAccess
+} from '../../shared/utils/snapshot-code-access.js';
+import {
+  isFreshSnapshot,
+  PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS
+} from './rovo-snapshot.service.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
@@ -190,12 +197,51 @@ export function createContextAction({
         }
       }
 
-      let snapshot =
-        await contextDiscoveryService.discover(
+      // Prefer a recent snapshot the ChangeLens panel already collected for
+      // this same account + issue. Besides avoiding duplicate M0 work, this
+      // works around Forge's Rovo-invocation limitation where external-auth
+      // `hasCredentials()` can return false even though the Jira panel
+      // resolver is connected. Explicit ChangeLens disconnect fails closed
+      // through the access guard.
+      let snapshot = null;
+      let contextMode = 'fresh-discovery';
+      let reusedSnapshotId = null;
+
+      if (snapshotRepository?.getLatest) {
+        try {
+          const existing = await snapshotRepository.getLatest(
+            authorization.accountId,
+            authorization.issueKey
+          );
+          if (isFreshSnapshot(existing, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS)) {
+            const candidate = await guardSnapshotCodeAccess(
+              existing.snapshot,
+              identity,
+              { allowRecentPanelSnapshot: true }
+            );
+            const candidateIssueId = candidate?.context?.jira?.issue?.id;
+            const candidateValid = candidateIssueId &&
+              String(candidateIssueId) === String(authorization.issueId) &&
+              ['valid', 'valid-with-limitations'].includes(candidate.validation?.status) &&
+              candidate.validation?.graphIntegrity === 'passed';
+            if (candidateValid) {
+              snapshot = candidate;
+              contextMode = 'reused-recent-snapshot';
+              reusedSnapshotId = existing.snapshotId || null;
+            }
+          }
+        } catch {
+          // Fall back to fresh discovery below.
+        }
+      }
+
+      if (!snapshot) {
+        snapshot = await contextDiscoveryService.discover(
           authorization.issueKey,
           cloudId,
           { identity, userAssociations }
         );
+      }
 
       // Fail closed for code evidence that was not freshly collected with
       // repositories. Fresh successful collection already proved the user's
@@ -276,9 +322,9 @@ export function createContextAction({
       // Persist the snapshot for this user (best effort). Analysis
       // actions called next in the conversation reuse it.
 
-      let persisted = false;
+      let persisted = Boolean(reusedSnapshotId);
 
-      if (snapshotRepository) {
+      if (snapshotRepository && !reusedSnapshotId) {
 
         try {
 
@@ -353,7 +399,7 @@ export function createContextAction({
           completedAt:
             new Date().toISOString(),
 
-          contextMode: 'fresh-discovery',
+          contextMode,
 
           persisted
 
@@ -386,6 +432,7 @@ export function createContextAction({
         JSON.stringify({
           durationMs: result.execution.durationMs,
           responseBytes,
+          contextMode,
           validationStatus:
             snapshot.validation.status
         })

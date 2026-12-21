@@ -406,6 +406,47 @@ test('Rovo code action reuses the already-checked snapshot guard result', async 
 });
 
 
+test('Rovo snapshot reuse requests recent panel snapshot fallback', async () => {
+  const snapshot = buildSnapshotWithCode();
+  const guardOptions = [];
+  const action = createCodeIntelligenceAction({
+    authorizationService: authorizationService(),
+    snapshotRepository: {
+      async getLatest() {
+        return { snapshot, snapshotId: 'snap-1', createdAt: NOW() };
+      }
+    },
+    contextDiscoveryService: { async discover() { throw new Error('should reuse'); } },
+    repositoryAssociationRepository: { async list() { return []; } },
+    bitbucketAuthService: {
+      async getConnectionStatus() {
+        return { connected: false, reason: 'AUTHORIZATION_REQUIRED' };
+      }
+    },
+    logger: { error() {}, log() {}, warn() {} }
+  });
+
+  try {
+    setSnapshotCodeAccessChecker(async (identity, options) => {
+      guardOptions.push(options);
+      return { allowed: options?.allowRecentPanelSnapshot === true };
+    });
+    const result = await action(payload(), invocationContext('account-1'));
+    assert.equal(result.success, true, JSON.stringify(result));
+    assert.equal(guardOptions.length, 1);
+    assert.equal(guardOptions[0].allowRecentPanelSnapshot, true);
+    assert.equal(result.codeIntelligence.status, 'collected');
+    assert.equal(result.codeIntelligence.repositories.length, 1);
+    // The panel snapshot validated access even though this Rovo invocation
+    // cannot see the provider credential.
+    assert.equal(result.connectionStatus.connected, true);
+    assert.equal(result.connectionStatus.source, 'recent-panel-snapshot');
+  } finally {
+    setSnapshotCodeAccessChecker(null);
+  }
+});
+
+
 test('Rovo change-evidence response contains structured grounded Bitbucket evidence', async () => {
   const snapshot = buildSnapshotWithCode();
   const action = createCodeIntelligenceAction({

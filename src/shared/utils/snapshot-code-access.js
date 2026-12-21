@@ -24,12 +24,12 @@ export function hasSnapshotCodeAccessChecker() {
 }
 
 
-export async function guardSnapshotCodeAccess(snapshot, identity) {
+export async function guardSnapshotCodeAccess(snapshot, identity, options = {}) {
   if (!snapshot?.context?.codeContext) return snapshot;
   if (!accessChecker) return snapshot;
 
   try {
-    const access = await accessChecker(identity || {});
+    const access = await accessChecker(identity || {}, options);
     if (access?.allowed === true) return snapshot;
     return sanitizeSnapshotForCodeAccess(snapshot, {
       allowed: false,

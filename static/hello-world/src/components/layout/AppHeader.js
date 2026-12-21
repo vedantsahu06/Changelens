@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 export default function AppHeader({
   snapshot,
@@ -8,8 +8,24 @@ export default function AppHeader({
 
   const issue = snapshot?.context?.jira?.issue;
 
+  // Collapse the banner to a compact bar once the panel is scrolled.
+  const [compact, setCompact] = useState(false);
+
+  useEffect(() => {
+    function onScroll() {
+      setCompact(window.scrollY > 56);
+    }
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
-    <header className="cl-header">
+    <header
+      className={
+        compact ? 'cl-header cl-header--compact' : 'cl-header'
+      }
+    >
 
       <div className="cl-header-top">
 

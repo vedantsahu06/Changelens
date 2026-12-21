@@ -18,7 +18,8 @@ import {
 } from '../src/rovo/services/rovo-snapshot.service.js';
 import {
   resolveRovoIdentity,
-  installationIdFromContext
+  installationIdFromContext,
+  handlerContextForRovo
 } from '../src/modules/code-intelligence/utils/identity.js';
 import {
   setSnapshotCodeAccessChecker
@@ -334,6 +335,22 @@ test('Rovo identity uses the same installation/cloud context as the panel', () =
     }).cloudId,
     CLOUD_ID
   );
+
+  // Handler calls must carry the complete trusted identity; otherwise
+  // downstream code-access revalidation fails closed or misses disconnect
+  // markers keyed by installationId.
+  const handlerContext = handlerContextForRovo({
+    authorization: { accountId: 'account-1', issueKey: 'CL-1' },
+    payload: payload(),
+    context
+  });
+  assert.equal(handlerContext.accountId, 'account-1');
+  assert.equal(handlerContext.cloudId, CLOUD_ID);
+  assert.equal(
+    handlerContext.installationId,
+    'ari:cloud:ecosystem::installation/inst-1'
+  );
+  assert.equal(handlerContext.extension.issue.key, 'CL-1');
 });
 
 
@@ -546,6 +563,107 @@ test('Rovo change-evidence reports disconnected and no-association failures expl
     assert.equal(result.bitbucketEvidence.repositories.length, 0);
     assert.ok(result.bitbucketEvidence.missingInformation.some(item => item.code === reasonCode));
     assert.ok(result.bitbucketEvidence.retrievalErrors.some(item => item.code === reasonCode));
+  }
+});
+
+
+test('Reused stored snapshots regain persistence identity for analyzer results', async () => {
+  const snapshot = buildSnapshotWithCode();
+  delete snapshot.persistence;
+  const repository = {
+    async getLatest() {
+      return {
+        snapshot,
+        snapshotId: 'snap-stored',
+        createdAt: NOW(),
+        expiresAt: new Date(Date.now() + 3600000).toISOString()
+      };
+    }
+  };
+  try {
+    setSnapshotCodeAccessChecker(async () => ({ allowed: true }));
+    const resolved = await resolveAnalysisSnapshot({
+      module: 'M1',
+      authorization: { accountId: 'viewer', issueKey: 'CL-1', issueId: 'id-CL-1' },
+      payload: payload(),
+      context: invocationContext(),
+      snapshotRepository: repository,
+      contextDiscoveryService: { async discover() { throw new Error('should reuse'); } }
+    });
+    assert.equal(resolved.failure, undefined);
+    assert.equal(resolved.snapshotId, 'snap-stored');
+    assert.equal(resolved.snapshot.persistence.status, 'persisted');
+    assert.equal(resolved.snapshot.persistence.snapshotId, 'snap-stored');
+  } finally {
+    setSnapshotCodeAccessChecker(null);
+  }
+});
+
+
+test('Rovo code action compactly trims oversized evidence instead of failing', async () => {
+  const base = buildCodeContext();
+  const huge = buildCodeContext({
+    changedFiles: Array.from({ length: 30 }, (_, index) => ({
+      ...base.changedFiles[0],
+      id: `file-${index}`,
+      path: `src/file-${index}.js`
+    })),
+    findings: Array.from({ length: 20 }, (_, index) => ({
+      ...base.findings[0],
+      id: `finding-${index}`,
+      title: `Finding ${index}`,
+      description: 'Detailed deterministic risk description. '.repeat(4)
+    })),
+    dependencies: Array.from({ length: 20 }, (_, index) => ({
+      ...base.dependencies[0],
+      id: `dep-${index}`,
+      targetPath: `src/dep-${index}.js`
+    })),
+    symbols: Array.from({ length: 40 }, (_, index) => ({
+      ...base.symbols[0],
+      id: `symbol-${index}`,
+      name: `symbol${index}`
+    })),
+    changedSymbols: Array.from({ length: 40 }, (_, index) => ({
+      ...base.changedSymbols[0],
+      symbolId: `symbol-${index}`,
+      name: `symbol${index}`
+    })),
+    historicalChanges: Array.from({ length: 10 }, (_, index) => ({
+      ...base.historicalChanges[0],
+      id: `history-${index}`
+    })),
+    coverage: { ...base.coverage, symbolsExtracted: 40 }
+  });
+  const snapshot = buildSnapshotWithCode({ codeContext: huge });
+  const action = createCodeIntelligenceAction({
+    authorizationService: authorizationService(),
+    snapshotRepository: {
+      async getLatest() {
+        return { snapshot, snapshotId: 'snap-huge', createdAt: NOW() };
+      }
+    },
+    contextDiscoveryService: { async discover() { throw new Error('should reuse'); } },
+    repositoryAssociationRepository: { async list() { return []; } },
+    bitbucketAuthService: { async getConnectionStatus() { return { connected: true }; } },
+    maxResponseBytes: 50000,
+    logger: { error() {}, log() {}, warn() {} }
+  });
+
+  try {
+    setSnapshotCodeAccessChecker(async () => ({ allowed: true }));
+    const result = await action(payload(), invocationContext('account-1'));
+    assert.equal(result.success, true, JSON.stringify(result).slice(0, 300));
+    assert.equal(result.execution.responseCompacted, true);
+    assert.equal(result.codeIntelligence.summary.responseCompacted, true);
+    assert.ok(result.codeIntelligence.changedFiles.length < 30);
+    assert.equal(
+      result.bitbucketEvidence.changedFiles.length,
+      result.codeIntelligence.changedFiles.length
+    );
+    assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') <= 50000);
+  } finally {
+    setSnapshotCodeAccessChecker(null);
   }
 });
 

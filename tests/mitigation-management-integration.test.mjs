@@ -437,6 +437,37 @@ test('Edits, amendments and withdrawal', async () => {
 });
 
 
+test('A withdrawn plan can be approved again immediately', async () => {
+  const m4 = baseAnalysis().modules.M4;
+  const h = harness({ analysisFor: () => baseAnalysis() });
+
+  const first = await h.call({
+    operation: 'approve',
+    expectedPlanId: m4.data.mitigationPlan.id,
+    edits: {}
+  });
+  assert.equal(first.success, true, JSON.stringify(first.error));
+  const record = await h.planRepository.get('PAY-10');
+  assert.equal(record.revision, 1);
+
+  const withdrawn = await h.call({
+    operation: 'withdraw',
+    revision: record.revision
+  });
+  assert.equal(withdrawn.success, true);
+  assert.equal(await h.planRepository.get('PAY-10'), null);
+
+  const again = await h.call({
+    operation: 'approve',
+    expectedPlanId: m4.data.mitigationPlan.id,
+    edits: {}
+  });
+  assert.equal(again.success, true, JSON.stringify(again.error));
+  assert.equal(again.plan.revision, 1);
+  assert.equal((await h.planRepository.get('PAY-10')).revision, 1);
+});
+
+
 test('Permissions that cannot be checked change nothing; owners can be searched', async () => {
   const h = harness();
   h.jira.getPermissions = async () => { throw new Error('down'); };

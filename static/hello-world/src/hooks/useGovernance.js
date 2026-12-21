@@ -24,7 +24,7 @@ import { invoke } from '@forge/bridge';
  * `busy` names the operation in progress, so the UI can disable controls
  * and avoid duplicate submissions.
  */
-export function useGovernance({ enabled = true } = {}) {
+export function useGovernance({ enabled = true, onChanged = null } = {}) {
 
   const [state, setState] = useState({
     status: 'loading',
@@ -91,6 +91,9 @@ export function useGovernance({ enabled = true } = {}) {
       );
 
       applyOverview(response);
+      if (response?.success) {
+        Promise.resolve(onChanged?.()).catch(() => {});
+      }
 
       return response;
     } catch {
@@ -100,7 +103,7 @@ export function useGovernance({ enabled = true } = {}) {
       if (mounted.current) setBusy(null);
     }
 
-  }, [applyOverview, state.overview?.evaluated]);
+  }, [applyOverview, onChanged, state.overview?.evaluated]);
 
 
   /** Loads one obligation's details. */
@@ -126,7 +129,10 @@ export function useGovernance({ enabled = true } = {}) {
     try {
       const response = await invoke(operation, payload);
 
-      if (response?.success) await reload();
+      if (response?.success) {
+        await reload();
+        Promise.resolve(onChanged?.()).catch(() => {});
+      }
 
       return response;
     } catch {
@@ -135,7 +141,7 @@ export function useGovernance({ enabled = true } = {}) {
       if (mounted.current) setBusy(null);
     }
 
-  }, [reload]);
+  }, [onChanged, reload]);
 
 
   return {

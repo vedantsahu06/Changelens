@@ -44,9 +44,9 @@ const COUNTERS = [
  *
  * `snapshotId` is the persisted context snapshot used for evaluation.
  */
-export default function GovernanceView({ snapshotId }) {
+export default function GovernanceView({ snapshotId, onChanged = null }) {
 
-  const governance = useGovernance();
+  const governance = useGovernance({ onChanged });
 
   const { status, overview, error, busy } = governance;
 

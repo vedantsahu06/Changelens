@@ -30,6 +30,8 @@ agent is required.
 | Frontend `bitbucket.service.test.js` / `useBitbucketConnection.test.js` | Expected Forge `NEEDS_AUTHENTICATION_ERR` interruption is treated as pending (not an error), real OAuth failures still safe-error, authoritative status reload |
 | `tests/bitbucket-client.test.mjs` | GET-only behavior, write rejection, identifier/path/branch/hash validation, URL/redirect/pagination allow-list, HTTP status mapping, bounded retries, timeout, response size/content-type/JSON validation, budget exhaustion; `/2.0/user`, workspace repositories, pull requests, branches, commits, diff/diffstat and source endpoints |
 | `tests/bitbucket-discovery.test.mjs` | Exact issue-key matching, PR/branch/commit discovery, accessible workspace search, pagination/search error reporting, per-user+cloud association isolation |
+| `tests/bitbucket-rovo-fallback.test.mjs` | Rovo panel-snapshot fallback when Forge provider credentials are invisible in Rovo invocation; explicit disconnect still fails closed |
+| `tests/context-request.test.mjs` | Panel cached latest-context reuse, stale/invalid snapshot rejection, code revalidation fail-closed |
 | `tests/bitbucket-resolution.test.mjs` | Strict Bitbucket PR URL parsing, non-Bitbucket ignore, dedupe, manual association validation, PR/fork/diffstat collection, sensitive file skip, branch/commit resolution |
 | `tests/code-diff-parser.test.mjs` | Multiple files/hunks, line counters, renames/copies/binary, quoted paths, CRLF, header-like hunk content, malformed/truncated warnings, byte/file limits |
 | `tests/code-source-collector.test.mjs` | Changed/test/imported file collection, exclusions, file/byte/depth budgets, terminal failures, bounded ranked existing repository inspection |

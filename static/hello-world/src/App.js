@@ -1,7 +1,8 @@
-﻿import React, {
+import React, {
   useState,
   useEffect,
-  useCallback
+  useCallback,
+  useMemo
 } from 'react';
 
 import { view } from '@forge/bridge';
@@ -14,7 +15,13 @@ import TabNavigation from './components/layout/TabNavigation';
 import OverviewTab from './components/overview/OverviewTab';
 import GraphTab from './components/graph/GraphTab';
 import AssistantTab from './components/assistant/AssistantTab';
-import EvidenceTab from './components/evidence/EvidenceTab';
+import EvidenceTab, {
+  createCategories
+} from './components/evidence/EvidenceTab';
+
+// Badge counts for the tab bar (presentational only)
+import { selectOverview } from './utils/contextSelectors';
+import { buildOverviewModel } from './utils/overviewModel';
 
 // Common components
 import LoadingState from './components/common/LoadingState';
@@ -140,7 +147,7 @@ export default function App() {
 
   useEffect(() => {
 
-    discoverContext();
+    discoverContext({ preferCache: true });
 
   }, [discoverContext]);
 
@@ -186,6 +193,57 @@ export default function App() {
     await discoverContext();
 
   }, [discoverContext]);
+
+
+  // Quiet badge counts for the tab bar. Decorative only: computed in a
+  // try/catch so a selector edge case can never break the panel.
+
+  const tabCounts = useMemo(() => {
+
+    if (!hasContext) return {};
+
+    try {
+      const counts = {};
+
+      const findings = buildOverviewModel(
+        selectOverview(snapshot),
+        incidentMemory,
+        releaseConfidence
+      ).findings;
+
+      if (findings.length > 0) {
+        counts.overview = findings.length;
+      }
+
+      const sections = createCategories(
+        snapshot,
+        incidentMemory,
+        remediation,
+        releaseConfidence,
+        mitigation,
+        verification,
+        knowledge
+      ).length;
+
+      if (sections > 0) {
+        counts.evidence = sections;
+      }
+
+      return counts;
+    } catch {
+      return {};
+    }
+
+  }, [
+    hasContext,
+    snapshot,
+    incidentMemory,
+    releaseConfidence,
+    remediation,
+    mitigation,
+    verification,
+    knowledge
+  ]);
 
 
   // Render selected tab
@@ -249,6 +307,7 @@ export default function App() {
             verification={verification}
             knowledge={knowledge}
             focusRequest={evidenceFocus}
+            onAnalysisChanged={reloadAnalysis}
           />
         );
 
@@ -351,6 +410,7 @@ export default function App() {
           <TabNavigation
             activeTab={activeTab}
             onTabChange={handleTabChange}
+            counts={tabCounts}
           />
 
 

@@ -196,7 +196,7 @@ function searchIncidents(jql, fields) {
       body: JSON.stringify({
         jql,
         fields,
-        maxResults: 50,
+        maxResults: 30,
       }),
     }
   });
@@ -205,6 +205,10 @@ function searchIncidents(jql, fields) {
 // Bounds for incidents found through documentation mentions.
 const MAX_DOCUMENT_MENTIONS = 8;
 const MAX_MENTION_DOCUMENTS = 10;
+
+// Native JSM enrichment makes three product requests per incident. Bound
+// the fan-out so a busy project cannot exhaust the M0 invocation budget.
+const MAX_ENRICHED_INCIDENTS = 12;
 const MENTIONED_KEY_PATTERN = /\b[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}\b/g;
 
 /**
@@ -687,11 +691,37 @@ const incidentEnrichmentService =
     requestAdapter: new JsmRequestAdapter()
   });
 
+// Enrich the most relevant incidents first (explicitly linked, then
+// traversed, then documentation mentions), bounded to avoid a large
+// request fan-out during M0 discovery.
+const enrichmentPriority = incident => {
+  const relationship = incident?.discovery?.relationship;
+  if (relationship === 'EXPLICIT_INCIDENT_LINK') return 0;
+  if (relationship === 'TRAVERSED_INCIDENT') return 1;
+  return 2;
+};
+const enrichmentTargets = [...incidents]
+  .map((incident, index) => ({ incident, index }))
+  .sort((left, right) =>
+    enrichmentPriority(left.incident) - enrichmentPriority(right.incident) ||
+    left.index - right.index
+  )
+  .slice(0, MAX_ENRICHED_INCIDENTS)
+  .map(entry => entry.incident);
+
+if (incidents.length > MAX_ENRICHED_INCIDENTS) {
+  warnings.push({
+    source: 'jiraServiceManagement',
+    code: 'INCIDENT_ENRICHMENT_LIMIT_REACHED',
+    message: 'Additional incidents were listed without native JSM request, SLA and status enrichment.'
+  });
+}
+
 // Enrichment results are written onto each incident and warnings are
 // gathered per incident, then appended in incident order.
 const enrichmentWarnings = await mapWithConcurrency(
-  incidents,
-  2,
+  enrichmentTargets,
+  3,
   async incident => {
     const incidentWarnings = [];
 
@@ -762,6 +792,10 @@ warnings.push(...enrichmentWarnings.flat());
         incidentIssueTypes: incidentTypes,
         incidentTypesDiscovered: incidentTypeDiscovery.discovered,
         truncated,
+
+        nativeJsmEnriched: enrichmentTargets.length,
+
+        nativeJsmEnrichmentLimit: MAX_ENRICHED_INCIDENTS,
 
         searchStrategy,
 

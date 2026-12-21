@@ -182,7 +182,23 @@ export class MitigationPlanRepository {
 
   async remove(issueKey) {
 
+    const record = await this.get(issueKey).catch(() => null);
+
     await this.storage.delete(this.planKey(issueKey));
+
+    // A withdrawn plan restarts at revision 1 when approved again. Release
+    // the revision guard keys created by the withdrawn plan so the next
+    // approval is not rejected as a conflict for up to 24 hours. Guard keys
+    // above the withdrawn revision belong to a concurrent writer and are
+    // deliberately left untouched.
+    const revision = Number(record?.revision);
+    if (Number.isInteger(revision) && revision > 0 && typeof this.storage.delete === 'function') {
+      const keys = [];
+      for (let index = 1; index <= revision; index += 1) {
+        keys.push(this.commitKey(issueKey, index));
+      }
+      await Promise.allSettled(keys.map(key => this.storage.delete(key)));
+    }
 
   }
 

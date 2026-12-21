@@ -36,6 +36,9 @@ import {
   rovoFailure,
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
+import {
+  handlerContextForRovo
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 const failure = (code, message) => rovoFailure('S1', code, message);
@@ -119,10 +122,7 @@ export function createGetMitigationPlanAction({
 
       const response = await handleRequest({
         payload: resolved.snapshotId ? { snapshotId: resolved.snapshotId } : {},
-        context: {
-          accountId: authorization.accountId,
-          extension: { issue: { key: authorization.issueKey } }
-        }
+        context: handlerContextForRovo({ authorization, payload, context })
       });
 
       if (!response?.remediation) {
@@ -231,10 +231,7 @@ export function createTrackMitigationWorkAction({
 
       const response = await mitigationHandler({
         payload: { operation: 'create-work', actionIds, revision: record.revision },
-        context: {
-          accountId: authorization.accountId,
-          extension: { issue: { key: authorization.issueKey } }
-        }
+        context: handlerContextForRovo({ authorization, payload, context })
       });
 
       if (!response?.success) {

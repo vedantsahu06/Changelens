@@ -493,8 +493,13 @@ export class SourceCollectorService {
       }
     });
 
-    for (const candidate of selected) {
-      const result = await this.fetchFile({
+    // Fetch seed files concurrently up to the collector concurrency limit,
+    // then apply them in deterministic rank order so byte/file budgets and
+    // skipped lists stay stable.
+    const seedResults = await mapWithConcurrency(
+      selected,
+      Math.min(this.limits.maxConcurrency, 3),
+      candidate => this.fetchFile({
         client,
         repository,
         commitHash,
@@ -502,7 +507,11 @@ export class SourceCollectorService {
         maxBytes: maxFileBytes,
         optional: false,
         origin: 'EXISTING_REPOSITORY'
-      });
+      })
+    );
+
+    for (const [index, result] of seedResults.entries()) {
+      const candidate = selected[index];
 
       if (result.ok) {
         if (totalBytes + result.file.bytes > maxTotalBytes) {

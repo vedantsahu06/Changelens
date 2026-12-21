@@ -15,9 +15,14 @@ import {
 import {
   resolveResolverIdentity
 } from '../modules/code-intelligence/utils/identity.js';
+import {
+  sanitizeSnapshotForCodeAccess
+} from '../modules/code-intelligence/utils/snapshot-sanitizer.js';
 
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
+
+export const PANEL_SNAPSHOT_REUSE_MAX_AGE_MS = 5 * 60 * 1000;
 
 
 export function createContextRequestHandler({
@@ -140,4 +145,111 @@ export function createContextRequestHandler({
 
   };
 
+}
+
+
+/**
+ * Panel fast path: returns the caller's most recent persisted snapshot when
+ * it is still fresh (5 minutes by default). Opening the issue panel then
+ * avoids repeating the expensive Jira/Confluence/Teamwork Graph/Bitbucket
+ * discovery on every visit; the explicit Refresh button still forces a new
+ * discovery through discoverContext.
+ *
+ * Code evidence is revalidated for the current user before it is returned.
+ */
+export function createLatestContextHandler({
+  snapshotRepository,
+  sanitizeSnapshotForRequest = snapshot => snapshot,
+  analyze = runAnalysis,
+  maxAgeMs = PANEL_SNAPSHOT_REUSE_MAX_AGE_MS,
+  now = () => Date.now(),
+  logger = console
+}) {
+
+  if (!snapshotRepository) {
+    throw new Error('Latest context handling requires snapshot storage.');
+  }
+
+  return async function handleLatestContext(request) {
+
+    const issueKey = request?.context?.extension?.issue?.key;
+    const cloudId = request?.context?.cloudId;
+    const accountId = request?.context?.accountId;
+
+    if (typeof issueKey !== 'string' || !ISSUE_KEY_PATTERN.test(issueKey)) {
+      throw new Error('Jira issue context unavailable.');
+    }
+    if (typeof accountId !== 'string' || !accountId.trim()) {
+      throw new Error('Authenticated account context unavailable.');
+    }
+
+    let stored;
+    try {
+      stored = await snapshotRepository.getLatest(accountId, issueKey);
+    } catch {
+      return { success: true, available: false, reason: 'SNAPSHOT_UNAVAILABLE' };
+    }
+
+    if (!stored?.snapshot || !stored.createdAt) {
+      return { success: true, available: false, reason: 'NO_RECENT_SNAPSHOT' };
+    }
+
+    const createdAtMs = Date.parse(stored.createdAt);
+    const ageMs = now() - createdAtMs;
+    if (!Number.isFinite(createdAtMs) || ageMs < -60000 || ageMs > maxAgeMs) {
+      return { success: true, available: false, reason: 'SNAPSHOT_STALE' };
+    }
+
+    const candidate = stored.snapshot;
+    const candidateKey = candidate?.context?.jira?.issue?.key;
+    if (
+      candidateKey !== issueKey ||
+      !['valid', 'valid-with-limitations'].includes(candidate.validation?.status) ||
+      candidate.validation?.graphIntegrity !== 'passed'
+    ) {
+      return { success: true, available: false, reason: 'SNAPSHOT_NOT_USABLE' };
+    }
+
+    let safeSnapshot;
+    try {
+      safeSnapshot = await sanitizeSnapshotForRequest(candidate, {
+        accountId,
+        cloudId
+      });
+    } catch {
+      safeSnapshot = sanitizeSnapshotForCodeAccess(candidate, {
+        allowed: false,
+        reasonCode: 'AUTHORIZATION_CHECK_FAILED'
+      });
+    }
+
+    const snapshot = {
+      ...safeSnapshot,
+      persistence: {
+        status: 'persisted',
+        snapshotId: stored.snapshotId,
+        issueKey,
+        createdAt: stored.createdAt,
+        expiresAt: stored.expiresAt || null
+      },
+      contextMode: 'reused-recent-snapshot',
+      reusedFromStorage: true
+    };
+
+    try {
+      snapshot.analysis = analyze(snapshot, { modules: ['M1'] });
+    } catch (error) {
+      logger.error?.(
+        '[ChangeLens M0] Cached snapshot analysis failed.',
+        error?.name || 'Error'
+      );
+      snapshot.analysis = {
+        schemaVersion: ANALYSIS_SCHEMA_VERSION,
+        status: 'failed',
+        modules: {}
+      };
+    }
+
+    return snapshot;
+  };
 }

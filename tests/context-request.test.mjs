@@ -6,7 +6,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createContextRequestHandler } from '../src/resolvers/context-request.service.js';
+import {
+  createContextRequestHandler,
+  createLatestContextHandler
+} from '../src/resolvers/context-request.service.js';
 
 
 const QUIET = { warn() {}, error() {}, log() {} };
@@ -174,6 +177,116 @@ test('Invalid snapshots are not persisted', async () => {
   assert.equal(calls.save.length, 0);
   assert.equal(result.persistence.status, 'failed');
   assert.ok(result.warnings.some(item => item.code === 'SNAPSHOT_STORAGE_FAILED'));
+});
+
+
+test('Latest-context handler returns a fresh persisted snapshot with analysis and trusted scope', async () => {
+  const calls = { sanitize: [], analyze: [] };
+  const storedSnapshot = snapshot({
+    persistence: undefined,
+    context: {
+      jira: { issue: { id: '10001', key: 'CL-1' } },
+      codeContext: { status: 'collected', repositories: [{ id: 'repo-1' }] }
+    }
+  });
+  const handler = createLatestContextHandler({
+    snapshotRepository: {
+      async getLatest(accountId, issueKey) {
+        calls.getLatest = [accountId, issueKey];
+        return {
+          snapshot: storedSnapshot,
+          snapshotId: 'snap-cached',
+          createdAt: new Date(Date.now() - 60 * 1000).toISOString(),
+          expiresAt: new Date(Date.now() + 86400000).toISOString()
+        };
+      }
+    },
+    sanitizeSnapshotForRequest: async (value, identity) => {
+      calls.sanitize.push(identity);
+      return value;
+    },
+    analyze: (value, options) => {
+      calls.analyze.push(options.modules);
+      return { schemaVersion: '1.0.0', modules: { M1: { status: 'completed' } } };
+    },
+    logger: QUIET
+  });
+
+  const result = await handler(request());
+
+  assert.deepEqual(calls.getLatest, ['account-1', 'CL-1']);
+  assert.deepEqual(calls.sanitize[0], { accountId: 'account-1', cloudId: 'cloud-123' });
+  assert.deepEqual(calls.analyze, [['M1']]);
+  assert.equal(result.persistence.status, 'persisted');
+  assert.equal(result.persistence.snapshotId, 'snap-cached');
+  assert.equal(result.contextMode, 'reused-recent-snapshot');
+  assert.equal(result.analysis.modules.M1.status, 'completed');
+});
+
+
+test('Latest-context handler skips missing, stale, mismatched and invalid snapshots', async () => {
+  const now = Date.now();
+  const cases = [
+    [null, 'NO_RECENT_SNAPSHOT'],
+    [{
+      snapshot: snapshot(),
+      snapshotId: 'old',
+      createdAt: new Date(now - 10 * 60 * 1000).toISOString()
+    }, 'SNAPSHOT_STALE'],
+    [{
+      snapshot: snapshot({ context: { jira: { issue: { id: '1', key: 'OTHER-1' } } } }),
+      snapshotId: 'wrong-issue',
+      createdAt: new Date(now - 1000).toISOString()
+    }, 'SNAPSHOT_NOT_USABLE'],
+    [{
+      snapshot: snapshot({ validation: { status: 'invalid', graphIntegrity: 'failed' } }),
+      snapshotId: 'invalid',
+      createdAt: new Date(now - 1000).toISOString()
+    }, 'SNAPSHOT_NOT_USABLE']
+  ];
+
+  for (const [stored, reason] of cases) {
+    const handler = createLatestContextHandler({
+      snapshotRepository: { async getLatest() { return stored; } },
+      analyze: () => { throw new Error('must not analyze unusable snapshot'); },
+      logger: QUIET
+    });
+    const result = await handler(request());
+    assert.equal(result.success, true);
+    assert.equal(result.available, false);
+    assert.equal(result.reason, reason);
+  }
+});
+
+
+test('Latest-context handler fails closed on code evidence if revalidation throws', async () => {
+  const storedSnapshot = snapshot({
+    context: {
+      jira: { issue: { id: '10001', key: 'CL-1' } },
+      codeContext: { status: 'collected', repositories: [{ id: 'repo-1' }] }
+    },
+    sources: {
+      bitbucket: { status: 'collected', provider: 'bitbucket', reasonCode: null }
+    }
+  });
+  const handler = createLatestContextHandler({
+    snapshotRepository: {
+      async getLatest() {
+        return {
+          snapshot: storedSnapshot,
+          snapshotId: 'snap-cached',
+          createdAt: new Date().toISOString()
+        };
+      }
+    },
+    sanitizeSnapshotForRequest: async () => { throw new Error('provider failure'); },
+    analyze: () => ({ schemaVersion: '1.0.0', modules: {} }),
+    logger: QUIET
+  });
+
+  const result = await handler(request());
+  assert.equal(result.context.codeContext, null);
+  assert.equal(result.sources.bitbucket.status, 'unavailable');
 });
 
 

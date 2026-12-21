@@ -7,6 +7,13 @@ import { confluenceRequest, jiraRequest } from '../../../shared/utils/forge-requ
 
 const SAFE_TERM = /^[a-zA-Z0-9_-]+$/;
 
+// Bounds for remote-link fan-out and snapshot size. Explicitly linked pages
+// are prioritised, but an issue with hundreds of links must not trigger
+// hundreds of page reads or push the snapshot past Forge KVS limits.
+const MAX_LINKED_PAGES = 10;
+const MAX_PAGE_CANDIDATES = 15;
+const MAX_STORED_DOCUMENTS = 12;
+
 /**
  * Builds the CQL used to find pages for an issue.
  *
@@ -224,9 +231,18 @@ export class ConfluenceContextAdapter {
     const documents = [];
     const warnings = [...linked.warnings];
 
+    if (candidates.length > MAX_PAGE_CANDIDATES) {
+      warnings.push({
+        source: 'confluence',
+        code: 'CONFLUENCE_PAGE_LIMIT_REACHED',
+        message: 'Additional potentially relevant Confluence pages were not read.'
+      });
+    }
+    const boundedCandidates = candidates.slice(0, MAX_PAGE_CANDIDATES);
+
     // Fetch page bodies through a bounded worker pool.
     const results = await mapWithConcurrency(
-      candidates,
+      boundedCandidates,
       3,
       candidate =>
         this.fetchPage(candidate, issueKey, uniqueTerms).then(
@@ -256,6 +272,15 @@ export class ConfluenceContextAdapter {
       (a, b) => b.relevanceScore - a.relevanceScore
     );
 
+    if (documents.length > MAX_STORED_DOCUMENTS) {
+      warnings.push({
+        source: 'confluence',
+        code: 'CONFLUENCE_DOCUMENT_LIMIT_REACHED',
+        message: 'Additional Confluence pages were omitted from the saved snapshot.'
+      });
+    }
+    const storedDocuments = documents.slice(0, MAX_STORED_DOCUMENTS);
+
     // More pages can match than are read. That is a deliberate bound (the
     // most relevant pages are read), not a collection failure, so it does
     // not make the source "partial"; it is reported as search coverage.
@@ -278,7 +303,7 @@ export class ConfluenceContextAdapter {
         linkedPages: linked.candidates.length
       },
 
-      documents,
+      documents: storedDocuments,
       warnings
     };
   }
@@ -307,7 +332,8 @@ export class ConfluenceContextAdapter {
 
       const links = await response.json();
 
-      const candidates = (Array.isArray(links) ? links : [])
+      const seen = new Set();
+      const allCandidates = (Array.isArray(links) ? links : [])
         .filter(link =>
           link.application?.type === 'com.atlassian.confluence' ||
           /\/wiki\//.test(link.object?.url || '')
@@ -319,9 +345,26 @@ export class ConfluenceContextAdapter {
           url: link.object?.url ?? null,
           explicitlyLinked: true
         }))
-        .filter(candidate => candidate.content.id);
+        .filter(candidate => {
+          if (!candidate.content.id) return false;
+          const key = String(candidate.content.id);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
 
-      return { candidates, warnings: [] };
+      const warnings = allCandidates.length > MAX_LINKED_PAGES
+        ? [{
+            source: 'confluence',
+            code: 'CONFLUENCE_LINK_LIMIT_REACHED',
+            message: 'Additional linked Confluence pages were not read.'
+          }]
+        : [];
+
+      return {
+        candidates: allCandidates.slice(0, MAX_LINKED_PAGES),
+        warnings
+      };
 
     } catch (error) {
       return {

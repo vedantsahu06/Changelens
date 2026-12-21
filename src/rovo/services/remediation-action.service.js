@@ -34,6 +34,9 @@ import {
   rovoFailure,
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
+import {
+  handlerContextForRovo
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024;
@@ -110,10 +113,7 @@ export function createRemediationAction({
 
       const response = await handleRequest({
         payload: resolved.snapshotId ? { snapshotId: resolved.snapshotId } : {},
-        context: {
-          accountId: authorization.accountId,
-          extension: { issue: { key: authorization.issueKey } }
-        }
+        context: handlerContextForRovo({ authorization, payload, context })
       });
 
       if (!response?.success) {

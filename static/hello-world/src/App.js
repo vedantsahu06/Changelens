@@ -140,7 +140,7 @@ export default function App() {
 
   useEffect(() => {
 
-    discoverContext();
+    discoverContext({ preferCache: true });
 
   }, [discoverContext]);
 
@@ -249,6 +249,7 @@ export default function App() {
             verification={verification}
             knowledge={knowledge}
             focusRequest={evidenceFocus}
+            onAnalysisChanged={reloadAnalysis}
           />
         );
 

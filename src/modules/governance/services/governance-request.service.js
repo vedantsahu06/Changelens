@@ -38,6 +38,9 @@ import {
 import {
   guardSnapshotCodeAccess
 } from '../../../shared/utils/snapshot-code-access.js';
+import {
+  installationIdFromContext
+} from '../../code-intelligence/utils/identity.js';
 
 import {
   GovernanceError
@@ -206,10 +209,7 @@ export function createGovernanceRequestHandler({
     const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
       accountId: ctx.accountId,
       cloudId: request?.context?.cloudId || null,
-      installationId:
-        request?.context?.installationId ||
-        request?.context?.installation?.installationId ||
-        null
+      installationId: installationIdFromContext(request?.context)
     });
     const snapshot = {
       ...guardedSnapshot,

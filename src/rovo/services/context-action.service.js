@@ -12,6 +12,8 @@ import {
 } from '../../shared/utils/snapshot-code-access.js';
 import {
   isFreshSnapshot,
+  isUsableStoredSnapshot,
+  attachStoredPersistence,
   PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
 
@@ -213,18 +215,18 @@ export function createContextAction({
             authorization.accountId,
             authorization.issueKey
           );
-          if (isFreshSnapshot(existing, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS)) {
+          if (
+            isFreshSnapshot(existing, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS) &&
+            isUsableStoredSnapshot(existing.snapshot, authorization) &&
+            existing.snapshot?.context?.codeContext
+          ) {
+            const storedSnapshot = attachStoredPersistence(existing.snapshot, existing);
             const candidate = await guardSnapshotCodeAccess(
-              existing.snapshot,
+              storedSnapshot,
               identity,
               { allowRecentPanelSnapshot: true }
             );
-            const candidateIssueId = candidate?.context?.jira?.issue?.id;
-            const candidateValid = candidateIssueId &&
-              String(candidateIssueId) === String(authorization.issueId) &&
-              ['valid', 'valid-with-limitations'].includes(candidate.validation?.status) &&
-              candidate.validation?.graphIntegrity === 'passed';
-            if (candidateValid) {
+            if (isUsableStoredSnapshot(candidate, authorization)) {
               snapshot = candidate;
               contextMode = 'reused-recent-snapshot';
               reusedSnapshotId = existing.snapshotId || null;

@@ -48,6 +48,49 @@ function hasUsableCodeEvidence(snapshot) {
   );
 }
 
+
+/**
+ * A stored snapshot can only be reused for an action when it still describes
+ * the authorized issue and passed context integrity validation. This mirrors
+ * the checks applied to a newly discovered snapshot.
+ */
+export function isUsableStoredSnapshot(snapshot, authorization) {
+  const issueId = snapshot?.context?.jira?.issue?.id;
+  return Boolean(
+    issueId &&
+    String(issueId) === String(authorization?.issueId) &&
+    ['valid', 'valid-with-limitations'].includes(snapshot.validation?.status) &&
+    snapshot.validation?.graphIntegrity === 'passed'
+  );
+}
+
+
+/**
+ * Reused snapshots are read back from storage without the transient
+ * `persistence` marker written by the original discovery request. Re-attach
+ * it so analyzers created with `runAnalysis(snapshot)` emit module results
+ * linked to the actual persisted snapshot ID instead of an unpersisted hash.
+ */
+export function attachStoredPersistence(snapshot, stored) {
+  if (!snapshot || !stored?.snapshotId) return snapshot;
+  if (
+    snapshot.persistence?.status === 'persisted' &&
+    snapshot.persistence.snapshotId === stored.snapshotId
+  ) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    persistence: {
+      status: 'persisted',
+      snapshotId: stored.snapshotId,
+      issueKey: snapshot.issueKey || null,
+      createdAt: stored.createdAt || null,
+      expiresAt: stored.expiresAt || snapshot.persistence?.expiresAt || null
+    }
+  };
+}
+
 const CLOUD_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -235,9 +278,19 @@ export async function resolveAnalysisSnapshot({
     : null;
 
   if (isFreshSnapshot(existing, maxAgeMs)) {
+    if (!isUsableStoredSnapshot(existing.snapshot, authorization)) {
+      return {
+        failure: rovoFailure(
+          module,
+          'CONTEXT_VALIDATION_FAILED',
+          'The stored issue context could not be verified. Refresh the ChangeLens panel and try again.'
+        )
+      };
+    }
     const identity = resolveRovoIdentity({ authorization, payload, context });
     const hadCode = Boolean(existing.snapshot?.context?.codeContext);
-    const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity, {
+    const storedSnapshot = attachStoredPersistence(existing.snapshot, existing);
+    const guarded = await guardSnapshotCodeAccess(storedSnapshot, identity, {
       allowRecentPanelSnapshot: true
     });
     return {
@@ -271,12 +324,14 @@ export async function resolveAnalysisSnapshot({
   if (
     !hasUsableCodeEvidence(snapshot) &&
     existing?.snapshot &&
+    isUsableStoredSnapshot(existing.snapshot, authorization) &&
     hasUsableCodeEvidence(existing.snapshot) &&
     isFreshSnapshot(existing, Math.max(maxAgeMs, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS))
   ) {
     const identity = resolveRovoIdentity({ authorization, payload, context });
+    const storedSnapshot = attachStoredPersistence(existing.snapshot, existing);
     const guardedFallback = await guardSnapshotCodeAccess(
-      existing.snapshot,
+      storedSnapshot,
       identity,
       { allowRecentPanelSnapshot: true }
     );

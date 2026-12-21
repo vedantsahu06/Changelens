@@ -359,22 +359,27 @@ export class KnowledgeRetentionRepository {
       .filter(key => typeof key === 'string' && key.trim());
 
     const records = [];
+    // Read in small concurrent batches instead of one serial KVS round-trip
+    // per issue. Results are still appended in index order and stop at the
+    // requested limit; corrupted records remain safely skipped.
+    const batchSize = 8;
 
-    for (const issueKey of issueKeys) {
+    for (let start = 0; start < issueKeys.length && records.length < limit; start += batchSize) {
+      const batch = issueKeys.slice(start, start + batchSize);
+      const loaded = await Promise.all(batch.map(async issueKey => {
+        try {
+          return await this.get(issueKey);
+        } catch {
+          // A corrupted or mismatched record is skipped; it is never used
+          // as trusted knowledge.
+          return null;
+        }
+      }));
 
-      if (records.length >= limit) break;
-
-      try {
-
-        const record = await this.get(issueKey);
-
+      for (const record of loaded) {
         if (record) records.push(record);
-
-      } catch {
-        // A corrupted or mismatched record is skipped; it is never used
-        // as trusted knowledge.
+        if (records.length >= limit) break;
       }
-
     }
 
     return records;

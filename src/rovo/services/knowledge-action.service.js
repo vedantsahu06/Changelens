@@ -26,6 +26,9 @@ import {
   rovoFailure,
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
+import {
+  handlerContextForRovo
+} from '../../modules/code-intelligence/utils/identity.js';
 
 
 const failure = (code, message) => rovoFailure('S3', code, message);
@@ -89,10 +92,7 @@ export function createGetRetainedKnowledgeAction({
 
       const response = await handleRequest({
         payload: resolved.snapshotId ? { snapshotId: resolved.snapshotId } : {},
-        context: {
-          accountId: authorization.accountId,
-          extension: { issue: { key: authorization.issueKey } }
-        }
+        context: handlerContextForRovo({ authorization, payload, context })
       });
 
       if (!response?.remediation && !response?.knowledge) {

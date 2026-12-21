@@ -39,6 +39,7 @@ test('Rovo governance reuses a valid recent snapshot and distinguishes zero iden
   assert.equal(response.governance.summary.total, 0);
   assert.match(response.governance.interpretation, /not proof/);
   assert.equal(calls[0].context.accountId, 'viewer');
+  assert.equal(calls[0].context.cloudId, cloudId);
   assert.equal(calls[0].payload.snapshotId, 'snap-1');
   assert.equal(calls.length, 1);
 });

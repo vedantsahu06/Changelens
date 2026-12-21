@@ -4,6 +4,9 @@ import {
   rovoFailure,
   DEFAULT_SNAPSHOT_MAX_AGE_MS
 } from './rovo-snapshot.service.js';
+import {
+  handlerContextForRovo
+} from '../../modules/code-intelligence/utils/identity.js';
 
 const fail = (code, message) => rovoFailure('M3', code, message);
 const clip = value => typeof value === 'string' ? value.slice(0, 600) : null;
@@ -78,10 +81,7 @@ export function createGovernanceAction({
       }
       const response = await requestHandler({
         payload: { snapshotId: resolved.snapshotId },
-        context: {
-          accountId: authorization.accountId,
-          extension: { issue: { key: authorization.issueKey } }
-        }
+        context: handlerContextForRovo({ authorization, payload, context })
       });
       const result = response?.result;
       if (!response?.success || result?.module !== 'M3' ||

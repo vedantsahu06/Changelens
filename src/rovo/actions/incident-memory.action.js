@@ -17,6 +17,10 @@ import {
 } from '../../modules/incident-memory/repositories/resolution-knowledge.repository';
 
 import {
+  retainedOutcomesProvider
+} from '../../modules/knowledge-retention/runtime';
+
+import {
   RovoAuthorizationService
 } from '../services/authorization.service';
 
@@ -42,6 +46,8 @@ export const analyzeIncidentMemoryForRovo =
       new PostmortemSearchAdapter(),
 
     knowledgeRepository:
-      new ResolutionKnowledgeRepository({ storage: kvs })
+      new ResolutionKnowledgeRepository({ storage: kvs }),
+
+    retainedOutcomesProvider
 
   });

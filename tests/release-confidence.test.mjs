@@ -190,11 +190,11 @@ const conditionFor = (result, id) => result.data.conditions.find(item => item.id
 // Registry and orchestration
 // ---------------------------------------------------------------------
 
-test('M5 requires M1, M2 and M4, uses M3 optionally and is registered', () => {
+test('M5 requires M1, M2 and M4, uses M3, S1 and S2 optionally and is registered', () => {
 
   assert.deepEqual(getModuleDependencies('M5'), ['M0', 'M1', 'M2', 'M4']);
 
-  assert.deepEqual(getOptionalModuleDependencies('M5'), ['M3']);
+  assert.deepEqual(getOptionalModuleDependencies('M5'), ['M3', 'S1', 'S2']);
 
   assert.equal(DEFAULT_ANALYZERS.M5, analyzeReleaseConfidence);
 

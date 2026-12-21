@@ -1,0 +1,202 @@
+/* M0 Bitbucket Code Intelligence */
+
+.cl-code-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--cl-border);
+  border-radius: var(--cl-radius);
+  background: var(--cl-surface);
+}
+
+.cl-code-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cl-code-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.cl-code-card-head p,
+.cl-code-muted {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-code-status {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--cl-surface-hover);
+  color: var(--cl-text-secondary);
+}
+
+.cl-code-status--connected {
+  background: var(--ds-background-success, #dcfff1);
+  color: var(--cl-success);
+}
+
+.cl-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cl-code-secondary-button,
+.cl-code-link-button {
+  padding: 7px 11px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-surface);
+  color: var(--cl-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cl-code-link-button {
+  padding: 3px 7px;
+  border-color: transparent;
+}
+
+.cl-code-error {
+  margin: 0;
+  color: var(--cl-danger);
+  font-size: 12px;
+}
+
+.cl-code-associations h4,
+.cl-code-summary h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cl-code-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  margin-top: 10px;
+}
+
+.cl-code-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-code-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 5px;
+  background: var(--cl-surface);
+  color: var(--cl-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.cl-code-association-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cl-code-association-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cl-code-summary {
+  padding-top: 10px;
+  border-top: 1px solid var(--cl-border);
+}
+
+.cl-code-summary-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-code-summary-grid strong {
+  color: var(--cl-text);
+}
+
+.cl-code-diff {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--cl-border);
+  border-radius: 5px;
+  background: var(--cl-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-code-diff-added {
+  color: var(--cl-success);
+}
+
+.cl-code-diff-deleted {
+  color: var(--cl-danger);
+}
+
+.cl-code-finding--critical,
+.cl-code-finding--high {
+  border-left: 3px solid var(--cl-danger);
+}
+
+.cl-code-finding--medium {
+  border-left: 3px solid var(--cl-warning);
+}
+
+.cl-code-finding--low,
+.cl-code-finding--informational {
+  border-left: 3px solid var(--cl-border);
+}
+
+.cl-code-file-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+@media (max-width: 560px) {
+  .cl-code-form {
+    grid-template-columns: 1fr;
+  }
+}

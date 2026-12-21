@@ -85,9 +85,19 @@ export default function App() {
   // backend request for the same persisted snapshot (M1, M2, M4 and M5
   // computed once in one orchestrator run). Cached per snapshot as well.
 
+  // The same response carries S1 — Mitigation Management (the approved
+  // plan's tracker); reloadAnalysis refreshes all three after a plan
+  // change.
+
   const {
+    governance,
     remediation,
-    releaseConfidence
+    releaseConfidence,
+    mitigation,
+    verification,
+    knowledge,
+    reloading: analysisReloading,
+    reload: reloadAnalysis
   } = useReleaseAnalysis(
     snapshot?.persistence?.status === 'persisted'
       ? snapshot.persistence.snapshotId
@@ -191,6 +201,11 @@ export default function App() {
             incidentMemory={incidentMemory}
             remediation={remediation}
             releaseConfidence={releaseConfidence}
+            mitigation={{ ...mitigation, reloading: analysisReloading }}
+            verification={verification}
+            knowledge={knowledge}
+            onAnalysisChanged={reloadAnalysis}
+            onContextChanged={handleRefresh}
             onTabChange={handleTabChange}
             onExploreEvidence={handleExploreEvidence}
           />
@@ -201,8 +216,12 @@ export default function App() {
           <GraphTab
             snapshot={snapshot}
             incidentMemory={incidentMemory}
+            governance={governance}
             remediation={remediation}
             releaseConfidence={releaseConfidence}
+            mitigation={mitigation}
+            verification={verification}
+            knowledge={knowledge}
           />
         );
 
@@ -226,6 +245,9 @@ export default function App() {
             incidentMemory={incidentMemory}
             remediation={remediation}
             releaseConfidence={releaseConfidence}
+            mitigation={mitigation}
+            verification={verification}
+            knowledge={knowledge}
             focusRequest={evidenceFocus}
           />
         );

@@ -568,14 +568,86 @@ test('Reports accurate module availability without raw labels', () => {
 
   assert.match(capabilities.remediation, /analyze-remediation/);
 
-  for (const module of ['governance', 'releaseConfidence']) {
-    assert.equal(capabilities[module], 'Not yet available in ChangeLens.');
-  }
+  assert.match(capabilities.governance, /analyze-governance/);
+  assert.match(capabilities.releaseConfidence, /assess-release-confidence/);
 
   assert.doesNotMatch(JSON.stringify(capabilities), /not_integrated/);
 
   assert.equal(result.blastRadius, undefined);
 
+});
+
+
+test('Does not send internal resource identifiers or raw discovery codes to Rovo', () => {
+
+  const snapshot = createSnapshot();
+  const serviceId = 'ari:cloud:graph::service/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222';
+
+  snapshot.context.jiraServiceManagement.services = [{
+    id: serviceId,
+    name: 'Checkout API',
+    tier: 1,
+    metadataStatus: 'collected',
+    affectedIncidentKeys: ['CLOPS-7']
+  }];
+  snapshot.context.jiraServiceManagement.serviceDependencies = {
+    status: 'partial',
+    relationships: [{
+      sourceServiceId: serviceId,
+      targetServiceId: 'ari:cloud:graph::service/other',
+      sourceName: 'Checkout API',
+      targetName: 'Gateway',
+      evidence: { workspaceId: 'ws-secret', attributeId: 'attr-1' }
+    }]
+  };
+  snapshot.context.jiraServiceManagement.incidents = [{
+    key: 'CLOPS-7',
+    summary: 'Checkout outage',
+    status: 'Resolved',
+    affectedServiceIds: [serviceId],
+    discovery: {
+      relationship: 'EXPLICIT_INCIDENT_LINK',
+      mentionedInDocuments: ['Checkout runbook'],
+      matchedLabels: [],
+      alreadyDiscovered: false
+    }
+  }];
+  snapshot.context.developmentContext.pullRequests = [{
+    id: 'ari:cloud:bitbucket::pr/1',
+    displayId: '#1',
+    title: 'Fix checkout timeout',
+    linkedIssues: ['CL-1']
+  }];
+  snapshot.context.confluence.documents = [{
+    id: '777',
+    title: 'Checkout runbook',
+    relationship: 'DOCUMENT_MENTIONS_ISSUE',
+    content: 'Runbook text.'
+  }];
+  snapshot.warnings.push({
+    source: 'jiraServiceManagement',
+    code: 'SERVICE_METADATA_UNAVAILABLE',
+    message: `Service ${serviceId}: HTTP 403`
+  });
+
+  const result = serializer.serialize(snapshot);
+  const text = JSON.stringify(result);
+
+  assert.ok(!text.includes('ari:cloud'));
+  assert.ok(!text.includes('ws-secret'));
+  assert.ok(!/EXPLICIT_INCIDENT_LINK|identifier-only/.test(text));
+  assert.equal(result.infrastructure.services[0].name, 'Checkout API');
+  assert.equal(result.infrastructure.services[0].id, undefined);
+  assert.equal(result.infrastructure.services[0].metadataStatus, 'Service details collected');
+  assert.equal(result.infrastructure.relationships[0].source, 'Checkout API');
+  assert.equal(result.infrastructure.relationships[0].dependsOn, 'Gateway');
+  assert.equal(result.operationalContext.incidents[0].discovery.relationship, 'Explicitly linked to the change');
+  assert.deepEqual(result.operationalContext.incidents[0].discovery.mentionedInDocuments, ['Checkout runbook']);
+  assert.equal(result.operationalContext.incidents[0].affectedServiceIds, undefined);
+  assert.equal(result.development.pullRequests[0].id, undefined);
+  assert.equal(result.documentation.documents[0].id, undefined);
+  assert.match(result.collectionWarnings[0].message, /a linked resource/);
+  assert.doesNotMatch(result.collectionWarnings[0].message, /HTTP 403/);
 });
 
 

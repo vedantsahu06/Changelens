@@ -12,8 +12,16 @@ import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
 
+// S1 + S2 + S3: approved mitigation plan, verification and retained
+// verified outcomes.
 import {
-  governanceRequests
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../modules/knowledge-retention/runtime';
+
+// M3: Persisted governance state.
+import {
+  governanceProvider
 } from './governance.resolver';
 
 
@@ -34,10 +42,15 @@ const handleRemediationRequest =
     postmortemSearchAdapter:
       new PostmortemSearchAdapter(),
 
-    // M3 governance state for this issue (filtered to what the user can
-    // access), so M4 reflects verified evidence and waivers.
-    governanceProvider: (request, snapshotId) =>
-      governanceRequests.moduleResultFor(request, snapshotId)
+    // S1 + S2 + S3: approved plan, tracked verification work and
+    // retained verified outcomes.
+    loadWorkflow:
+      workflowLoader,
+
+    retainedOutcomesProvider,
+
+    // M3: Governance state, filtered according to user access.
+    governanceProvider
 
   });
 

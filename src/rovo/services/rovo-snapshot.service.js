@@ -21,7 +21,32 @@
  * Dependencies are injected so it can be tested without Forge.
  */
 
+import {
+  guardSnapshotCodeAccess,
+  hasSnapshotCodeAccessChecker
+} from '../../shared/utils/snapshot-code-access.js';
+import {
+  resolveRovoIdentity
+} from '../../modules/code-intelligence/utils/identity.js';
+
+
 export const DEFAULT_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
+
+// A panel-collected snapshot can be reused by Rovo for up to an hour when
+// Forge's Rovo invocation context cannot see the resolver's external-auth
+// grant. Explicit ChangeLens disconnect still fails closed.
+export const PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS = 60 * 60 * 1000;
+
+
+function hasUsableCodeEvidence(snapshot) {
+  const code = snapshot?.context?.codeContext;
+  return Boolean(
+    code &&
+    ['collected', 'partial'].includes(code.status) &&
+    Array.isArray(code.repositories) &&
+    code.repositories.length > 0
+  );
+}
 
 const CLOUD_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,16 +135,20 @@ export async function discoverVerifiedSnapshot({
   authorization,
   payload,
   context,
-  contextDiscoveryService
+  contextDiscoveryService,
+  userAssociations = []
 }) {
 
   const cloudFailure = verifyCloudContext(module, payload, context);
 
   if (cloudFailure) return { failure: cloudFailure };
 
+  const identity = resolveRovoIdentity({ authorization, payload, context });
+
   const snapshot = await contextDiscoveryService.discover(
     authorization.issueKey,
-    payload.context.cloudId
+    payload.context.cloudId,
+    { identity, userAssociations }
   );
 
   // Reject a snapshot for a different issue than the one authorised.
@@ -150,7 +179,24 @@ export async function discoverVerifiedSnapshot({
     };
   }
 
-  return { snapshot };
+  // A fresh collection that successfully authorized the user and read
+  // repositories already proves current code access. Re-checking
+  // hasCredentials immediately can hit a transient false negative and hide
+  // code that was just collected. Failed/empty collections still pass
+  // through the fail-closed revalidation hook.
+  const code = snapshot?.context?.codeContext;
+  const collectedWithAccess = Boolean(
+    code &&
+    ['collected', 'partial'].includes(code.status) &&
+    Array.isArray(code.repositories) &&
+    code.repositories.length > 0
+  );
+
+  const guardedSnapshot = collectedWithAccess
+    ? snapshot
+    : await guardSnapshotCodeAccess(snapshot, identity);
+
+  return { snapshot: guardedSnapshot, codeAccessChecked: true };
 
 }
 
@@ -171,8 +217,16 @@ export async function resolveAnalysisSnapshot({
   contextDiscoveryService,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   requirePersistence = false,
+  userAssociations = [],
   logger = console
 }) {
+
+  // The platform-supplied cloud context must be valid for every action,
+  // including one that reuses a fresh snapshot. Check it before touching
+  // storage so a mismatched installation never reads another context.
+  const cloudFailure = verifyCloudContext(module, payload, context);
+
+  if (cloudFailure) return { failure: cloudFailure };
 
   const existing = snapshotRepository
     ? await snapshotRepository
@@ -181,12 +235,18 @@ export async function resolveAnalysisSnapshot({
     : null;
 
   if (isFreshSnapshot(existing, maxAgeMs)) {
+    const identity = resolveRovoIdentity({ authorization, payload, context });
+    const hadCode = Boolean(existing.snapshot?.context?.codeContext);
+    const guarded = await guardSnapshotCodeAccess(existing.snapshot, identity, {
+      allowRecentPanelSnapshot: true
+    });
     return {
-      snapshot: existing.snapshot,
+      snapshot: guarded,
       snapshotId: existing.snapshotId,
       snapshotCreatedAt: existing.createdAt,
       contextMode: 'reused-recent-snapshot',
-      persisted: true
+      persisted: true,
+      codeAccessChecked: hadCode && hasSnapshotCodeAccessChecker()
     };
   }
 
@@ -195,12 +255,42 @@ export async function resolveAnalysisSnapshot({
     authorization,
     payload,
     context,
-    contextDiscoveryService
+    contextDiscoveryService,
+    userAssociations
   });
 
   if (discovered.failure) return discovered;
 
-  const snapshot = discovered.snapshot;
+  let snapshot = discovered.snapshot;
+
+  // In a Rovo invocation Forge can hide the user's external-auth grant from
+  // `hasCredentials()` (while the Jira panel resolver sees it). When fresh
+  // discovery therefore lacks code evidence, fall back to a recent snapshot
+  // that the ChangeLens panel collected for the same account + issue. The
+  // access guard still blocks explicit disconnect.
+  if (
+    !hasUsableCodeEvidence(snapshot) &&
+    existing?.snapshot &&
+    hasUsableCodeEvidence(existing.snapshot) &&
+    isFreshSnapshot(existing, Math.max(maxAgeMs, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS))
+  ) {
+    const identity = resolveRovoIdentity({ authorization, payload, context });
+    const guardedFallback = await guardSnapshotCodeAccess(
+      existing.snapshot,
+      identity,
+      { allowRecentPanelSnapshot: true }
+    );
+    if (hasUsableCodeEvidence(guardedFallback)) {
+      return {
+        snapshot: guardedFallback,
+        snapshotId: existing.snapshotId,
+        snapshotCreatedAt: existing.createdAt,
+        contextMode: 'reused-panel-snapshot',
+        persisted: true,
+        codeAccessChecked: true
+      };
+    }
+  }
 
   let persistence = null;
 
@@ -230,7 +320,10 @@ export async function resolveAnalysisSnapshot({
     snapshotId: persistence?.snapshotId ?? null,
     snapshotCreatedAt: persistence?.createdAt ?? snapshot.generatedAt ?? null,
     contextMode: 'fresh-discovery',
-    persisted: Boolean(persistence?.snapshotId)
+    persisted: Boolean(persistence?.snapshotId),
+    // Fresh discovery enforced authorization through the collection itself
+    // (or failed closed in discoverVerifiedSnapshot).
+    codeAccessChecked: discovered.codeAccessChecked !== false
   };
 
 }

@@ -1,0 +1,198 @@
+/* S2 — Verification Engine (verification card, form and evidence) */
+
+
+.cl-verify-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cl-verify-group-title {
+  margin: 4px 0 0;
+
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--cl-text-secondary);
+}
+
+.cl-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+  font-size: 12px;
+}
+
+.cl-check {
+  display: flex;
+  gap: 6px;
+}
+
+.cl-check > span:first-child {
+  width: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.cl-check--pass > span:first-child { color: var(--cl-success); }
+.cl-check--fail > span:first-child { color: var(--cl-danger); }
+.cl-check--unknown > span:first-child { color: var(--cl-text-secondary); }
+
+.cl-verify-record {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  padding: 8px 10px;
+
+  border-left: 3px solid var(--cl-success);
+  border-radius: 4px;
+
+  font-size: 12px;
+
+  background: var(--cl-surface-hover);
+}
+
+.cl-proof-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+  font-size: 12px;
+}
+
+.cl-proof-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.cl-proof-kind {
+  padding: 0 6px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
+
+  font-size: 11px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-proof--muted {
+  color: var(--cl-text-secondary);
+}
+
+.cl-proof-open {
+  text-align: left;
+}
+
+.cl-verify-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  padding: 10px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 4px;
+}
+
+.cl-verify-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  margin: 0;
+  padding: 0;
+
+  border: 0;
+}
+
+.cl-verify-outcome legend {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.cl-verify-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 6px 10px;
+
+  border: 1px solid var(--cl-border);
+  border-radius: 4px;
+
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cl-verify-choice--active {
+  border-color: var(--cl-success);
+  box-shadow: inset 0 0 0 1px var(--cl-success);
+}
+
+.cl-verify-choice--fail.cl-verify-choice--active {
+  border-color: var(--cl-danger);
+  box-shadow: inset 0 0 0 1px var(--cl-danger);
+}
+
+.cl-verify-confirm em {
+  font-style: normal;
+  font-weight: 600;
+}
+
+.cl-verify-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  font-size: 12px;
+}
+
+.cl-proof-add .cl-input:not(.cl-input--short) {
+  flex: 1;
+  min-width: 160px;
+}
+
+.cl-form-error {
+  margin: 0;
+
+  font-size: 12px;
+  color: var(--cl-danger);
+}
+
+.cl-verify-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.cl-verify-history {
+  font-size: 12px;
+  color: var(--cl-text-secondary);
+}
+
+.cl-verify-history ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.cl-verify-record--failed {
+  border-left-color: var(--cl-danger);
+}
+
+.cl-verify-group-title .cl-link-button {
+  margin-left: 6px;
+  text-transform: none;
+  letter-spacing: 0;
+}

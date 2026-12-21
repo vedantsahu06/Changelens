@@ -13,17 +13,29 @@ import MitigationView from './MitigationView';
 
 import ReleaseView from './ReleaseView';
 
+import MitigationTrackerView from './MitigationTrackerView';
 
-// Analytical views backed by an implemented module (M0 context, M1
-// Blast Radius, M2 Incident History, M4 Mitigation Map, M5 Release
-// Readiness). Other views remain placeholders until their module is
-// integrated.
+import VerificationView from './VerificationView';
+
+import KnowledgeView from './KnowledgeView';
+
+import GovernanceGraphView from './GovernanceGraphView';
+
+
+// Every analytical view backed by a registered ChangeLens module: M0
+// context, M1 Blast Radius, M2 Incident History, M3 Risk & Governance,
+// M4 Mitigation Map, M5 Release Readiness, S1 Mitigation Tracker, S2
+// Verification Map and S3 Knowledge Retention.
 const AVAILABLE_MODES = new Set([
   'context',
   'blast-radius',
   'incident-history',
+  'governance',
   'mitigation',
-  'release'
+  'mitigation-tracker',
+  'release',
+  'verification',
+  'knowledge'
 ]);
 
 
@@ -64,6 +76,13 @@ const GRAPH_MODES = [
       'Explore the risks of this change and the mitigation actions planned for them.'
   },
   {
+    id: 'mitigation-tracker',
+    label: 'Mitigation Tracker',
+    module: 'S1',
+    description:
+      'Explore how far the approved mitigation plan is for each risk of this change.'
+  },
+  {
     id: 'release',
     label: 'Release Readiness',
     module: 'M5',
@@ -75,7 +94,14 @@ const GRAPH_MODES = [
     label: 'Verification Map',
     module: 'S2',
     description:
-      'Explore verified outcomes and remaining risks.'
+      'Explore which risks are verified and which are still unresolved.'
+  },
+  {
+    id: 'knowledge',
+    label: 'Knowledge Retention',
+    module: 'S3',
+    description:
+      'Explore which verified outcomes are retained for future changes and how retained historical knowledge connects to this change.'
   }
 ];
 
@@ -83,8 +109,12 @@ const GRAPH_MODES = [
 export default function GraphTab({
   snapshot,
   incidentMemory,
+  governance,
   remediation,
-  releaseConfidence
+  releaseConfidence,
+  mitigation,
+  verification,
+  knowledge
 }) {
 
   const [activeMode, setActiveMode] =
@@ -170,9 +200,25 @@ export default function GraphTab({
 
         <BlastRadiusView snapshot={snapshot} />
 
+      ) : activeMode === 'governance' ? (
+
+        <GovernanceGraphView graph={graph} governance={governance} />
+
       ) : activeMode === 'mitigation' ? (
 
         <MitigationView graph={graph} remediation={remediation} />
+
+      ) : activeMode === 'mitigation-tracker' ? (
+
+        <MitigationTrackerView graph={graph} mitigation={mitigation} remediation={remediation} />
+
+      ) : activeMode === 'verification' ? (
+
+        <VerificationView graph={graph} verification={verification} mitigation={mitigation} />
+
+      ) : activeMode === 'knowledge' ? (
+
+        <KnowledgeView graph={graph} knowledge={knowledge} mitigation={mitigation} />
 
       ) : activeMode === 'release' ? (
 

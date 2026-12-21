@@ -104,8 +104,19 @@ const TYPE_CATEGORIES = {
   DEPENDS_ON: 'operational',
 
   LINKED_PULL_REQUEST: 'development',
+  LINKED_REPOSITORY: 'development',
   PART_OF_REPOSITORY: 'development',
   LINKED_DEPLOYMENT: 'development',
+
+  // Bitbucket Code Intelligence (M0 subsystem)
+  CONTAINS_FILE: 'development',
+  INTRODUCES_FILE: 'development',
+  MODIFIES_FILE: 'development',
+  DELETES_FILE: 'development',
+  RENAMES_FILE: 'development',
+  CONTAINS_SYMBOL: 'development',
+  MODIFIES_SYMBOL: 'development',
+  IMPORTS: 'development',
 
   DOCUMENT_MENTIONS_ISSUE: 'documentation',
   POTENTIALLY_RELATED_DOCUMENT: 'documentation',
@@ -130,7 +141,8 @@ const LABELS = {
   HAS_SUBTASK: 'Has subtask',
   HAS_COMPONENT: 'Has component',
   TARGETS_RELEASE: 'Targets release',
-  AFFECTS_VERSION: 'Affects version'
+  AFFECTS_VERSION: 'Affects version',
+  LINKED_REPOSITORY: 'Code repository'
 };
 
 function normalizeRelationship(edge) {
@@ -191,8 +203,9 @@ function normalizeRelationship(edge) {
   return result;
 }
 
-export function buildGraphLayout(graph) {
+export function buildGraphLayout(graph, options = {}) {
   const rootId = graph.rootId;
+  const positionOverrides = options?.positions || null;
 
   const groups = {
     ownership: [],
@@ -241,11 +254,29 @@ export function buildGraphLayout(graph) {
     return 'additional';
   }
 
+  function resolvePosition(id, x, y) {
+    if (!positionOverrides) return { x, y };
+
+    const override = positionOverrides instanceof Map
+      ? positionOverrides.get(id)
+      : positionOverrides[id];
+
+    if (
+      override &&
+      Number.isFinite(override.x) &&
+      Number.isFinite(override.y)
+    ) {
+      return { x: override.x, y: override.y };
+    }
+
+    return { x, y };
+  }
+
   function createNode(node, role, x, y) {
     return {
       id: node.id,
       type: 'entity',
-      position: { x, y },
+      position: resolvePosition(node.id, x, y),
       draggable: true,
 
       data: {
@@ -598,8 +629,8 @@ export function buildGraphLayout(graph) {
       },
 
       labelStyle: {
-        fontSize: 12,
-        fontWeight: 700,
+        fontSize: 11,
+        fontWeight: 600,
         fill: appearance.color
       },
 
@@ -611,8 +642,8 @@ export function buildGraphLayout(graph) {
         strokeWidth: 0.8
       },
 
-      labelBgPadding: [8, 5],
-      labelBgBorderRadius: 5,
+      labelBgPadding: [6, 4],
+      labelBgBorderRadius: 4,
 
       interactionWidth: 24,
 
@@ -629,4 +660,210 @@ export function buildGraphLayout(graph) {
   }
 
   return { nodes, edges };
+}
+
+
+function isFinitePosition(position) {
+  return Boolean(
+    position &&
+    Number.isFinite(position.x) &&
+    Number.isFinite(position.y)
+  );
+}
+
+
+/**
+ * Finds the nearest free card slot around a parent card without moving any
+ * existing node. Cards use the same footprint as the layout tests: 240 x 170
+ * with a clear gap; the candidate grid matches the existing column/row
+ * rhythm so new children line up with siblings.
+ */
+export function findFreePositionNearParent(
+  parentPosition,
+  occupiedPositions,
+  rootPosition = null
+) {
+
+  const parent = { x: parentPosition.x, y: parentPosition.y };
+  const occupied = Array.from(occupiedPositions || [])
+    .filter(isFinitePosition)
+    .map(position => ({ x: position.x, y: position.y }));
+
+  const minDx = NODE_WIDTH + 60;
+  const minDy = CARD_HEIGHT + 50;
+  const stepX = NODE_WIDTH + 100;
+  const rowStep = ROW_HEIGHT;
+  const verticalStep = CARD_HEIGHT + 130;
+  const offsets = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8];
+
+  const preferX = !rootPosition || parent.x >= rootPosition.x ? 1 : -1;
+  const preferY = !rootPosition || parent.y >= rootPosition.y ? 1 : -1;
+  const horizontalSigns = preferX === 1 ? [1, -1] : [-1, 1];
+  const verticalSigns = preferY === 1 ? [1, -1] : [-1, 1];
+  const horizontalFirst =
+    !rootPosition ||
+    Math.abs(parent.x - rootPosition.x) >= Math.abs(parent.y - rootPosition.y);
+
+  function isFree(candidate) {
+    return !occupied.some(position =>
+      Math.abs(candidate.x - position.x) < minDx &&
+      Math.abs(candidate.y - position.y) < minDy
+    );
+  }
+
+  const seen = new Set();
+
+  function tryCandidate(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const key = `${Math.round(x)},${Math.round(y)}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const candidate = { x, y };
+    return isFree(candidate) ? candidate : null;
+  }
+
+  function tryHorizontal(sign, ring) {
+    const x = parent.x + sign * stepX * ring;
+
+    for (const offset of offsets) {
+      const found = tryCandidate(x, parent.y + offset * rowStep);
+      if (found) return found;
+    }
+
+    return null;
+  }
+
+  function tryVertical(sign, ring) {
+    const y = parent.y + sign * verticalStep * ring;
+
+    for (const offset of offsets) {
+      const found = tryCandidate(parent.x + offset * stepX, y);
+      if (found) return found;
+    }
+
+    return null;
+  }
+
+  // Prefer growing outward, away from the root, so expanded branches read
+  // as tidy extensions of their parent rather than folding back across
+  // unrelated nodes. Inward/opposite slots are only a last resort in very
+  // dense layouts.
+  for (let ring = 1; ring <= 30; ring += 1) {
+    const finders = horizontalFirst
+      ? [
+          () => tryHorizontal(horizontalSigns[0], ring),
+          () => tryVertical(verticalSigns[0], ring),
+          () => tryVertical(verticalSigns[1], ring),
+          () => tryHorizontal(horizontalSigns[1], ring)
+        ]
+      : [
+          () => tryVertical(verticalSigns[0], ring),
+          () => tryHorizontal(horizontalSigns[0], ring),
+          () => tryHorizontal(horizontalSigns[1], ring),
+          () => tryVertical(verticalSigns[1], ring)
+        ];
+
+    for (const find of finders) {
+      const found = find();
+      if (found) return found;
+    }
+  }
+
+  // Extremely dense fallback: keep stepping downwards on the preferred side.
+  return {
+    x: parent.x + horizontalSigns[0] * stepX,
+    y: parent.y + horizontalSigns[0] * minDy * (occupied.length + 1)
+  };
+}
+
+
+/**
+ * Builds a layout for an expansion change while preserving every existing
+ * node position (including positions moved by the user). Newly revealed
+ * children are placed beside their visible parent; unrelated branches are
+ * not laid out again. Pass `fresh: true` only for a new graph/focus mode.
+ */
+export function buildIncrementalLayout(graph, {
+  previousPositions = new Map(),
+  expansion = null,
+  parentId = null,
+  fresh = false
+} = {}) {
+
+  const positions = new Map();
+
+  if (!fresh && previousPositions) {
+    const entries = previousPositions instanceof Map
+      ? previousPositions.entries()
+      : Object.entries(previousPositions || {});
+
+    for (const [id, position] of entries) {
+      if (isFinitePosition(position)) {
+        positions.set(id, { x: position.x, y: position.y });
+      }
+    }
+  }
+
+  if (fresh || positions.size === 0) {
+    return buildGraphLayout(graph);
+  }
+
+  const rootId = expansion?.rootId || graph.rootId || null;
+  const rootPosition = positions.get(rootId) || null;
+  const seen = new Set();
+
+  for (const node of graph.nodes || []) {
+
+    if (!node || seen.has(node.id)) continue;
+    seen.add(node.id);
+
+    if (positions.has(node.id)) continue;
+
+    let chosenParent = null;
+
+    if (
+      parentId &&
+      positions.has(parentId) &&
+      (
+        !expansion ||
+        (expansion.childrenById?.get(parentId) || []).includes(node.id)
+      )
+    ) {
+      chosenParent = parentId;
+    }
+
+    if (!chosenParent) {
+      const parents = expansion?.parentsById?.get(node.id) || [];
+
+      for (const parent of parents) {
+        if (positions.has(parent)) {
+          chosenParent = parent;
+          break;
+        }
+      }
+    }
+
+    if (!chosenParent && parentId && positions.has(parentId)) {
+      chosenParent = parentId;
+    }
+
+    if (!chosenParent && rootId && positions.has(rootId)) {
+      chosenParent = rootId;
+    }
+
+    const parentPosition = chosenParent
+      ? positions.get(chosenParent)
+      : (rootPosition || { x: 0, y: 0 });
+
+    const position = findFreePositionNearParent(
+      parentPosition,
+      positions.values(),
+      rootPosition
+    );
+
+    positions.set(node.id, position);
+
+  }
+
+  return buildGraphLayout(graph, { positions });
 }

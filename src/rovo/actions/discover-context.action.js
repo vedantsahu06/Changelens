@@ -20,6 +20,11 @@ import {
   createContextAction
 } from '../services/context-action.service';
 
+import {
+  bitbucketAuthService,
+  repositoryAssociationRepository
+} from '../../modules/code-intelligence/runtime';
+
 
 const authorizationService =
   new RovoAuthorizationService();
@@ -43,6 +48,10 @@ export const discoverEngineeringContext =
     evidenceSerializer,
 
     snapshotRepository:
-      new SnapshotRepository({ storage: kvs })
+      new SnapshotRepository({ storage: kvs }),
+
+    repositoryAssociationRepository,
+
+    bitbucketAuthService
 
   });

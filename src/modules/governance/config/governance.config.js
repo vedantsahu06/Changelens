@@ -21,7 +21,8 @@ export const RULES = Object.freeze({
   STALE_DOCUMENTATION: 'STALE_DOCUMENTATION',
   CROSS_TEAM_REVIEW: 'CROSS_TEAM_REVIEW',
   UNRESOLVED_DEPENDENCY: 'UNRESOLVED_DEPENDENCY',
-  MISSING_VALIDATION_EVIDENCE: 'MISSING_VALIDATION_EVIDENCE'
+  MISSING_VALIDATION_EVIDENCE: 'MISSING_VALIDATION_EVIDENCE',
+  CODE_RISK_REVIEW: 'CODE_RISK_REVIEW'
 });
 
 export const RULE_KEYS = Object.freeze(Object.values(RULES));
@@ -47,6 +48,10 @@ export const RULE_DEFINITIONS = Object.freeze({
   MISSING_VALIDATION_EVIDENCE: {
     name: 'Missing validation evidence',
     category: 'validation-evidence'
+  },
+  CODE_RISK_REVIEW: {
+    name: 'Code risk review',
+    category: 'code-risk'
   }
 });
 
@@ -206,7 +211,8 @@ export const DEFAULT_POLICY = Object.freeze({
     STALE_DOCUMENTATION: true,
     CROSS_TEAM_REVIEW: true,
     UNRESOLVED_DEPENDENCY: true,
-    MISSING_VALIDATION_EVIDENCE: true
+    MISSING_VALIDATION_EVIDENCE: true,
+    CODE_RISK_REVIEW: true
   }),
 
   // Minimum upstream severity that creates an obligation, per rule.
@@ -216,7 +222,8 @@ export const DEFAULT_POLICY = Object.freeze({
     STALE_DOCUMENTATION: 'low',
     CROSS_TEAM_REVIEW: 'low',
     UNRESOLVED_DEPENDENCY: 'low',
-    MISSING_VALIDATION_EVIDENCE: 'low'
+    MISSING_VALIDATION_EVIDENCE: 'low',
+    CODE_RISK_REVIEW: 'medium'
   }),
 
   // Documentation linked to the change is stale when its last revision is

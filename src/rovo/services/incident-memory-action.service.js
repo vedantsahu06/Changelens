@@ -42,6 +42,7 @@ export function createIncidentMemoryAction({
   contextDiscoveryService,
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
+  retainedOutcomesProvider = null,
   maxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   logger = console
@@ -51,6 +52,7 @@ export function createIncidentMemoryAction({
     snapshotRepository,
     postmortemSearchAdapter,
     knowledgeRepository,
+    retainedOutcomesProvider,
     logger
   });
 

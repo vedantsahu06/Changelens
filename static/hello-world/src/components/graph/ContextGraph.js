@@ -1,5 +1,6 @@
 
 import React, {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -23,8 +24,18 @@ import LaneEdge from './LaneEdge';
 import GraphInspector from './GraphInspector';
 import {
   buildGraphLayout,
+  buildIncrementalLayout,
   RELATIONSHIP_STYLES
 } from './graphLayout';
+import {
+  buildExpansionGraph,
+  initialExpandedIds,
+  selectVisibleGraph,
+  filterFocusedGraph,
+  toggleNodeExpansion,
+  hasChildren,
+  nodeLevel
+} from './graphExpansion';
 import {
   FILTERS,
   matchesFilter,
@@ -115,31 +126,46 @@ export default function ContextGraph({
 
   const focused = Boolean(overlay) && !showAllContext;
 
-  // The graph actually laid out: either the full M0 graph, or only the
-  // highlighted entities and relationships (plus the root change).
-  const visibleGraph = useMemo(() => {
-    if (!focused) return graph;
-
-    const nodeIds = new Set(overlay.highlightedNodeIds || []);
-    const edgeIds = new Set(overlay.highlightedEdgeIds || []);
-
-    nodeIds.add(graph.rootId);
-
-    return {
-      ...graph,
-      nodes: graph.nodes.filter(node => nodeIds.has(node.id)),
-      edges: graph.edges.filter(edge =>
-        edgeIds.has(edge.id) &&
-        nodeIds.has(edge.source) &&
-        nodeIds.has(edge.target)
-      )
-    };
-  }, [graph, overlay, focused]);
-
-  const layout = useMemo(
-    () => buildGraphLayout(visibleGraph),
-    [visibleGraph]
+  // The complete graph stays the source of truth. Expansion hierarchy,
+  // levels, visible nodes and visible edges are derived from it without
+  // mutating it; only expandedIds changes when the user expands/collapses.
+  const expansionGraph = useMemo(
+    () => buildExpansionGraph(graph),
+    [graph]
   );
+
+  const initialIdsForGraph = useMemo(
+    () => initialExpandedIds(expansionGraph),
+    [expansionGraph]
+  );
+
+  const [expansionState, setExpansionState] = useState(() => ({
+    graph,
+    expandedIds: initialIdsForGraph
+  }));
+
+  const expandedIds = expansionState.graph === graph
+    ? expansionState.expandedIds
+    : initialIdsForGraph;
+
+  const expandedGraph = useMemo(
+    () => selectVisibleGraph(graph, expansionGraph, expandedIds),
+    [graph, expansionGraph, expandedIds]
+  );
+
+  // With an overlay, the view is focused on the overlay entities and the
+  // ancestor path needed to reach them as branches are expanded. The path
+  // is already restricted to expansion-visible nodes, so the initial view
+  // still shows only Levels 0 and 1.
+  const visibleGraph = useMemo(() => {
+    if (!focused) return expandedGraph;
+
+    return filterFocusedGraph(
+      expandedGraph,
+      expansionGraph,
+      overlay?.highlightedNodeIds || []
+    );
+  }, [expandedGraph, expansionGraph, overlay, focused]);
 
   // Lookup structures for the optional overlay. Overlay IDs reference
   // the backend (M0) node and edge identifiers.
@@ -158,11 +184,19 @@ export default function ContextGraph({
     };
   }, [overlay]);
 
+  // Initial layout is computed once for the first visible (Levels 0 + 1)
+  // graph; subsequent expansion/collapse updates preserve node positions.
+  const initialLayoutRef = useRef(null);
+
+  if (initialLayoutRef.current === null) {
+    initialLayoutRef.current = buildGraphLayout(visibleGraph);
+  }
+
   const [nodes, setNodes, onNodesChange] =
-    useNodesState(layout.nodes);
+    useNodesState(initialLayoutRef.current.nodes);
 
   const [edges, setEdges, onEdgesChange] =
-    useEdgesState(layout.edges);
+    useEdgesState(initialLayoutRef.current.edges);
 
   const [filter, setFilter] = useState('all');
   const [selection, setSelection] = useState(null);
@@ -171,6 +205,115 @@ export default function ContextGraph({
   const canvasRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState('');
+  const [showEdgeLabels, setShowEdgeLabels] = useState(false);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState(null);
+
+  // Refs separate from React state keep drag positions, viewport fitting
+  // and the last expansion parent out of the render dependency chain.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+
+  const instanceRef = useRef(instance);
+  instanceRef.current = instance;
+
+  const lastLayoutRef = useRef({ graph: null, focused: null });
+  const lastToggleParentRef = useRef(null);
+  const shouldFitRef = useRef(true);
+
+  // A new graph (refresh, alternate view, issue change) starts from the
+  // initial Levels 0 + 1 state again.
+  useEffect(() => {
+    if (expansionState.graph === graph) return;
+
+    setExpansionState({
+      graph,
+      expandedIds: initialExpandedIds(expansionGraph)
+    });
+    setSelection(null);
+    setHoveredEdgeId(null);
+    lastToggleParentRef.current = null;
+    shouldFitRef.current = true;
+  }, [graph, expansionGraph, expansionState.graph]);
+
+  const toggleExpansion = useCallback(nodeId => {
+    const result = toggleNodeExpansion(expansionGraph, expandedIds, nodeId);
+
+    if (!result.changed) return;
+
+    const wasExpanded = expandedIds.has(nodeId);
+
+    lastToggleParentRef.current = wasExpanded ? null : nodeId;
+    shouldFitRef.current = false;
+    setHoveredEdgeId(null);
+
+    setExpansionState({
+      graph,
+      expandedIds: result.expandedIds
+    });
+  }, [expansionGraph, expandedIds, graph]);
+
+  const isAtInitialExpansion = expansionGraph.rootId
+    ? expandedIds.size === 1 && expandedIds.has(expansionGraph.rootId)
+    : expandedIds.size === 0;
+
+  function resetExpansion() {
+    if (isAtInitialExpansion) return;
+
+    // Return to the readable Levels 0 + 1 overview without refitting the
+    // viewport or discarding the user's dragged node positions.
+    setHoveredEdgeId(null);
+    lastToggleParentRef.current = null;
+    shouldFitRef.current = false;
+    setExpansionState({
+      graph,
+      expandedIds: initialExpandedIds(expansionGraph)
+    });
+  }
+
+  // Apply expansion/collapse incrementally: existing node positions (and
+  // user drags) are kept and new direct children are placed near their
+  // parent. A fresh graph/focus change uses the existing deterministic
+  // layout once; expansion never refits or resets the viewport.
+  useEffect(() => {
+    const previous = lastLayoutRef.current;
+    const fresh =
+      previous.graph !== graph ||
+      previous.focused !== focused ||
+      previous.graph === null;
+
+    const previousPositions = new Map(
+      nodesRef.current.map(node => [node.id, node.position])
+    );
+
+    const nextLayout = buildIncrementalLayout(visibleGraph, {
+      previousPositions,
+      expansion: expansionGraph,
+      parentId: lastToggleParentRef.current,
+      fresh
+    });
+
+    lastLayoutRef.current = { graph, focused };
+    lastToggleParentRef.current = null;
+
+    setNodes(nextLayout.nodes);
+    setEdges(nextLayout.edges);
+
+    if (fresh && shouldFitRef.current && instanceRef.current) {
+      shouldFitRef.current = false;
+
+      const frame = requestAnimationFrame(() => {
+        instanceRef.current?.fitView({
+          padding: 0.2,
+          duration: 300,
+          maxZoom: 1
+        });
+      });
+
+      return () => cancelAnimationFrame(frame);
+    }
+
+    return undefined;
+  }, [visibleGraph, graph, focused, expansionGraph, setNodes, setEdges]);
 
   // Listen for browser exits too, including Escape, so the button stays accurate.
   useEffect(() => {
@@ -213,16 +356,10 @@ export default function ContextGraph({
     };
   }, [instance]);
 
-  useEffect(() => {
-    setNodes(layout.nodes);
-    setEdges(layout.edges);
-    setSelection(null);
-  }, [layout, setNodes, setEdges]);
-
   const visibleIds = useMemo(() => {
     return new Set(
       nodes
-        .filter(node => matchesFilter(node.data.role, filter))
+        .filter(node => matchesFilter(node.data.role, filter, node))
         .map(node => node.id)
     );
   }, [nodes, filter]);
@@ -241,107 +378,164 @@ export default function ContextGraph({
     return connected;
   }, [selection, edges]);
 
-  const displayNodes = nodes.map(node => {
-    // Without an overlay every node is "in" the view.
-    const inOverlay =
-      !overlayIndex || overlayIndex.nodeIds.has(node.id);
+  // Hidden/filtered-out nodes and edges are removed from the arrays passed
+  // to React Flow, so descendants that are not visible are never rendered.
+  const displayNodes = useMemo(() => nodes
+    .filter(node => visibleIds.has(node.id))
+    .map(node => {
+      // Without an overlay every node is "in" the view.
+      const inOverlay =
+        !overlayIndex || overlayIndex.nodeIds.has(node.id);
 
-    const dimmedBySelection =
-      Boolean(connectedIds) && !connectedIds.has(node.id);
+      const dimmedBySelection =
+        Boolean(connectedIds) && !connectedIds.has(node.id);
 
-    // Dimming is applied through a CSS class (see .cl-node--dimmed)
-    // rather than node opacity: an opaque card keeps hiding the edges
-    // and labels behind it, while only its content fades.
-    return {
-      ...node,
-      hidden: !visibleIds.has(node.id),
-      data: {
-        ...node.data,
-        impact: overlayIndex
-          ? overlayIndex.annotations.get(node.id) || null
-          : null,
-        dimmed: dimmedBySelection || !inOverlay
-      }
-    };
-  });
+      // Dimming is applied through a CSS class (see .cl-node--dimmed)
+      // rather than node opacity: an opaque card keeps hiding the edges
+      // and labels behind it, while only its content fades.
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          impact: overlayIndex
+            ? overlayIndex.annotations.get(node.id) || null
+            : null,
+          dimmed: dimmedBySelection || !inOverlay,
+          level: nodeLevel(expansionGraph, node.id),
+          hasChildren: hasChildren(expansionGraph, node.id),
+          expanded: expandedIds.has(node.id),
+          onToggleExpand: toggleExpansion
+        }
+      };
+    }), [
+    nodes,
+    visibleIds,
+    overlayIndex,
+    connectedIds,
+    expansionGraph,
+    expandedIds,
+    toggleExpansion
+  ]);
 
-  const displayEdges = edges.map(edge => {
-    const visible =
+  const selectedNodeId = selection?.kind === 'node'
+    ? selection.value.id
+    : null;
+
+  const selectedEdgeId = selection?.kind === 'edge'
+    ? selection.value.id
+    : null;
+
+  const displayEdges = useMemo(() => edges
+    .filter(edge =>
       visibleIds.has(edge.source) &&
-      visibleIds.has(edge.target);
+      visibleIds.has(edge.target)
+    )
+    .map(edge => {
+      // Edge labels are hidden by default to keep the overview calm. They
+      // remain available on hover, for the selected edge, for edges around
+      // the selected node, and via the "Show edge labels" toggle.
+      const labelsRevealed =
+        showEdgeLabels ||
+        edge.id === hoveredEdgeId ||
+        edge.id === selectedEdgeId ||
+        Boolean(
+          selectedNodeId &&
+          (edge.source === selectedNodeId || edge.target === selectedNodeId)
+        );
 
-    const highlighted =
-      !connectedIds ||
-      (
-        connectedIds.has(edge.source) &&
-        connectedIds.has(edge.target)
-      );
+      const highlighted =
+        !connectedIds ||
+        (
+          connectedIds.has(edge.source) &&
+          connectedIds.has(edge.target)
+        );
 
-    // A consolidated layout edge is part of the overlay when any of the
-    // backend relationships it represents is highlighted.
-    const inOverlay =
-      !overlayIndex ||
-      (edge.data?.relationships || []).some(relationship =>
-        overlayIndex.edgeIds.has(relationship.id)
-      );
+      // A consolidated layout edge is part of the overlay when any of the
+      // backend relationships it represents is highlighted.
+      const inOverlay =
+        !overlayIndex ||
+        (edge.data?.relationships || []).some(relationship =>
+          overlayIndex.edgeIds.has(relationship.id)
+        );
 
-    const baseWidth = edge.style?.strokeWidth || 1.5;
+      const baseWidth = edge.style?.strokeWidth || 1.5;
 
-    // Edge "style" only reaches the line, so faded edges also fade their
-    // label explicitly. Labels of relationships outside the overlay are
-    // removed entirely to keep the analytical view readable.
-    const faded = !highlighted || !inOverlay;
+      // Edge "style" only reaches the line, so faded edges also fade their
+      // label explicitly. Labels of relationships outside the overlay are
+      // removed entirely to keep the analytical view readable.
+      const faded = !highlighted || !inOverlay;
 
-    // Category colour for the active theme (line, arrow and label).
-    const appearance = RELATIONSHIP_STYLES[edge.data?.category];
-    const color = appearance
-      ? (theme === 'dark' ? appearance.darkColor : appearance.color)
-      : edge.style?.stroke;
+      // Category colour for the active theme (line, arrow and label).
+      const appearance = RELATIONSHIP_STYLES[edge.data?.category];
+      const color = appearance
+        ? (theme === 'dark' ? appearance.darkColor : appearance.color)
+        : edge.style?.stroke;
 
-    const labelStyle = { ...edge.labelStyle, fill: color };
-    const labelBgStyle = {
-      ...edge.labelBgStyle,
-      fill: canvasColors.labelBg,
-      stroke: color
-    };
+      const labelStyle = { ...edge.labelStyle, fill: color };
+      const labelBgStyle = {
+        ...edge.labelBgStyle,
+        fill: canvasColors.labelBg,
+        stroke: color
+      };
 
+      return {
+        ...edge,
+        markerEnd: edge.markerEnd
+          ? { ...edge.markerEnd, color }
+          : undefined,
+        label: inOverlay && labelsRevealed ? edge.label : undefined,
+        labelStyle: faded
+          ? { ...labelStyle, opacity: 0.3 }
+          : labelStyle,
+        labelBgStyle: faded
+          ? { ...labelBgStyle, fillOpacity: 0.6, strokeOpacity: 0.1 }
+          : labelBgStyle,
+        style: {
+          ...edge.style,
+          stroke: color,
+          strokeWidth:
+            overlayIndex && inOverlay
+              ? baseWidth + 1.5
+              : baseWidth,
+          opacity: !highlighted
+            ? 0.2
+            : inOverlay
+              ? 1
+              : 0.3
+        }
+      };
+    }), [
+    edges,
+    visibleIds,
+    connectedIds,
+    overlayIndex,
+    theme,
+    canvasColors,
+    showEdgeLabels,
+    hoveredEdgeId,
+    selectedNodeId,
+    selectedEdgeId
+  ]);
+
+  // Blocking/related/ownership counts describe the currently revealed
+  // hierarchy, but the Code entity count is the total collected code
+  // context (repository, files, symbols) even before every branch is
+  // expanded. This keeps the stat and Code filter accurate for manual
+  // repository associations whose files sit below Level 1.
+  const filterCounts = useMemo(() => {
+    const revealed = countByFilter(nodes);
+    const complete = countByFilter(graph?.nodes || []);
     return {
-      ...edge,
-      markerEnd: edge.markerEnd
-        ? { ...edge.markerEnd, color }
-        : undefined,
-      hidden: !visible,
-      label: inOverlay ? edge.label : undefined,
-      labelStyle: faded
-        ? { ...labelStyle, opacity: 0.3 }
-        : labelStyle,
-      labelBgStyle: faded
-        ? { ...labelBgStyle, fillOpacity: 0.6, strokeOpacity: 0.1 }
-        : labelBgStyle,
-      style: {
-        ...edge.style,
-        stroke: color,
-        strokeWidth:
-          overlayIndex && inOverlay
-            ? baseWidth + 1.5
-            : baseWidth,
-        opacity: !highlighted
-          ? 0.2
-          : inOverlay
-            ? 1
-            : 0.3
-      }
+      ...revealed,
+      ...(complete.code > 0 ? { code: complete.code } : {})
     };
-  });
-
-  const filterCounts = useMemo(
-    () => countByFilter(nodes),
-    [nodes]
-  );
+  }, [nodes, graph]);
 
   const blockerCount = filterCounts.blocker;
 
   const relatedCount = filterCounts.related;
+
+  const codeCount = filterCounts.code || 0;
 
   // Shown over the canvas when the active filter matches only the root.
   const rootLabel =
@@ -354,24 +548,29 @@ export default function ContextGraph({
     rootLabel
   );
 
+  // Keep the hierarchy depth visible in plain words and show how much of
+  // the complete graph is currently revealed so hidden branches never feel
+  // like missing data.
+  const levelSummary = useMemo(() => {
+    const visibleLevels = visibleGraph.nodes
+      .map(node => nodeLevel(expansionGraph, node.id))
+      .filter(level => typeof level === 'number');
+
+    const maxVisible = visibleLevels.length > 0
+      ? Math.max(...visibleLevels)
+      : 0;
+
+    return {
+      maxVisible,
+      maxLevel: expansionGraph.maxLevel || 0
+    };
+  }, [visibleGraph, expansionGraph]);
+
   function changeFilter(value) {
     setFilter(value);
     setSelection(null);
+    setHoveredEdgeId(null);
   }
-
-  useEffect(() => {
-    if (!instance) return;
-
-    const frame = requestAnimationFrame(() => {
-      instance.fitView({
-        padding: 0.2,
-        duration: 300,
-        maxZoom: 1
-      });
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [instance, filter, expanded, layout]);
 
   return (
     <section className={`cl-graph cl-graph--${theme}`}>
@@ -397,6 +596,7 @@ export default function ContextGraph({
               aria-pressed={showAllContext}
               onClick={() => {
                 setSelection(null);
+                shouldFitRef.current = true;
                 setShowAllContext(value => !value);
               }}
             >
@@ -409,6 +609,29 @@ export default function ContextGraph({
           <button
             type="button"
             className="cl-button"
+            aria-pressed={showEdgeLabels}
+            onClick={() => setShowEdgeLabels(value => !value)}
+          >
+            {showEdgeLabels ? 'Hide edge labels' : 'Show edge labels'}
+          </button>
+
+          <button
+            type="button"
+            className="cl-button"
+            disabled={isAtInitialExpansion}
+            title={
+              isAtInitialExpansion
+                ? 'Already showing the initial Levels 0 and 1 view'
+                : 'Collapse all branches back to Levels 0 and 1'
+            }
+            onClick={resetExpansion}
+          >
+            Reset branches
+          </button>
+
+          <button
+            type="button"
+            className="cl-button"
             aria-pressed={theme === 'dark'}
             onClick={toggleTheme}
           >
@@ -416,6 +639,7 @@ export default function ContextGraph({
           </button>
 
           <button
+            type="button"
             className="cl-button"
             onClick={() => setExpanded(value => !value)}
           >
@@ -426,13 +650,19 @@ export default function ContextGraph({
 
       <div className="cl-graph-stats">
         <div className="cl-stat">
-          <span>Entities</span>
-          <strong>{visibleGraph.nodes.length}</strong>
+          <span>Entities shown</span>
+          <strong>
+            {visibleGraph.nodes.length}
+            <small> / {graph.nodes.length}</small>
+          </strong>
         </div>
 
         <div className="cl-stat">
-          <span>Relationships</span>
-          <strong>{visibleGraph.edges.length}</strong>
+          <span>Relationships shown</span>
+          <strong>
+            {visibleGraph.edges.length}
+            <small> / {graph.edges.length}</small>
+          </strong>
         </div>
 
         <div className={blockerCount > 0 ? 'cl-stat cl-stat--danger' : 'cl-stat'}>
@@ -443,6 +673,11 @@ export default function ContextGraph({
         <div className="cl-stat">
           <span>Related resources</span>
           <strong>{relatedCount}</strong>
+        </div>
+
+        <div className="cl-stat">
+          <span>Code entities</span>
+          <strong>{codeCount}</strong>
         </div>
       </div>
 
@@ -461,10 +696,23 @@ export default function ContextGraph({
           >
             {label}
             <span className="cl-filter-count">
-              {filterCounts[id]}
+              {filterCounts[id] ?? 0}
             </span>
           </button>
         ))}
+      </div>
+
+      <div className="cl-graph-view-hint" role="note">
+        <span>
+          {levelSummary.maxLevel > 0
+            ? `Showing levels 0-${levelSummary.maxVisible} of ${levelSummary.maxLevel}`
+            : 'Showing Level 0'}
+          {' · '}
+          Use + to reveal direct children and − to collapse a branch.
+        </span>
+        <span>
+          Relationship labels appear on hover, selection, or with Show edge labels.
+        </span>
       </div>
 
       {/* Empty filter message. Rendered above the canvas, not inside it,
@@ -511,7 +759,12 @@ export default function ContextGraph({
               value: edge
             });
           }}
-          onPaneClick={() => setSelection(null)}
+          onEdgeMouseEnter={(_, edge) => setHoveredEdgeId(edge.id)}
+          onEdgeMouseLeave={() => setHoveredEdgeId(null)}
+          onPaneClick={() => {
+            setSelection(null);
+            setHoveredEdgeId(null);
+          }}
           onError={(code, message) => {
             console.error('React Flow error:', code, message);
           }}
@@ -554,6 +807,7 @@ export default function ContextGraph({
               {fullscreen ? 'Exit fullscreen' : 'Full screen'}
             </button>
             <button
+              type="button"
               className="cl-button"
               onClick={() => instance?.fitView({
                 padding: 0.2,
@@ -617,6 +871,7 @@ export default function ContextGraph({
 
       <footer className="cl-graph-footer">
         Select an entity or relationship to inspect its evidence.
+        Expand only the branches you need; all data stays available in the inspector.
         Drag to reposition nodes and scroll to zoom.
       </footer>
 

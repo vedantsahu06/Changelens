@@ -1,3 +1,4 @@
+import { governanceProvider } from './governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -15,6 +16,13 @@ import {
 import {
   PostmortemSearchAdapter
 } from '../modules/incident-memory/adapters/postmortem-search.adapter';
+
+// Approved plan (S1), verification (S2) and retained knowledge (S3): the
+// one workflow loader every analysis uses.
+import {
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../modules/knowledge-retention/runtime';
 
 
 // M5 reads the snapshot M0 persisted and assesses release readiness from
@@ -37,7 +45,15 @@ const handleReleaseConfidenceRequest =
       }),
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    // S1 + S2 + S3: the approved mitigation plan, its tracked Jira work,
+    // its verification and retained verified outcomes.
+    loadWorkflow:
+      workflowLoader,
+
+    retainedOutcomesProvider,
+    governanceProvider
 
   });
 

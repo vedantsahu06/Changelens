@@ -35,6 +35,11 @@ import {
 } from './historical-fix.service.js';
 
 import {
+  buildVerifiedOutcomeRefs,
+  buildVerifiedOutcomeByMechanism
+} from './verified-outcome.service.js';
+
+import {
   getMechanismLabel
 } from '../../incident-memory/index.js';
 
@@ -236,6 +241,12 @@ export function compareStrategies({ m2, actions, historical, change }) {
 
   const references = resolveFixCoverage(strategy, historical).references;
 
+  // S3 retained verified outcomes are alternative reuse references when no
+  // Jira historical fix covers a failure mechanism.
+  const verifiedOutcomes = buildVerifiedOutcomeRefs(m2);
+
+  const verifiedByMechanism = buildVerifiedOutcomeByMechanism(verifiedOutcomes);
+
   const strategies = [];
 
 
@@ -268,6 +279,80 @@ export function compareStrategies({ m2, actions, historical, change }) {
         ? `Reuse the fix from ${covering.key}: ${covering.fixStatement}`
         : `Reuse the fix from ${covering.key}.`
     };
+
+  }
+
+
+  function verifiedOutcomeApproach(mechanism) {
+
+    const best = (verifiedByMechanism.get(mechanism) || [])
+      .slice()
+      .sort((left, right) => right.relevanceScore - left.relevanceScore)[0];
+
+    if (!best) return null;
+
+    return {
+      mechanism,
+      approach: 'reuse',
+      reference: best.sourceIssueKey,
+      actionId: best.actionId,
+      confidence: best.confidence,
+      description: `Reuse the verified outcome from ${best.sourceIssueKey}: ${best.actionTitle}`
+    };
+
+  }
+
+
+  // 0. Verified outcomes retained by S3 (when they cover mechanisms that
+  // no Jira historical fix covers). Only present when S3 knowledge is
+  // actually used, so analyses without it keep the same strategies.
+
+  if (targets.length > 0 && verifiedOutcomes.length > 0) {
+
+    const approaches = targets.map(mechanism => {
+      const historicalCovering = references.filter(reference =>
+        (reference.coveredMechanisms || []).includes(mechanism)
+      );
+      if (historicalCovering.length > 0) {
+        return reuseApproach(mechanism, historicalCovering);
+      }
+      return verifiedOutcomeApproach(mechanism) || safeguardApproach(mechanism);
+    });
+
+    const verifiedUsed = approaches.filter(item =>
+      item.reference && verifiedByMechanism.has(item.mechanism) &&
+      !references.some(reference => reference.key === item.reference)
+    );
+
+    if (verifiedUsed.length > 0) {
+
+      const keys = [...new Set(verifiedUsed.map(item => item.reference))];
+
+      const uncovered = approaches.filter(item => item.approach === 'safeguard');
+
+      strategies.push(buildFixStrategy({
+        id: 'verified-outcomes',
+        name: `Reuse verified outcomes from ${keys.join(', ')}`,
+        approaches,
+        actionsById,
+        verificationActionIds,
+        pros: [
+          `Builds on mitigation work verified with proof for ${keys.join(', ')}.`,
+          'Retained by ChangeLens Knowledge Retention after human sign-off.',
+          uncovered.length === 0
+            ? 'Covers every failure mechanism this change shares with history.'
+            : null
+        ].filter(Boolean),
+        cons: [
+          'The outcomes were verified for earlier changes; confirm they fit this change.',
+          uncovered.length > 0
+            ? `Still needs a safeguard for ${uncovered.map(item => label(item.mechanism).toLowerCase()).join(' or ')}.`
+            : null,
+          'The retained lesson is guidance from an earlier team, not proof it works here.'
+        ].filter(Boolean)
+      }));
+
+    }
 
   }
 

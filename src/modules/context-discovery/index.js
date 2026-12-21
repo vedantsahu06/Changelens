@@ -31,6 +31,10 @@ import {
   JsmContextAdapter
 } from './adapters/jsm.adapter.js';
 
+import {
+  codeContextService
+} from '../code-intelligence/runtime.js';
+
 const jiraAdapter = new JiraContextAdapter();
 
 const issueGraphAdapter = new IssueGraphAdapter();
@@ -62,5 +66,7 @@ export const contextDiscoveryService =
 
     developmentContextService,
 
-    dependencyTraversalService
+    dependencyTraversalService,
+
+    codeContextService
   });

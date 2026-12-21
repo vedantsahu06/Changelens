@@ -2,6 +2,10 @@ import {
   serializeBlastRadiusSummaryForRovo
 } from './blast-radius-serializer.service.js';
 
+import {
+  serializeCodeIntelligenceForRovo
+} from './code-intelligence-serializer.service.js';
+
 
 const LIMITS = {
 
@@ -39,6 +43,7 @@ const SOURCE_NAMES = {
     'from connected Bitbucket, GitHub or GitLab)',
   jiraServiceManagement: 'Jira Service Management incidents and services',
   historicalKnowledge: 'Historical Jira issues',
+  bitbucket: 'Bitbucket repository code (read-only)',
   assets: 'Assets (service dependencies)',
   snapshotPersistence: 'Context storage',
   analysis: 'ChangeLens analysis'
@@ -61,6 +66,32 @@ function sourceName(source) {
   const base = source.split('.')[0];
 
   return SOURCE_NAMES[source] || SOURCE_NAMES[base] || source;
+
+}
+
+
+function stripInternalIds(value) {
+
+  if (typeof value !== 'string') return value;
+
+  return value
+    .replace(/ari:[A-Za-z0-9:._/-]+/g, 'a linked resource')
+    .replace(/\bHTTP\s+[1-5]\d{2}\b/g, 'an unavailable response');
+
+}
+
+
+function safeIssueReference(reference) {
+
+  if (!reference || typeof reference !== 'object') return reference;
+
+  return {
+    key: reference.key,
+    summary: reference.summary ?? null,
+    status: reference.status ?? null,
+    issueType: reference.issueType ?? null,
+    priority: reference.priority ?? null
+  };
 
 }
 
@@ -196,6 +227,8 @@ export class RovoEvidenceSerializer {
 
     const historical =
       context.historicalKnowledge;
+
+    const codeContext = context.codeContext || null;
 
 
     const limitations = [];
@@ -356,7 +389,7 @@ export class RovoEvidenceSerializer {
 
           direction: link.direction,
 
-          target: link.target
+          target: safeIssueReference(link.target)
 
         })) ?? null,
 
@@ -430,10 +463,21 @@ export class RovoEvidenceSerializer {
 
                 ),
 
-                affectedServiceIds:
-                  incident.affectedServiceIds,
+                affectedServiceCount:
+                  (incident.affectedServiceIds || []).length,
 
-                discovery: incident.discovery,
+                discovery: incident.discovery
+                  ? {
+                      relationship: {
+                        EXPLICIT_INCIDENT_LINK: 'Explicitly linked to the change',
+                        TRAVERSED_INCIDENT: 'Reached through connected work',
+                        POTENTIALLY_RELATED_INCIDENT: 'Potentially related (label or documentation match)'
+                      }[incident.discovery.relationship] || 'Potentially related',
+                      mentionedInDocuments: incident.discovery.mentionedInDocuments || [],
+                      matchedLabels: incident.discovery.matchedLabels || [],
+                      alreadyDiscovered: Boolean(incident.discovery.alreadyDiscovered)
+                    }
+                  : null,
 
                 slaStatistics:
                   incident.nativeJsm
@@ -455,14 +499,16 @@ export class RovoEvidenceSerializer {
             services: services?.map(
               service => ({
 
-                id: service.id,
+                name: service.name || 'Unnamed service',
 
-                name: service.name,
+                tier: service.tier ?? null,
 
-                tier: service.tier,
-
-                metadataStatus:
-                  service.metadataStatus,
+                metadataStatus: {
+                  collected: 'Service details collected',
+                  unavailable: 'Service details unavailable',
+                  failed: 'Service details unavailable',
+                  'identifier-only': 'Service details not loaded'
+                }[service.metadataStatus] || 'Service details not loaded',
 
                 affectedIncidentKeys:
                   service.affectedIncidentKeys
@@ -472,7 +518,11 @@ export class RovoEvidenceSerializer {
 
             relationships:
               operational.serviceDependencies
-                ?.relationships ?? null,
+                ?.relationships
+                ?.map(relationship => ({
+                  source: relationship.sourceName || 'A service',
+                  dependsOn: relationship.targetName || 'another service'
+                })) ?? null,
 
             status:
               operational.serviceDependencies
@@ -506,8 +556,6 @@ export class RovoEvidenceSerializer {
 
             pullRequests: pullRequests?.map(
               pr => ({
-
-                id: pr.id,
 
                 displayId: pr.displayId,
 
@@ -543,7 +591,7 @@ export class RovoEvidenceSerializer {
 
             status: confluence.status,
 
-            reason: confluence.reason ?? null,
+            reason: stripInternalIds(confluence.reason ?? null),
 
             searchCoverage:
               confluence.search
@@ -563,8 +611,6 @@ export class RovoEvidenceSerializer {
 
             documents: documents?.map(
               document => ({
-
-                id: document.id,
 
                 title: document.title,
 
@@ -652,7 +698,7 @@ export class RovoEvidenceSerializer {
       collectionWarnings:
         (snapshot?.warnings || []).map(warning => ({
           source: sourceName(warning?.source),
-          message: warning?.message ?? warning?.code ?? null
+          message: stripInternalIds(warning?.message ?? warning?.code ?? null)
         })),
 
       serializationLimitations: limitations,
@@ -661,6 +707,11 @@ export class RovoEvidenceSerializer {
       blastRadius: blastRadius === undefined
         ? undefined
         : serializeBlastRadiusSummaryForRovo(blastRadius),
+
+
+      codeIntelligence: serializeCodeIntelligenceForRovo(codeContext, {
+        compact: true
+      }),
 
 
       // Which ChangeLens modules exist and how to get their results. These
@@ -684,7 +735,7 @@ export class RovoEvidenceSerializer {
           'past failures, incidents or postmortems. Do not tell the user ' +
           'it requires a separate call.',
 
-        governance: 'Not yet available in ChangeLens.',
+        governance: 'Not included. Run analyze-governance for requirements, approvals and evidence.',
 
         remediation:
           'Not included in this result. Run analyze-remediation ' +
@@ -692,7 +743,11 @@ export class RovoEvidenceSerializer {
           'to fix or mitigate them, which strategy to use or what must ' +
           'happen before release.',
 
-        releaseConfidence: 'Not yet available in ChangeLens.'
+        releaseConfidence: 'Not included. Run assess-release-confidence for the readiness verdict.',
+
+        codeIntelligence: codeContext
+          ? 'Included in codeIntelligence when Bitbucket is authorized. Run get-bitbucket-change-evidence (or analyze-code-intelligence) for a bounded, detailed read-only view.'
+          : 'No authorized Bitbucket code context is included. Run get-bitbucket-change-evidence (or analyze-code-intelligence) or explain that no Bitbucket repository is connected/associated.'
 
       },
 

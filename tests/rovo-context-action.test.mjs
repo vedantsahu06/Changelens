@@ -856,6 +856,78 @@ test('Still returns context when Blast Radius throws', async () => {
 });
 
 
+test('Reuses a recent panel-collected snapshot without calling discovery again', async () => {
+
+  const snapshot = createSnapshot();
+  snapshot.context.codeContext = {
+    provider: 'bitbucket',
+    status: 'collected',
+    repositories: [{ id: 'repo-1', workspace: 'one-atlas-zzqz', repositorySlug: 'buckettest', fullName: 'one-atlas-zzqz/buckettest' }],
+    pullRequests: [],
+    commits: [],
+    changedFiles: [],
+    sourceFiles: [],
+    symbols: [],
+    changedSymbols: [],
+    dependencies: [],
+    findings: [],
+    historicalChanges: [],
+    coverage: {},
+    warnings: []
+  };
+  snapshot.sources.bitbucket = { status: 'collected', provider: 'bitbucket' };
+
+  let discoveryCalls = 0;
+  const action = createContextAction({
+    authorizationService: {
+      normalizeIssueKey: value =>
+        new RovoAuthorizationService().normalizeIssueKey(value),
+      authorizeIssue: async () => ({
+        authorized: true,
+        accountId: 'test-account',
+        issueKey: 'CL-1',
+        issueId: '10001'
+      })
+    },
+    contextDiscoveryService: {
+      async discover() {
+        discoveryCalls += 1;
+        return snapshot;
+      }
+    },
+    evidenceSerializer: new RovoEvidenceSerializer(),
+    snapshotRepository: {
+      async getLatest(accountId, issueKey) {
+        assert.equal(accountId, 'test-account');
+        assert.equal(issueKey, 'CL-1');
+        return {
+          snapshot: structuredClone(snapshot),
+          snapshotId: 'snap-panel',
+          createdAt: new Date().toISOString()
+        };
+      }
+    },
+    bitbucketAuthService: {
+      async getConnectionStatus() {
+        // Simulates Forge Rovo action not seeing the resolver's grant.
+        return { connected: false, reason: 'AUTHORIZATION_REQUIRED' };
+      }
+    },
+    logger: { log() {}, error() {}, warn() {} }
+  });
+
+  const result = await action(createPayload(), INVOCATION_CONTEXT);
+
+  assert.equal(result.success, true, JSON.stringify(result));
+  assert.equal(discoveryCalls, 0);
+  assert.ok(result.evidence.codeIntelligence);
+  assert.equal(result.evidence.codeIntelligence.status, 'collected');
+  assert.equal(result.evidence.codeIntelligence.repositories.length, 1);
+  assert.equal(result.execution.contextMode, 'reused-recent-snapshot');
+  assert.doesNotMatch(JSON.stringify(result), /snap-panel/);
+});
+
+
 test('Persists the snapshot for reuse by the analysis actions', async () => {
 
   const saved = [];

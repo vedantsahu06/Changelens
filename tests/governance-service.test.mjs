@@ -985,3 +985,62 @@ test('A missing incident memory result does not block evaluation', async () => {
   assert.ok(response.lastEvaluation.limitations.some(item => item.code === 'INCIDENT_MEMORY_UNAVAILABLE'));
   assert.equal(response.lastEvaluation.upstream.M2, 'unavailable');
 });
+
+test('Governance preview evaluates requirements for a browse-only user without saving state', async () => {
+  const { service, repository, storage } = setup();
+  const before = structuredClone(storage.map);
+  const result = await service.previewModuleResult(VIEWER, upstream());
+  assert.equal(result.module, 'M3');
+  assert.equal(result.metadata.preview, true);
+  assert.equal(result.metadata.stateful, false);
+  assert.ok(result.summary.total > 0);
+  assert.equal(await repository.getState(ROOT.id), null);
+  assert.deepEqual(storage.map, before);
+});
+
+test('Governance preview keeps saved ownership and does not change the saved revision', async () => {
+  const { service, overview, repository, storage } = await evaluated();
+  const item = byRule(overview, RULES.CROSS_TEAM_REVIEW)[0];
+  assert.ok(item);
+  const before = structuredClone(storage.map);
+  const result = await service.previewModuleResult(VIEWER, {...upstream(), snapshotId: 'new-snapshot'});
+  assert.equal(result.snapshotId, 'new-snapshot');
+  assert.equal(result.metadata.stateful, true);
+  assert.equal(result.metadata.preview, true);
+  assert.ok(result.data.obligations.some(obligation => obligation.id === item.id));
+  assert.deepEqual(storage.map, before);
+  assert.equal((await repository.getState(ROOT.id)).revision, overview.revision);
+});
+
+test('Governance preview redacts inaccessible obligations and reports partial coverage', async () => {
+  const { repository } = await evaluated();
+  const restricted = createGovernanceService({
+    repository,
+    jira: fakeJira({ visibleIssues: {}, visiblePages: [] }),
+    logger: QUIET
+  });
+  const result = await restricted.previewModuleResult(VIEWER, upstream());
+  assert.equal(result.status, 'partial');
+  assert.ok(result.limitations.some(item => item.code === 'RESTRICTED_GOVERNANCE_EVIDENCE'));
+  assert.ok(!JSON.stringify(result.data.obligations).includes('DEP-1'));
+});
+
+test('Governance preview refuses a user without browse access', async () => {
+  const { service } = setup();
+  await assert.rejects(service.previewModuleResult(ctxFor('no-access', {}), upstream()), {code: 'FORBIDDEN'});
+});
+
+test('Governance preview rejects another issue snapshot', async () => {
+  const { service } = setup();
+  const snapshot = governanceSnapshot();
+  snapshot.context.jira.issue.id = 'unrelated';
+  await assert.rejects(service.previewModuleResult(VIEWER, upstream({snapshot})), {code: 'CONTEXT_IDENTITY_MISMATCH'});
+});
+
+test('Governance preview handler uses trusted issue context and is read only', async () => {
+  const { handler, snapshotRepository } = requestHandlerSetup({ permissions: { BROWSE_PROJECTS: true } });
+  const response = await handler.handlerFor('previewGovernance')(request({issueKey: 'OTHER-1', accountId: 'attacker'}));
+  assert.equal(response.success, true);
+  assert.equal(response.result.metadata.preview, true);
+  assert.deepEqual(snapshotRepository.calls[0], ['acc-editor', ROOT.key]);
+});

@@ -17,6 +17,13 @@
  *      store the new one (best effort; storage problems never fail the
  *      analysis).
  *
+ * When an S1 workflow loader is supplied, the approved mitigation plan
+ * and the live status of its Jira work are loaded first and passed to the
+ * same run: M4 counts the tracked work in its coverage, S1 builds the
+ * plan tracker and M5 reports the plan's progress. The response then also
+ * carries S1 (`mitigation`) and the user's plan permissions
+ * (`mitigationAccess`).
+ *
  * The response carries the M4 result of the same run as well, so the
  * panel shows the mitigation plan and the readiness verdict from one
  * request and both always describe the same risks.
@@ -32,6 +39,10 @@ import {
   createIncidentMemoryRequestHandler,
   isValidSnapshotId
 } from '../../incident-memory/index.js';
+
+import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
 
 import {
   compactAssessment,
@@ -84,7 +95,11 @@ export function createReleaseConfidenceRequestHandler({
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
   incidentMemoryHandler = null,
+  // Optional S3 provider for retained verified outcomes in M2/M4.
+  retainedOutcomesProvider = null,
   analyze = runAnalysis,
+  loadWorkflow = null,
+  governanceProvider = null,
   logger = console
 }) {
 
@@ -98,6 +113,7 @@ export function createReleaseConfidenceRequestHandler({
       snapshotRepository,
       postmortemSearchAdapter,
       knowledgeRepository,
+      retainedOutcomesProvider,
       logger
     });
 
@@ -204,22 +220,82 @@ export function createReleaseConfidenceRequestHandler({
       // Attach the persistence record on a copy, so the orchestrator
       // uses the stored snapshot ID (the stored object is not changed).
 
+      const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      });
       const snapshot = {
-        ...stored.snapshot,
+        ...guardedSnapshot,
         persistence: {
           status: 'persisted',
           snapshotId: stored.snapshotId
         }
       };
 
+      let workflowState = null;
+
+      if (loadWorkflow) {
+        try {
+          workflowState = await loadWorkflow(issueKey);
+        } catch (error) {
+          logger.warn?.('[ChangeLens M5] Mitigation plan state unavailable.', error?.message);
+        }
+      }
+
+      // Stored governance state is optional. A provider failure must not
+      // abort the release assessment; the orchestrator falls back to the
+      // stateless governance evaluation and reports any limitation.
+      let governance = null;
+
+      if (governanceProvider) {
+        try {
+          governance = await governanceProvider(request, stored.snapshotId, incidentMemory.result);
+        } catch (error) {
+          logger.warn?.(
+            '[ChangeLens M5] Governance state unavailable.',
+            error?.name || 'Error'
+          );
+        }
+      }
+
       const analysis = analyze(snapshot, {
-        modules: ['M5'],
-        precomputed: { M2: incidentMemory.result }
+        // S3 shares the same orchestrator run: it needs S1/S2 and must not
+        // trigger a second analysis.
+        modules: ['M5', 'S3'],
+        precomputed: { M2: incidentMemory.result, ...(governance ? { M3: governance } : {}) },
+        ...(workflowState?.S1
+          ? {
+              workflow: {
+                S1: workflowState.S1,
+                ...(workflowState.S2 ? { S2: workflowState.S2 } : {}),
+                ...(workflowState.S3 ? { S3: workflowState.S3 } : {})
+              }
+            }
+          : {})
       });
 
       const modules = analysis?.modules || {};
 
       const remediation = USABLE.has(modules.M4?.status) ? modules.M4 : null;
+
+      const governanceResult = USABLE.has(modules.M3?.status) ? modules.M3 : null;
+
+      const mitigationExtras = loadWorkflow
+        ? {
+            governance: governanceResult,
+            mitigation: modules.S1 || null,
+            verification: modules.S2 || null,
+            knowledge: modules.S3 || null,
+            mitigationAccess: {
+              ...(workflowState?.access || { canApprove: false, canCreate: false, canAssign: false, canLink: false, canVerify: false, checked: false }),
+              canRetain: Boolean(workflowState?.access?.canRetain ?? workflowState?.access?.canApprove)
+            }
+          }
+        : {};
 
       const upstream = {
         M1: modules.M1?.status || 'unavailable',
@@ -231,7 +307,7 @@ export function createReleaseConfidenceRequestHandler({
       const result = modules.M5;
 
       if (!result) {
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { governance: governanceResult, remediation, upstream, ...mitigationExtras });
       }
 
       if (result.status === 'not_executed') {
@@ -239,7 +315,7 @@ export function createReleaseConfidenceRequestHandler({
         return failure(
           'DEPENDENCY_UNAVAILABLE',
           upstreamFailureMessage(missing, modules[missing]),
-          { remediation, upstream }
+          { governance: governanceResult, remediation, upstream, ...mitigationExtras }
         );
       }
 
@@ -248,15 +324,17 @@ export function createReleaseConfidenceRequestHandler({
           '[ChangeLens M5] Release confidence analysis failed.',
           (result.limitations || []).map(item => item.code).join(',')
         );
-        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { remediation, upstream });
+        return failure('ANALYSIS_FAILED', 'Release confidence analysis failed.', { governance: governanceResult, remediation, upstream, ...mitigationExtras });
       }
 
       return {
         success: true,
         module: 'M5',
         result: await withReassessment(result, accountId, issueKey),
+        governance: governanceResult,
         remediation,
-        upstream
+        upstream,
+        ...mitigationExtras
       };
 
     } catch (error) {

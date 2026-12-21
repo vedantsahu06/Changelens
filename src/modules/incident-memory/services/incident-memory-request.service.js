@@ -24,6 +24,10 @@ import {
   isValidSnapshotId
 } from './input-validation.service.js';
 
+import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
 
@@ -126,6 +130,12 @@ export function createIncidentMemoryRequestHandler({
   snapshotRepository,
   postmortemSearchAdapter = null,
   knowledgeRepository = null,
+  // Optional S3 retained outcomes provider:
+  //   async ({ issueKey, accountId, request }) =>
+  //     { outcomes, warnings, hiddenCount, storageAvailable }
+  // The provider is responsible for permission filtering as the current
+  // user (see knowledge-retention/services/retained-outcomes.service.js).
+  retainedOutcomesProvider = null,
   analyze = analyzeIncidentMemory,
   logger = console
 }) {
@@ -216,11 +226,76 @@ export function createIncidentMemoryRequestHandler({
     }
 
 
+    // Revalidate Bitbucket code access before analysing stored code
+    // evidence. If disconnected/revoked, code context and code graph
+    // entities are stripped from this in-memory copy.
+    stored = {
+      ...stored,
+      snapshot: await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      })
+    };
+
+
     try {
+
+      // S3 retained outcomes, filtered for this user's Jira access by the
+      // provider. Loading problems never fail the M2 analysis; they are
+      // reported as limitations instead.
+      let retainedOutcomes = [];
+
+      let retentionInfo = null;
+
+      if (retainedOutcomesProvider) {
+
+        try {
+
+          const loaded = await retainedOutcomesProvider({
+            issueKey,
+            accountId,
+            request
+          });
+
+          retainedOutcomes = loaded?.outcomes || [];
+
+          retentionInfo = {
+            checked: true,
+            warnings: loaded?.warnings || [],
+            hiddenCount: loaded?.hiddenCount || 0,
+            storageAvailable: loaded?.storageAvailable !== false
+          };
+
+        } catch (error) {
+
+          logger.warn?.(
+            '[ChangeLens M2] Retained verified outcomes unavailable.',
+            error?.message
+          );
+
+          retentionInfo = {
+            checked: true,
+            warnings: [{
+              code: 'KNOWLEDGE_STORAGE_UNAVAILABLE',
+              message: 'Retained verified outcomes could not be loaded.'
+            }],
+            hiddenCount: 0,
+            storageAvailable: false
+          };
+
+        }
+
+      }
 
       let result = analyze({
         snapshot: stored.snapshot,
-        snapshotId: stored.snapshotId
+        snapshotId: stored.snapshotId,
+        retainedOutcomes,
+        retentionInfo
       });
 
 
@@ -239,7 +314,9 @@ export function createIncidentMemoryRequestHandler({
           snapshot: stored.snapshot,
           snapshotId: stored.snapshotId,
           supplementalDocuments: search.documents,
-          supplementalSearch: search.status
+          supplementalSearch: search.status,
+          retainedOutcomes,
+          retentionInfo
         });
 
       }
@@ -276,7 +353,13 @@ export function createIncidentMemoryRequestHandler({
         success: true,
         module: 'M2',
         result,
-        knowledgePersistence
+        knowledgePersistence,
+        retainedOutcomes: retentionInfo
+          ? {
+              checked: true,
+              included: result.data?.verifiedOutcomes?.length || 0
+            }
+          : { checked: false }
       };
 
     } catch (error) {

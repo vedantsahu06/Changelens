@@ -1,3 +1,4 @@
+import { governanceProvider } from '../../resolvers/governance.resolver';
 import { kvs } from '@forge/kvs';
 
 import {
@@ -11,6 +12,13 @@ import {
 import {
   PostmortemSearchAdapter
 } from '../../modules/incident-memory/adapters/postmortem-search.adapter';
+
+// Approved plan (S1), verification (S2) and retained knowledge (S3): the
+// one workflow loader every analysis uses.
+import {
+  workflowLoader,
+  retainedOutcomesProvider
+} from '../../modules/knowledge-retention/runtime';
 
 import {
   ReleaseAssessmentRepository
@@ -42,6 +50,12 @@ export const assessReleaseConfidenceForRovo =
     contextDiscoveryService,
 
     postmortemSearchAdapter:
-      new PostmortemSearchAdapter()
+      new PostmortemSearchAdapter(),
+
+    loadWorkflow:
+      workflowLoader,
+
+    retainedOutcomesProvider,
+    governanceProvider
 
   });

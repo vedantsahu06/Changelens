@@ -10,6 +10,14 @@ import RecommendedMitigations from './RecommendedMitigations';
 
 import ReleaseConfidence from './ReleaseConfidence';
 
+import MitigationPlanCard from '../mitigation/MitigationPlanCard';
+
+import VerificationCard from '../verification/VerificationCard';
+
+import KnowledgeRetentionCard from '../knowledge/KnowledgeRetentionCard';
+
+import CodeIntelligenceConnectionCard from '../code/CodeIntelligenceConnectionCard';
+
 import {
   selectOverview
 } from '../../utils/contextSelectors';
@@ -34,6 +42,11 @@ export default function OverviewTab({
   incidentMemory,
   remediation,
   releaseConfidence,
+  mitigation,
+  verification,
+  knowledge,
+  onAnalysisChanged,
+  onContextChanged,
   onTabChange,
   onExploreEvidence
 }) {
@@ -174,6 +187,62 @@ export default function OverviewTab({
         onExplore={action => openPlan(action.evidence)}
 
         onOpenPlan={() => openPlan()}
+
+      />
+
+
+      {/* S1 — review and approve the plan, then track it in Jira. */}
+
+      <MitigationPlanCard
+
+        mitigation={mitigation}
+
+        remediation={remediation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'mitigation', evidenceIds: [] })}
+
+      />
+
+
+      {/* S2 — verify the outcome of the finished plan work, with proof. */}
+
+      <VerificationCard
+
+        verification={verification}
+
+        mitigation={mitigation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'verification', evidenceIds: [] })}
+
+      />
+
+
+      {/* S3 — retain verified outcomes and post-release lessons. */}
+
+      <KnowledgeRetentionCard
+
+        knowledge={knowledge}
+
+        mitigation={mitigation}
+
+        onChanged={onAnalysisChanged}
+
+        onOpenEvidence={() => onExploreEvidence?.({ categoryId: 'knowledge', evidenceIds: [] })}
+
+      />
+
+
+      {/* M0 subsystem �?" optional read-only Bitbucket code intelligence. */}
+
+      <CodeIntelligenceConnectionCard
+
+        snapshot={snapshot}
+
+        onContextChanged={onContextChanged}
 
       />
 

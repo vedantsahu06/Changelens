@@ -1,4 +1,7 @@
 
+import { buildCodeGraphEntities } from '../../code-intelligence/services/graph-overlay.service.js';
+
+
 export function buildContextGraph(snapshot) {
   const nodes = new Map();
   const edges = new Map();
@@ -750,6 +753,49 @@ for (const candidate of historicalCandidates) {
     'Historical match'
   );
 
+}
+
+// Bitbucket code-intelligence entities (repositories, PRs, files, symbols
+// and resolved local imports). IDs are stable and merged through addNode /
+// addEdge so existing PR/repository entities are never duplicated.
+if (snapshot.context?.codeContext) {
+  const codeGraph = buildCodeGraphEntities(snapshot.context.codeContext);
+
+  for (const node of codeGraph.nodes) {
+    addNode(
+      node.id,
+      node.type,
+      node.label,
+      node.data || {},
+      'bitbucket'
+    );
+  }
+
+  for (const edge of codeGraph.edges) {
+    addEdge(
+      edge.source,
+      edge.target,
+      edge.type,
+      'bitbucket',
+      edge.evidence?.[0]?.reference ?? null,
+      edge.label || edge.type
+    );
+  }
+
+  // Connect manually associated repositories (which have no linked pull
+  // request) to the change root so the code hierarchy is reachable in the
+  // context graph and cannot become an isolated, invisible component.
+  for (const node of codeGraph.nodes) {
+    if (node.type !== 'REPOSITORY') continue;
+    addEdge(
+      rootId,
+      node.id,
+      'LINKED_REPOSITORY',
+      'bitbucket',
+      node.data?.uuid || node.data?.slug || node.label,
+      'Code repository'
+    );
+  }
 }
 
   const nodeList = Array.from(nodes.values());

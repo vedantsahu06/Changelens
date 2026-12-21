@@ -64,12 +64,49 @@ const ICON_PATHS = {
     </>
   ),
 
+  // Checklist: mitigation tracking (S1).
+  mitigation: (
+    <>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <path d="m3.5 6 1.5 1.5L7.5 5" />
+      <path d="m3.5 12 1.5 1.5L7.5 11" />
+      <circle cx="5" cy="18" r="1.2" />
+    </>
+  ),
+
+  // Magnifier with a check mark: verification (S2).
+  verification: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
+      <path d="m7.5 10.5 2 2 3.5-4" />
+    </>
+  ),
+
+  // Bookmark with a check: retained verified knowledge (S3).
+  knowledge: (
+    <>
+      <path d="M6 3h12v18l-6-4-6 4z" />
+      <path d="m9 9 2 2 4-4" />
+    </>
+  ),
+
   // Gauge: release readiness (M5).
   release: (
     <>
       <path d="M4 17a8 8 0 1 1 16 0" />
       <path d="m12 17 4-5" />
       <circle cx="12" cy="17" r="1.5" fill="currentColor" />
+    </>
+  ),
+
+  code: (
+    <>
+      <path d="m8 7-5 5 5 5" />
+      <path d="m16 7 5 5-5 5" />
+      <path d="m14 4-4 16" />
     </>
   ),
 

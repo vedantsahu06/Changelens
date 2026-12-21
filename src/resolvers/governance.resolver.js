@@ -1,4 +1,5 @@
 import { kvs } from '@forge/kvs';
+import { retainedOutcomesProvider } from '../modules/knowledge-retention/runtime';
 
 import {
   SnapshotRepository
@@ -10,7 +11,8 @@ import {
 
 import {
   createGovernanceService,
-  GovernanceRepository
+  GovernanceRepository,
+  buildGovernanceResult
 } from '../modules/governance';
 
 import {
@@ -43,7 +45,8 @@ export const governanceRequests = createGovernanceRequestHandler({
   governanceService,
   jira,
   snapshotRepository,
-  postmortemSearchAdapter: new PostmortemSearchAdapter()
+  postmortemSearchAdapter: new PostmortemSearchAdapter(),
+  retainedOutcomesProvider
 });
 
 
@@ -60,4 +63,25 @@ export function registerGovernanceResolvers(resolver) {
     resolver.define(operation, governanceRequests.handlerFor(operation));
   }
 
+}
+
+// The same read-only preview is used by Rovo, the panel and plan approval.
+export async function governanceProvider(request, snapshotId, m2) {
+  try {
+    const result = await governanceRequests.previewModuleResultFor(request, snapshotId, m2);
+    if (result) return result;
+  } catch (error) {
+    console.warn('[ChangeLens M3] Governance preview unavailable.', error?.name || 'Error');
+  }
+  // Do not silently substitute default policies for inaccessible saved state.
+  return buildGovernanceResult({
+    snapshotId, obligations: [],
+    limitations: [{
+      id: 'm3:limitation:preview-unavailable',
+      source: 'M3', code: 'GOVERNANCE_PREVIEW_UNAVAILABLE',
+      message: 'Governance obligations and evidence could not be assessed.',
+      affects: ['all']
+    }],
+    metadata: { preview: true, unavailable: true }
+  });
 }

@@ -49,6 +49,10 @@ import {
 } from './historical-fix.service.js';
 
 import {
+  buildVerifiedOutcomeRefs
+} from './verified-outcome.service.js';
+
+import {
   generateActions
 } from './action-generator.service.js';
 
@@ -69,6 +73,11 @@ import {
 import {
   buildGraphOverlay
 } from './graph-overlay.service.js';
+
+import {
+  applyPlanTracking,
+  removeTrackedWorkRisks
+} from './plan-tracking.service.js';
 
 
 export const REMEDIATION_MODULE_ID = 'M4';
@@ -191,7 +200,7 @@ function buildFindings({ actions, strategyComparison, risksById }) {
 // rests on, and the historical fix evaluation.
 // ---------------------------------------------------------------------
 
-function buildEvidence({ actions, risksById, historical, m1, m2 }) {
+function buildEvidence({ actions, risksById, historical, m1, m2, codeContext = null }) {
 
   const evidence = [];
 
@@ -248,6 +257,13 @@ function buildEvidence({ actions, risksById, historical, m1, m2 }) {
       if (item?.id && referenced.has(item.id)) {
         evidence.push({ ...item, origin: module });
       }
+    }
+  }
+
+  // M0 Bitbucket code evidence referenced by code-risk actions or findings.
+  for (const item of codeContext?.evidence || []) {
+    if (item?.id && referenced.has(item.id)) {
+      evidence.push({ ...item, origin: 'M0' });
     }
   }
 
@@ -408,14 +424,21 @@ function failedResult(snapshotId, code, message, startedAt, inputs) {
  * @param {object} params.dependencies Upstream results by module ID
  *                                     ({ M1, M2, M3? }).
  * @param {object} [params.metadata]   Extra execution metadata.
+ * @param {object} [params.workflow]   Workflow state by module ID. When an
+ *                                     approved plan exists, workflow.S1
+ *                                     .tracking carries the status of its
+ *                                     Jira work (see plan-tracking).
  * @returns A module result following the shared contract.
  */
 export function analyzeRemediation({
   snapshot,
   snapshotId,
   dependencies = {},
-  metadata = {}
+  metadata = {},
+  workflow = null
 } = {}) {
+
+  const tracking = workflow?.S1?.tracking || null;
 
   const startedAt = Date.now();
 
@@ -471,23 +494,39 @@ export function analyzeRemediation({
 
   // 2. Risk register.
 
-  const register = buildRiskRegister({ m1, m2, m3 });
+  // Jira work created for the approved plan is the mitigation itself,
+  // never a new risk.
+  const register = removeTrackedWorkRisks(
+    buildRiskRegister({ m1, m2, m3, snapshot }),
+    tracking
+  );
+
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
 
 
   // 3. Previous fixes.
 
   const historical = evaluateHistoricalFixes(m2);
 
+  // S3 retained verified outcomes (already ranked and permission-filtered
+  // by M2) inform the plan and strategies.
+  const verifiedOutcomes = buildVerifiedOutcomeRefs(m2);
+
 
   // 4-5. Actions, priorities and risk coverage.
 
-  const generated = generateActions({
+  // Work tracked for the approved plan (S1) counts like any other
+  // connected Jira work: done covers the action, in progress counts as
+  // in progress, a task that has not started changes nothing.
+  const generated = applyPlanTracking(generateActions({
     risks: register,
     m1,
     m2,
     change,
     historical
-  });
+  }), tracking);
 
   const actions = prioritizeActions(generated, register);
 
@@ -569,6 +608,18 @@ export function analyzeRemediation({
     ));
   }
 
+  if (codeContext && (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  )) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_PARTIAL',
+      'Bitbucket code intelligence was partial or bounded, so some changed code, dependency or code-risk findings may be missing from the plan.',
+      ['risks', 'actions']
+    ));
+  }
+
   limitations.push(limitation(
     'DETERMINISTIC_RECOMMENDATIONS',
     'Recommendations come from explicit rules, the safeguard playbook and recorded history. They are proposals for an engineer to review, not verified fixes.',
@@ -603,7 +654,7 @@ export function analyzeRemediation({
 
     graphOverlay: overlay,
 
-    evidence: buildEvidence({ actions, risksById, historical, m1, m2 }),
+    evidence: buildEvidence({ actions, risksById, historical, m1, m2, codeContext }),
 
     limitations,
 
@@ -629,9 +680,53 @@ export function analyzeRemediation({
 
       historicalFixes: historical.fixes,
 
+      verifiedOutcomes: verifiedOutcomes.map(outcome => ({
+        id: outcome.id,
+        actionId: outcome.actionId,
+        sourceIssueKey: outcome.sourceIssueKey,
+        actionTitle: outcome.actionTitle,
+        lesson: outcome.lesson,
+        completionCriteria: outcome.completionCriteria,
+        mechanisms: outcome.mechanisms,
+        sharedMechanisms: outcome.sharedMechanisms,
+        relevanceScore: outcome.relevanceScore,
+        relevanceTier: outcome.relevanceTier,
+        confidence: outcome.confidence,
+        evidenceRef: outcome.evidenceRef,
+        provenance: outcome.provenance
+      })),
+
       approachesToAvoid: historical.avoid,
 
       targetMechanisms: historical.targetMechanisms,
+
+      ...(codeContext
+        ? {
+            codeFootprint: {
+              status: codeContext.status || 'collected',
+              changedFiles: (codeContext.changedFiles || []).map(file => ({
+                path: file.path,
+                changeType: file.changeType,
+                additions: file.additions,
+                deletions: file.deletions,
+                repositoryId: file.repositoryId
+              })).slice(0, 40),
+              changedSymbols: (codeContext.changedSymbols || []).map(symbol => ({
+                name: symbol.name,
+                kind: symbol.kind,
+                filePath: symbol.filePath,
+                changeType: symbol.changeType
+              })).slice(0, 40),
+              risks: (codeContext.findings || []).slice(0, 20).map(finding => ({
+                id: finding.id,
+                title: finding.title,
+                severity: finding.severity,
+                filePath: finding.filePath || null
+              })),
+              coverage: codeContext.coverage || {}
+            }
+          }
+        : {}),
 
       mitigationPlan: plan,
 

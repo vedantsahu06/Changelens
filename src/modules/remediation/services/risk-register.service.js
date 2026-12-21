@@ -22,9 +22,13 @@ import {
 } from './module-inputs.service.js';
 
 import {
-  LIMITS
+  LIMITS,
+  SEVERITY_ORDER
 } from '../config/remediation.config.js';
 
+import {
+  codeSourceFileNodeId
+} from '../../code-intelligence/services/graph-overlay.service.js';
 
 const M2_ISSUE_REF = /^M2:evidence:issue:(.+)$/;
 
@@ -338,6 +342,21 @@ function collectIncidentMemoryRisks(m2, risks) {
         break;
       }
 
+      case 'verified-outcome': {
+        // Retained verified outcomes from S3 are opportunities to reuse a
+        // proven mitigation, not a failure. They are kept as low risks so
+        // the plan includes a concrete action to review and reuse them.
+        risks.push({
+          ...base,
+          id: 'M4:risk:verified-outcome',
+          category: 'verified-outcome',
+          severity: 'low',
+          mechanisms: unique((data.verifiedOutcomes || []).flatMap(outcome => outcome.mechanisms || [])),
+          outcomeIds: (data.verifiedOutcomes || []).map(outcome => outcome.id)
+        });
+        break;
+      }
+
       case 'downstream-risk':
       case 'open-related-bug': {
         const key = finding.id.replace(/^M2:(downstream-risk|open-related-bug):/, '');
@@ -472,6 +491,11 @@ function collectGovernanceRisks(m3, risks) {
 
     if (!finding?.id || finding.severity === 'informational') continue;
 
+    // M4 reads Bitbucket code risks directly from the M0 code context
+    // (collectCodeRisks). Skipping M3's code-risk mirror here avoids two
+    // mitigation actions and two release conditions for the same finding.
+    if (finding.category === 'code-risk' || finding.ruleKey === 'CODE_RISK_REVIEW') continue;
+
     if (SATISFIED_STATES.has(String(finding.status || '').toLowerCase())) continue;
 
     seen.add(finding.id);
@@ -497,6 +521,8 @@ function collectGovernanceRisks(m3, risks) {
 
     if (!obligation?.id || seen.has(obligation.id)) continue;
 
+    if (obligation.category === 'code-risk' || obligation.ruleKey === 'CODE_RISK_REVIEW') continue;
+
     if (SATISFIED_STATES.has(String(obligation.status || '').toLowerCase())) continue;
 
     risks.push({
@@ -519,28 +545,176 @@ function collectGovernanceRisks(m3, risks) {
 }
 
 
+// ---------------------------------------------------------------------
+// M0 - Bitbucket Code Intelligence
+// ---------------------------------------------------------------------
+
+function normalizeCodeSeverity(value) {
+  const severity = String(value || '').toLowerCase();
+  return SEVERITY_ORDER.includes(severity) ? severity : 'unknown';
+}
+
+
 /**
- * Builds the risk register from the upstream module results.
+ * Deterministic code findings are risks proposed for mitigation. They are
+ * kept as M0-sourced risks with their file/symbol targets and code evidence
+ * references so M4, M5, S1-S3 can trace them back to code intelligence.
  */
-export function buildRiskRegister({ m1, m2, m3 }) {
+function collectCodeRisks({ snapshot, risks }) {
+  const codeContext = snapshot?.context?.codeContext;
 
-  const risks = [];
-
-  if (isUsable(m1)) collectBlastRadiusRisks(m1, risks);
-
-  if (isUsable(m2)) collectIncidentMemoryRisks(m2, risks);
-
-  if (isUsable(m3)) collectGovernanceRisks(m3, risks);
-
-  // Identifiers are unique by construction except for repeated upstream
-  // findings; keep the first occurrence.
+  if (!codeContext || codeContext.provider !== 'bitbucket') return;
 
   const seen = new Set();
 
-  return risks.filter(risk => {
-    if (seen.has(risk.id)) return false;
-    seen.add(risk.id);
-    return true;
-  });
+  for (const finding of codeContext.findings || []) {
+    if (!finding?.id) continue;
+    if (seen.has(finding.id)) continue;
+    seen.add(finding.id);
 
+    const severity = normalizeCodeSeverity(finding.severity);
+    if (severity === 'informational') continue;
+
+    const ruleId = finding.ruleId || finding.category || 'CODE_RISK';
+    const filePath = finding.filePath || null;
+    const repositoryId = finding.repositoryId ||
+      codeContext.repositories?.[0]?.id ||
+      'unknown';
+    const targetSymbols = [...new Set(
+      (codeContext.changedSymbols || [])
+        .filter(symbol => filePath && symbol.filePath === filePath)
+        .map(symbol => symbol.name)
+        .filter(Boolean)
+    )].slice(0, 6);
+    const entityIds = filePath
+      ? [codeSourceFileNodeId(repositoryId, filePath)]
+      : [];
+
+    risks.push({
+      id: `M4:risk:${finding.id}`,
+      source: 'M0',
+      sourceFindingId: finding.id,
+      category: 'code-risk',
+      codeRuleId: ruleId,
+      severity,
+      confidence: finding.confidence || null,
+      title: `Code risk: ${finding.title || ruleId}`,
+      description: finding.description || finding.title || ruleId,
+      recommendation: finding.recommendation || null,
+      filePath,
+      repositoryId,
+      commitHash: finding.commitHash || null,
+      targetFiles: filePath ? [filePath] : [],
+      targetSymbols,
+      entityIds,
+      evidenceRefs: unique([
+        `evidence:code:finding:${finding.id}`,
+        ...(finding.evidenceIds || [])
+      ]),
+      limitations: unique(finding.limitations || [])
+    });
+  }
+
+  if (
+    ['partial', 'authorization_required', 'failed'].includes(codeContext.status) ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  ) {
+    risks.push({
+      id: 'M4:risk:evidence-gap:CODE',
+      source: 'M0',
+      sourceFindingId: null,
+      category: 'evidence-gap',
+      severity: 'unknown',
+      title: 'Bitbucket code analysis was partial',
+      description: 'Bitbucket code context was incomplete, truncated or unavailable, so not every changed file or dependency could be analysed.',
+      gaps: [
+        codeContext.status && codeContext.status !== 'collected'
+          ? `Code collection status: ${codeContext.status}.`
+          : null,
+        codeContext.coverage?.truncated ? 'The configured code collection limits were reached.' : null,
+        codeContext.coverage?.dependencyGraphComplete === false
+          ? 'Some imports could not be resolved (dynamic imports or files outside the bounded collection).'
+          : null
+      ].filter(Boolean),
+      entityIds: [],
+      evidenceRefs: []
+    });
+  }
+}
+
+
+function consolidateOverlappingRisks(risks) {
+  const dependents = new Map(
+    risks
+      .filter(risk => risk.category === 'dependent')
+      .map(risk => [risk.issueKey, risk])
+  );
+
+  const merged = new Map();
+
+  for (const risk of risks) {
+    const primary =
+      risk.source === 'M2' &&
+      risk.category === 'downstream' &&
+      risk.match?.linkRole === 'DOWNSTREAM'
+        ? dependents.get(risk.issueKey)
+        : null;
+
+    const canonical = primary || risk;
+    const existing = merged.get(canonical.id) || {
+      ...canonical,
+      sources: [],
+      sourceFindingIds: []
+    };
+
+    const rank = value => {
+      const index = SEVERITY_ORDER.indexOf(value);
+      return index === -1 ? Infinity : index;
+    };
+
+    merged.set(canonical.id, {
+      ...existing,
+      severity:
+        rank(risk.severity) < rank(existing.severity)
+          ? risk.severity
+          : existing.severity,
+
+      sources: unique([
+        ...existing.sources,
+        risk.source
+      ]),
+
+      sourceFindingIds: unique([
+        ...existing.sourceFindingIds,
+        risk.sourceFindingId
+      ]),
+
+      evidenceRefs: unique([
+        ...existing.evidenceRefs,
+        ...risk.evidenceRefs
+      ]),
+
+      entityIds: unique([
+        ...existing.entityIds,
+        ...risk.entityIds
+      ])
+    });
+  }
+
+  return [...merged.values()];
+}
+
+/**
+ * Builds the risk register from the upstream module results.
+ */
+export function buildRiskRegister({ m1, m2, m3, snapshot = null }) {
+  const risks = [];
+
+  if (isUsable(m1)) collectBlastRadiusRisks(m1, risks);
+  if (isUsable(m2)) collectIncidentMemoryRisks(m2, risks);
+  if (isUsable(m3)) collectGovernanceRisks(m3, risks);
+  if (snapshot) collectCodeRisks({ snapshot, risks });
+
+  return consolidateOverlappingRisks(risks);
 }

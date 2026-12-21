@@ -1,8 +1,9 @@
 
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
 import { extractText } from '../../../shared/utils/adf.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { describeConfluenceFailure } from '../../../shared/utils/confluence-access.js';
+import { confluenceRequest, jiraRequest } from '../../../shared/utils/forge-request.js';
 
 const SAFE_TERM = /^[a-zA-Z0-9_-]+$/;
 
@@ -59,6 +60,66 @@ export function confluencePageIdFromUrl(url) {
   return match ? match[1] : null;
 }
 
+// Words that appear in most engineering summaries and therefore do not
+// make an unlinked page relevant on their own.
+const GENERIC_TERMS = new Set([
+  'critical',
+  'issue',
+  'change',
+  'update',
+  'system',
+  'service',
+  'problem',
+  'error',
+  'task',
+  'implement',
+  'modify',
+  'fix',
+  'during',
+  'before',
+  'after',
+  'using',
+  'with',
+  'from',
+  'that',
+  'this'
+]);
+
+/**
+ * Keeps an unlinked Confluence result only when its title and body share
+ * enough meaningful terms with the change summary. Explicitly linked pages
+ * and pages that mention the issue key are always kept.
+ */
+export function isRelevantDocument(document, issue) {
+  if (document.explicitlyLinked || document.explicitIssueMention) {
+    return true;
+  }
+
+  const terms = [
+    ...new Set(
+      String(issue?.summary || '')
+        .toLowerCase()
+        .match(/[a-z0-9-]{4,}/g) || []
+    )
+  ].filter(term => !GENERIC_TERMS.has(term));
+
+  const title = document.title || '';
+
+  const text = `${title} ${document.content || ''}`;
+
+  const matches = terms.filter(term =>
+    containsWholeTerm(text, term)
+  );
+
+  // Requiring at least two matching terms with one in the title keeps a
+  // single incidental word match out of the evidence while retaining pages
+  // that clearly describe the same change.
+  return (
+    matches.length >= 2 &&
+    matches.some(term => containsWholeTerm(title, term))
+  );
+}
+
 export class ConfluenceContextAdapter {
   async collect(jiraContext) {
     const issueKey = jiraContext.issue.key;
@@ -92,16 +153,14 @@ export class ConfluenceContextAdapter {
     // Pages Jira already knows about ("mentioned in" remote links) and the
     // CQL search are independent, so run them together.
     const [response, linked] = await Promise.all([
-      api
-        .asUser()
-        .requestConfluence(
-          route`/wiki/rest/api/search?cql=${cql}&limit=10`,
-          {
-            headers: {
-              Accept: 'application/json'
-            }
+      confluenceRequest({
+        path: route`/wiki/rest/api/search?cql=${cql}&limit=10`,
+        options: {
+          headers: {
+            Accept: 'application/json'
           }
-        ),
+        }
+      }),
 
       this.fetchLinkedPages(issueKey)
     ]);
@@ -178,13 +237,17 @@ export class ConfluenceContextAdapter {
 
     results.forEach((result, position) => {
       if (result.status === 'fulfilled') {
-        documents.push(result.value);
+        if (isRelevantDocument(result.value, jiraContext.issue)) {
+          documents.push(result.value);
+        }
       } else {
+        // A page the user cannot read, or that failed to load, must not be
+        // exposed to the snapshot. Report only a safe, plain-language
+        // warning instead of the raw HTTP status or parser error.
         warnings.push({
           source: 'confluence',
           code: 'PAGE_COLLECTION_FAILED',
-          pageId: candidates[position].content.id,
-          message: result.reason.message
+          message: 'A Confluence page could not be read and was not included.'
         });
       }
     });
@@ -227,16 +290,14 @@ export class ConfluenceContextAdapter {
    */
   async fetchLinkedPages(issueKey) {
     try {
-      const response = await api
-        .asUser()
-        .requestJira(
-          route`/rest/api/3/issue/${issueKey}/remotelink`,
-          {
-            headers: {
-              Accept: 'application/json'
-            }
+      const response = await jiraRequest({
+        path: route`/rest/api/3/issue/${issueKey}/remotelink`,
+        options: {
+          headers: {
+            Accept: 'application/json'
           }
-        );
+        }
+      });
 
       if (!response.ok) {
         throw new Error(
@@ -277,21 +338,21 @@ export class ConfluenceContextAdapter {
   async fetchPage(candidate, issueKey, terms) {
     const pageId = candidate.content.id;
 
-    const response = await api
-      .asUser()
-      .requestConfluence(
-        route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
-        {
-          headers: {
-            Accept: 'application/json'
-          }
+    const response = await confluenceRequest({
+      path: route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
+      options: {
+        headers: {
+          Accept: 'application/json'
         }
-      );
+      }
+    });
 
     if (!response.ok) {
-      throw new Error(
-        `Confluence page ${pageId}: ${response.status}`
+      const error = new Error(
+        `Confluence page retrieval failed: ${response.status}`
       );
+      error.code = 'CONFLUENCE_PAGE_UNAVAILABLE';
+      throw error;
     }
 
     const page = await response.json();

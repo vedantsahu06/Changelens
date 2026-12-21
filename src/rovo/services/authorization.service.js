@@ -1,14 +1,11 @@
-import api, { route } from '@forge/api';
+import { route } from '@forge/api';
+import { jiraRequest } from '../../shared/utils/forge-request.js';
 
 
 export class RovoAuthorizationService {
 
   constructor({
-    requestJira = (path, options) =>
-      api.asUser().requestJira(
-        path,
-        options
-      )
+    requestJira = null
   } = {}) {
 
     this.requestJira = requestJira;
@@ -42,7 +39,8 @@ export class RovoAuthorizationService {
     // Only trust the Forge invocation principal.
 
     const accountId =
-      context?.principal?.accountId;
+      context?.principal?.accountId ||
+      context?.accountId;
 
 
     if (
@@ -87,11 +85,13 @@ export class RovoAuthorizationService {
     try {
 
       const response =
-        await this.requestJira(
+        await jiraRequest({
 
-          route`/rest/api/3/issue/${normalizedKey}?fields=summary`,
+          path: route`/rest/api/3/issue/${normalizedKey}?fields=summary`,
 
-          {
+          requester: this.requestJira,
+
+          options: {
             method: 'GET',
 
             headers: {
@@ -99,7 +99,7 @@ export class RovoAuthorizationService {
             }
           }
 
-        );
+        });
 
 
       if (

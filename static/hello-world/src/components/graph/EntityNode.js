@@ -23,7 +23,9 @@ const TYPE_NAMES = {
   SERVICE: 'Service',
   GOAL: 'Goal',
   DESIGN: 'Design',
-  REPOSITORY: 'Repository'
+  REPOSITORY: 'Repository',
+  SOURCE_FILE: 'Source file',
+  CODE_SYMBOL: 'Code symbol'
 };
 
 const SIDE_POSITIONS = {
@@ -65,7 +67,24 @@ function EntityNode({ id, data, selected }) {
       ? data.impact
       : null;
 
-  const impactTone = impact?.severity || 'path';
+  // An overlay may give its own tone (S1 colours by mitigation status
+  // rather than by severity); its label then already says everything.
+  const impactTone = impact?.tone || impact?.severity || 'path';
+
+  // Expansion is a separate control from node selection and dragging:
+  // the node body still opens the detail inspector, while this button only
+  // toggles the selected node's immediate children.
+  const nodeTitle = data.label || title || 'this node';
+  const expansionLabel = `${data.expanded ? 'Collapse' : 'Expand'} ${nodeTitle}`;
+
+  function stopNodeEvent(event) {
+    event.stopPropagation();
+  }
+
+  function toggleExpansion(event) {
+    event.stopPropagation();
+    data.onToggleExpand?.(id);
+  }
 
   return (
     <div
@@ -76,6 +95,7 @@ function EntityNode({ id, data, selected }) {
         data.dimmed ? 'cl-node--dimmed' : '',
         selected ? 'cl-node--selected' : ''
       ].join(' ')}
+      data-level={data.level ?? undefined}
     >
       {/* One connection point per edge end, spread along the side so that
           edges never share an entry/exit point (see graphLayout.js). */}
@@ -108,20 +128,51 @@ function EntityNode({ id, data, selected }) {
             : data.displayType || TYPE_NAMES[data.type] || data.type}
         </span>
 
-        {data.role === 'blocker' && (
-          <span className="cl-blocker-tag">
-            BLOCKER
-          </span>
-        )}
+        <div className="cl-node-header-actions">
+          {data.role === 'blocker' && (
+            <span className="cl-blocker-tag">
+              BLOCKER
+            </span>
+          )}
+
+          {typeof data.level === 'number' && data.role !== 'root' && (
+            <span
+              className="cl-node-level"
+              title={`Level ${data.level} in the context hierarchy`}
+              aria-label={`Level ${data.level}`}
+            >
+              L{data.level}
+            </span>
+          )}
+
+          {data.hasChildren && (
+            <button
+              type="button"
+              className="cl-node-expand nodrag nopan"
+              aria-expanded={Boolean(data.expanded)}
+              aria-label={expansionLabel}
+              title={expansionLabel}
+              disabled={Boolean(data.expanding)}
+              onPointerDown={stopNodeEvent}
+              onMouseDown={stopNodeEvent}
+              onClick={toggleExpansion}
+              onKeyDown={stopNodeEvent}
+            >
+              <span aria-hidden="true">
+                {data.expanded ? '−' : '+'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {impact && (
         <div
           className={`cl-impact-badge cl-impact-badge--${impactTone}`}
-          title={`Severity: ${impact.severity || 'n/a'}`}
+          title={impact.tone ? impact.label : `Severity: ${impact.severity || 'n/a'}`}
         >
           {impact.label}
-          {impact.severity && impact.severity !== 'informational'
+          {!impact.tone && impact.severity && impact.severity !== 'informational'
             ? ` · ${impact.severity}`
             : ''}
         </div>
@@ -133,7 +184,7 @@ function EntityNode({ id, data, selected }) {
         </div>
       )}
 
-      <div className="cl-node-title">
+      <div className="cl-node-title" title={title}>
         {title}
       </div>
 

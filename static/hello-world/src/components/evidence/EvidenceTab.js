@@ -12,11 +12,15 @@ import EngineeringEvidence from './EngineeringEvidence';
 import OperationalEvidence from './OperationalEvidence';
 import InfrastructureEvidence from './InfrastructureEvidence';
 import DevelopmentEvidence from './DevelopmentEvidence';
+import CodeIntelligenceEvidence from './CodeIntelligenceEvidence';
 import DocumentationEvidence from './DocumentationEvidence';
 import HistoricalEvidence from './HistoricalEvidence';
 import IncidentMemoryEvidence from './IncidentMemoryEvidence';
 import RemediationEvidence from './RemediationEvidence';
 import ReleaseConfidenceEvidence from './ReleaseConfidenceEvidence';
+import MitigationEvidence from './MitigationEvidence';
+import VerificationEvidence from './VerificationEvidence';
+import KnowledgeRetentionEvidence from './KnowledgeRetentionEvidence';
 import TechnicalDiagnostics from './TechnicalDiagnostics';
 
 import GovernanceView from './governance/GovernanceView';
@@ -28,6 +32,18 @@ import {
 import {
   describeReleaseConfidence
 } from '../../utils/releaseConfidenceSelectors';
+
+import {
+  describeMitigation
+} from '../../utils/mitigationSelectors';
+
+import {
+  describeVerification
+} from '../../utils/verificationSelectors';
+
+import {
+  describeKnowledge
+} from '../../utils/knowledgeSelectors';
 
 import '../../styles/evidence.css';
 
@@ -142,7 +158,7 @@ function describeDocumentation(documentation, source) {
 }
 
 
-function createCategories(snapshot, incidentMemory, remediation, releaseConfidence) {
+function createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge) {
 
   const context = snapshot?.context || {};
 
@@ -159,6 +175,10 @@ function createCategories(snapshot, incidentMemory, remediation, releaseConfiden
   const documentation = context.confluence;
 
   const historical = context.historicalKnowledge;
+
+  const codeContext = context.codeContext;
+
+  const codeSource = snapshot?.sources?.bitbucket;
 
 
   return [
@@ -270,6 +290,27 @@ function createCategories(snapshot, incidentMemory, remediation, releaseConfiden
     },
 
     {
+      id: 'code-intelligence',
+
+      icon: 'code',
+
+      title: 'Code Intelligence',
+
+      subtitle: codeContext
+        ? `${formatCount(codeContext.changedFiles?.length, 'changed file', 'changed files')} A� ${formatCount(codeContext.findings?.length, 'code risk', 'code risks')}`
+        : codeSource?.status && codeSource.status !== 'not_integrated'
+          ? 'Unavailable'
+          : 'Bitbucket not connected',
+
+      component: CodeIntelligenceEvidence,
+
+      searchTerms:
+        'bitbucket code intelligence repository pull request changed files symbols imports dependencies code risk ast diff',
+
+      searchData: codeContext || codeSource || null
+    },
+
+    {
       id: 'documentation',
 
       title: 'Documentation',
@@ -349,6 +390,73 @@ function createCategories(snapshot, incidentMemory, remediation, releaseConfiden
     },
 
     {
+      id: 'mitigation',
+
+      icon: 'mitigation',
+
+      title: 'Mitigation Tracking',
+
+      subtitle: describeMitigation(mitigation, remediation),
+
+      component: MitigationEvidence,
+
+      searchTerms:
+        'mitigation management s1 approved plan tracker jira subtask owner due date done dropped accepted history',
+
+      searchData: mitigation?.result
+        ? [
+            mitigation.result.data?.items,
+            mitigation.result.data?.history
+          ]
+        : []
+    },
+
+    {
+      id: 'verification',
+
+      icon: 'verification',
+
+      title: 'Verification',
+
+      subtitle: describeVerification(verification, mitigation),
+
+      component: VerificationEvidence,
+
+      searchTerms:
+        'verification engine s2 verified failed proof test evidence attachment confluence link reassess unresolved risks',
+
+      searchData: verification?.result
+        ? [
+            verification.result.data?.items,
+            verification.result.data?.history
+          ]
+        : []
+    },
+
+    {
+      id: 'knowledge',
+
+      icon: 'knowledge',
+
+      title: 'Knowledge Retention',
+
+      subtitle: describeKnowledge(knowledge, mitigation),
+
+      component: KnowledgeRetentionEvidence,
+
+      searchTerms:
+        'knowledge retention s3 verified outcomes lessons retained reuse mitigation verification sign-off provenance',
+
+      searchData: knowledge?.result
+        ? [
+            knowledge.result.data?.items,
+            knowledge.result.data?.needsReview,
+            knowledge.result.data?.outcomes
+          ]
+        : []
+    },
+
+    {
       id: 'release',
 
       icon: 'release',
@@ -401,6 +509,9 @@ export default function EvidenceTab({
   incidentMemory,
   remediation,
   releaseConfidence,
+  mitigation,
+  verification,
+  knowledge,
   focusRequest
 }) {
 
@@ -423,8 +534,8 @@ export default function EvidenceTab({
 
 
   const categories = useMemo(
-    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence),
-    [snapshot, incidentMemory, remediation, releaseConfidence]
+    () => createCategories(snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge),
+    [snapshot, incidentMemory, remediation, releaseConfidence, mitigation, verification, knowledge]
   );
 
 
@@ -760,6 +871,9 @@ export default function EvidenceTab({
                 incidentMemory={incidentMemory}
                 remediation={remediation}
                 releaseConfidence={releaseConfidence}
+                mitigation={mitigation}
+                verification={verification}
+                knowledge={knowledge}
               />
 
             )}

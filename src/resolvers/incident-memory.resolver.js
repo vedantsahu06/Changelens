@@ -16,6 +16,10 @@ import {
   ResolutionKnowledgeRepository
 } from '../modules/incident-memory/repositories/resolution-knowledge.repository';
 
+import {
+  retainedOutcomesProvider
+} from '../modules/knowledge-retention/runtime';
+
 
 // M2 reads the snapshots that M0 persisted in Forge key-value storage.
 // It does not repeat context discovery. Its only product API call is a
@@ -40,7 +44,10 @@ const handleIncidentMemoryRequest =
     knowledgeRepository:
       new ResolutionKnowledgeRepository({
         storage: kvs
-      })
+      }),
+
+    // S3 retained verified outcomes, filtered for this user's Jira access.
+    retainedOutcomesProvider
 
   });
 

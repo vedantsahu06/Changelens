@@ -332,6 +332,69 @@ function buildEvidence({ conditions, dimensions, score, verdict }) {
 }
 
 
+/**
+ * Approved-plan progress from S1, or the state that no plan is approved
+ * yet (the architecture's "human approval of the mitigation plan" step).
+ */
+function mitigationPlanSummary(s1, openActions) {
+
+  if (!s1) {
+    return {
+      approved: false,
+      planId: null,
+      stage: null,
+      message: openActions.length > 0
+        ? 'No mitigation plan has been approved yet. Approve the proposed plan to track its actions in Jira.'
+        : null
+    };
+  }
+
+  const counts = s1.summary?.counts || {};
+
+  return {
+    approved: true,
+    planId: s1.summary?.planId || null,
+    stage: s1.summary?.stage || null,
+    stageLabel: s1.summary?.stageLabel || null,
+    done: counts.progressDone ?? 0,
+    total: counts.progressTotal ?? 0,
+    mustDoOpen: counts.mustDoOpen ?? 0,
+    overdue: counts.overdue ?? 0,
+    notTracked: counts.notTracked ?? 0,
+    acceptedRisks: s1.summary?.riskCoverage?.accepted ?? 0,
+    newActionsSinceApproval: s1.summary?.drift?.newActions ?? 0,
+    message: null
+  };
+
+}
+
+
+/**
+ * Verification progress from S2, or null when S2 has not run (no approved
+ * plan). Verified work already reaches the conditions through M4 (finished
+ * work counts only once verified); here it is reported.
+ */
+function verificationSummary(s2) {
+
+  if (!s2) return null;
+
+  const counts = s2.summary?.counts || {};
+
+  return {
+    stage: s2.summary?.stage || null,
+    stageLabel: s2.summary?.stageLabel || null,
+    verified: counts.verified ?? 0,
+    total: counts.total ?? 0,
+    ready: (counts.ready ?? 0) + (counts.stale ?? 0),
+    needsReassessment: counts.needsReassessment ?? 0,
+    notReady: counts.notReady ?? 0,
+    selfVerified: counts.selfVerified ?? 0,
+    headline: s2.summary?.headline || null
+  };
+
+}
+
+
 function decisionRecord({ snapshotId, change, verdict, score, conditions }) {
 
   const digest = createHash('sha256')
@@ -414,6 +477,15 @@ export function analyzeReleaseConfidence({
 
   const m4 = dependencies.M4 || null;
 
+  // S1 (optional): progress of the approved mitigation plan. Its Jira
+  // work already reaches the conditions through M4's coverage; here it is
+  // only reported, so the verdict never counts the same work twice.
+  const s1 = isUsable(dependencies.S1) ? dependencies.S1 : null;
+
+  // S2 (optional): verification of the plan's finished work. M4 already
+  // counts finished plan work only once it is verified.
+  const s2 = isUsable(dependencies.S2) ? dependencies.S2 : null;
+
   const inputs = describeInputs({ m1, m2, m3, m4 });
 
 
@@ -491,6 +563,26 @@ export function analyzeReleaseConfidence({
 
   const openActions = m4Actions.filter(action => action.status !== 'done');
 
+  const codeContext = snapshot?.context?.codeContext?.provider === 'bitbucket'
+    ? snapshot.context.codeContext
+    : null;
+
+  const codeRiskConditions = riskConditions.filter(condition =>
+    condition.category === 'code-risk'
+  );
+
+  const codeFootprint = codeContext
+    ? {
+        status: codeContext.status || 'collected',
+        changedFiles: (codeContext.changedFiles || []).length,
+        changedSymbols: (codeContext.changedSymbols || []).length,
+        findings: (codeContext.findings || []).length,
+        risksInConditions: codeRiskConditions.length,
+        openCodeRisks: codeRiskConditions.filter(condition => condition.gate !== 'passed').length,
+        coverage: codeContext.coverage || {}
+      }
+    : null;
+
   const { overlay, unresolvedNodeIds } = buildGraphOverlay({
     graph: snapshot?.graph,
     change,
@@ -526,6 +618,18 @@ export function analyzeReleaseConfidence({
     ));
   }
 
+  if (codeContext && (
+    codeContext.status === 'partial' ||
+    codeContext.coverage?.truncated === true ||
+    codeContext.coverage?.dependencyGraphComplete === false
+  )) {
+    limitations.push(limitation(
+      'CODE_CONTEXT_PARTIAL',
+      'Bitbucket code intelligence was partial or bounded, so some code risks may be missing from the release conditions.',
+      ['conditions', 'readinessScore']
+    ));
+  }
+
   if (unresolvedNodeIds.length > 0) {
     limitations.push(limitation(
       'GRAPH_REFERENCE_MISSING',
@@ -534,11 +638,23 @@ export function analyzeReleaseConfidence({
     ));
   }
 
-  limitations.push(limitation(
-    'NO_VERIFICATION_ENGINE',
-    'Completed Jira work is taken as covering a risk; ChangeLens does not yet verify the outcome itself, so confirm it before approving the release.',
-    ['conditions', 'verdict']
-  ));
+  if (s2) {
+    limitations.push(limitation(
+      'VERIFICATION_COVERS_PLAN_ONLY',
+      'Work in the approved mitigation plan counts only once it is verified with proof. Completed work outside the plan is taken as covering a risk; confirm it before approving the release.',
+      ['conditions', 'verdict']
+    ));
+  } else {
+    limitations.push(limitation(
+      'NO_VERIFICATION_ENGINE',
+      'Completed Jira work is taken as covering a risk; no mitigation plan is approved, so its outcome is not verified. Confirm it before approving the release.',
+      ['conditions', 'verdict']
+    ));
+  }
+
+  const verification = verificationSummary(s2);
+
+  const mitigationPlan = mitigationPlanSummary(s1, openActions);
 
   limitations.push(limitation(
     'SCORE_IS_NOT_PROBABILITY',
@@ -601,7 +717,10 @@ export function analyzeReleaseConfidence({
         }])
       ),
       nextSteps: nextSteps.map(step => step.title),
-      governanceAssessed: isUsable(m3),
+      governanceAssessed: isUsable(m3) && !m3.metadata?.unavailable,
+      ...(codeFootprint ? { codeFootprint } : {}),
+      mitigationPlan,
+      verification,
       requiresHumanApproval: true,
       decisionId: record.id
     },
@@ -634,7 +753,17 @@ export function analyzeReleaseConfidence({
 
       targetReleases: readTargetReleases(m1),
 
-      decisionRecord: record,
+      decisionRecord: {
+        ...record,
+        mitigationPlanId: mitigationPlan.planId,
+        verificationRevision: s2?.data?.revision ?? null
+      },
+
+      mitigationPlan,
+
+      verification,
+
+      ...(codeFootprint ? { codeFootprint } : {}),
 
       // Filled in by the request handler when a previous assessment for
       // the same user and issue exists (see reassessment.service.js).

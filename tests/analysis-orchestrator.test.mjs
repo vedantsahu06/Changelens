@@ -26,7 +26,9 @@ const ANALYTICAL_AND_WORKFLOW = ['M1', 'M2', 'M3', 'M4', 'M5', 'S1', 'S2', 'S3']
 test('Runs M1, M2, M3, M4 and M5 and reports the other modules honestly', () => {
   const analysis = runAnalysis(buildFixtureSnapshot());
 
-  assert.deepEqual(Object.keys(analysis.modules), ANALYTICAL_AND_WORKFLOW);
+  // Every module is reported once (S1 runs before M5, which uses it
+  // optionally, so the order differs from the registry order).
+  assert.deepEqual(Object.keys(analysis.modules).sort(), [...ANALYTICAL_AND_WORKFLOW].sort());
 
   assert.equal(analysis.modules.M1.status, 'completed');
   assert.ok(['completed', 'partial'].includes(analysis.modules.M2.status));

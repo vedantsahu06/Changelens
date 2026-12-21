@@ -32,6 +32,10 @@ import {
   isValidSnapshotId
 } from '../../incident-memory/index.js';
 
+import {
+  guardSnapshotCodeAccess
+} from '../../../shared/utils/snapshot-code-access.js';
+
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,14}$/;
 
@@ -81,7 +85,13 @@ export function createRemediationRequestHandler({
   // (verified evidence, waivers, project policy) instead of the stateless
   // M3 evaluation.
   governanceProvider = null,
+  // Optional S3 provider for retained verified outcomes in M2/M4.
+  retainedOutcomesProvider = null,
   analyze = runAnalysis,
+  // Optional S1 workflow loader: (issueKey) => { S1, access, warnings }.
+  // When given, the approved plan's tracked Jira work counts in M4's
+  // coverage, exactly as in the panel's release analysis.
+  loadWorkflow = null,
   logger = console
 }) {
 
@@ -95,6 +105,7 @@ export function createRemediationRequestHandler({
       snapshotRepository,
       postmortemSearchAdapter,
       knowledgeRepository,
+      retainedOutcomesProvider,
       logger
     });
 
@@ -176,23 +187,39 @@ export function createRemediationRequestHandler({
       // The stored snapshot does not carry its own persistence record;
       // attach it (on a copy) so the orchestrator uses the stored ID.
 
+      const guardedSnapshot = await guardSnapshotCodeAccess(stored.snapshot, {
+        accountId,
+        cloudId: request?.context?.cloudId || null,
+        installationId:
+          request?.context?.installationId ||
+          request?.context?.installation?.installationId ||
+          null
+      });
       const snapshot = {
-        ...stored.snapshot,
+        ...guardedSnapshot,
         persistence: {
           status: 'persisted',
           snapshotId: stored.snapshotId
         }
       };
 
-      // Stored governance state, when available. Failures fall back to the
-      // stateless M3 evaluation.
+      // Load the approved mitigation plan and its verification state (S1 + S2).
+      const workflowState = loadWorkflow
+        ? await loadWorkflow(issueKey).catch(() => null)
+        : null;
+
+      // Stored governance state (M3), when available.
+      // If unavailable, the orchestrator can fall back to stateless M3 evaluation.
       let governance = null;
 
       if (governanceProvider) {
         try {
-          governance = await governanceProvider(request, stored.snapshotId);
+          governance = await governanceProvider(request, stored.snapshotId, incidentMemory.result);
         } catch (error) {
-          logger.warn?.('[ChangeLens M4] Governance state unavailable.', error?.message);
+          logger.warn?.(
+            '[ChangeLens M4] Governance state unavailable.',
+            error?.message
+          );
         }
       }
 
@@ -201,7 +228,20 @@ export function createRemediationRequestHandler({
         precomputed: {
           M2: incidentMemory.result,
           ...(governance ? { M3: governance } : {})
-        }
+        },
+        ...(workflowState?.S1
+          ? {
+              workflow: {
+                S1: workflowState.S1,
+                ...(workflowState.S2
+                  ? { S2: workflowState.S2 }
+                  : {}),
+                ...(workflowState.S3
+                  ? { S3: workflowState.S3 }
+                  : {})
+              }
+            }
+          : {})
       });
 
       const result = analysis?.modules?.M4;

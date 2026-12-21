@@ -119,7 +119,8 @@ function summarizeAction(action) {
     phase: action.phase || null,
     status: action.status || 'proposed',
     completionCriteria: action.completionCriteria || null,
-    owner: action.owner?.displayName || null
+    owner: action.owner?.displayName || null,
+    verification: action.plan?.verification?.state || null
   };
 
 }
@@ -149,6 +150,28 @@ function isShouldDoBeforeRelease(action) {
 
 
 /**
+ * Why open actions are still open when their Jira work is finished: S2
+ * (Verification) has not verified them, or verification failed. Returns
+ * null when no open action is in that situation.
+ */
+function verificationNote(open) {
+
+  const finished = open.filter(action => action.plan?.workStatus === 'done' && action.plan?.verification);
+
+  if (finished.length === 0) return null;
+
+  const failed = finished.filter(action => ['failed', 'closed-without-fix'].includes(action.plan.verification.state));
+
+  if (failed.length > 0) {
+    return `Verification of ${failed.map(action => action.title).join('; ')} did not pass, so the plan needs to be reassessed.`;
+  }
+
+  return `${finished.map(action => action.title).join('; ')} ${finished.length === 1 ? 'is' : 'are'} done in Jira but not verified yet. Record the verification with proof to clear it.`;
+
+}
+
+
+/**
  * Gate, progress and the reason for one M4 risk.
  */
 export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
@@ -171,7 +194,9 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
     return {
       gate: 'passed',
       progress,
-      reason: 'Completed Jira work covers this risk. Confirm the work before approving the release.'
+      reason: actions.some(action => action.status === 'done' && action.plan?.verification?.state === 'verified')
+        ? 'Verified mitigation work covers this risk.'
+        : 'Completed Jira work covers this risk. Confirm the work before approving the release.'
     };
   }
 
@@ -182,11 +207,14 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
     risk.severity === 'high' ||
     risk.category === 'blocker';
 
+  const pendingVerification = verificationNote(mustDo.length > 0 ? mustDo : open);
+
   if (mustDo.length > 0 && serious) {
     return {
       gate: 'blocker',
       progress,
-      reason: `The plan says ${mustDo.length === 1 ? 'this action' : 'these actions'} must be done before release: ${mustDo.map(action => action.title).join('; ')}.`
+      reason: verificationNote(mustDo) ||
+        `The plan says ${mustDo.length === 1 ? 'this action' : 'these actions'} must be done before release: ${mustDo.map(action => action.title).join('; ')}.`
     };
   }
 
@@ -204,7 +232,7 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
     return {
       gate: 'warning',
       progress,
-      reason: `${mustDo.map(action => action.title).join('; ')} (a must-do action for more serious risks) also covers this ${risk.severity}-severity risk. On its own it does not block release, but it should be cleared before release.`
+      reason: pendingVerification || `${mustDo.map(action => action.title).join('; ')} (a must-do action for more serious risks) also covers this ${risk.severity}-severity risk. On its own it does not block release, but it should be cleared before release.`
     };
   }
 
@@ -214,7 +242,7 @@ export function classifyRisk(risk, actions, { governanceStatus = null } = {}) {
     return {
       gate: 'warning',
       progress,
-      reason: shouldDo.length > 0
+      reason: pendingVerification ? pendingVerification : shouldDo.length > 0
         ? `The plan recommends clearing it before release: ${shouldDo.map(action => action.title).join('; ')}.`
         : `This is a ${risk.severity}-severity risk that is not covered by completed work yet.`
     };
@@ -287,6 +315,8 @@ export function buildConditions({ m1, m3, m4 }) {
       isRisk: true,
       origin: 'M4',
       source: risk.source,
+      sources: risk.sources || [risk.source],
+      sourceFindingIds: risk.sourceFindingIds || [],
       category: risk.category,
       dimension: dimensionFor(risk),
       severity: severityOf(risk.severity),
@@ -405,7 +435,9 @@ export function buildConditions({ m1, m3, m4 }) {
 
     }
 
-  } else {
+  }
+
+  if (!isUsable(m3) || m3.status === 'partial') {
 
     conditions.push({
       id: 'M5:condition:governance-unassessed',
@@ -417,11 +449,11 @@ export function buildConditions({ m1, m3, m4 }) {
       dimension: 'validation',
       severity: 'unknown',
       title: 'Required reviews and approvals are not verified',
-      description: 'Change Governance results are not available, so required reviews, approvals and documentation updates could not be checked.',
+      description: 'Change Governance evidence is incomplete or unavailable, so not all required reviews, approvals and documentation updates could be checked.',
       gate: 'unknown',
       gateLabel: GATE_LABELS.unknown,
       progress: 'unverified',
-      reason: 'Governance was not assessed, so it is not counted as passed.',
+      reason: 'Governance coverage is incomplete, so unchecked requirements are not counted as passed.',
       clearedBy: 'Confirm the required reviews, approvals and documentation updates for this change manually.',
       actions: [],
       issueKey: null,

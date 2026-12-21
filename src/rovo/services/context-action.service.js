@@ -1,6 +1,19 @@
 import {
   runAnalysis
 } from '../../orchestrator/analysis.orchestrator.js';
+import {
+  sanitizeSnapshotForCodeAccess
+} from '../../modules/code-intelligence/utils/snapshot-sanitizer.js';
+import {
+  resolveRovoIdentity
+} from '../../modules/code-intelligence/utils/identity.js';
+import {
+  guardSnapshotCodeAccess
+} from '../../shared/utils/snapshot-code-access.js';
+import {
+  isFreshSnapshot,
+  PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS
+} from './rovo-snapshot.service.js';
 
 
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
@@ -49,6 +62,10 @@ export function createContextAction({
   // Memory actions can reuse it in the same conversation instead of
   // running discovery again.
   snapshotRepository = null,
+
+  repositoryAssociationRepository = null,
+
+  bitbucketAuthService = null,
 
   analyzeBlastRadius = defaultAnalyzeBlastRadius,
 
@@ -163,13 +180,102 @@ export function createContextAction({
       );
 
 
-      // Execute existing M0.
+      // Execute M0 with the trusted principal so repository-scoped code
+      // intelligence is only collected for the acting user. The association
+      // lookup must use the same account/cloud ownership scope as the panel.
+      const identity = resolveRovoIdentity({ authorization, payload, context });
 
-      const snapshot =
-        await contextDiscoveryService.discover(
+      let userAssociations = [];
+      if (repositoryAssociationRepository?.list) {
+        try {
+          userAssociations = await repositoryAssociationRepository.list(
+            authorization.issueKey,
+            identity
+          );
+        } catch {
+          userAssociations = [];
+        }
+      }
+
+      // Prefer a recent snapshot the ChangeLens panel already collected for
+      // this same account + issue. Besides avoiding duplicate M0 work, this
+      // works around Forge's Rovo-invocation limitation where external-auth
+      // `hasCredentials()` can return false even though the Jira panel
+      // resolver is connected. Explicit ChangeLens disconnect fails closed
+      // through the access guard.
+      let snapshot = null;
+      let contextMode = 'fresh-discovery';
+      let reusedSnapshotId = null;
+
+      if (snapshotRepository?.getLatest) {
+        try {
+          const existing = await snapshotRepository.getLatest(
+            authorization.accountId,
+            authorization.issueKey
+          );
+          if (isFreshSnapshot(existing, PANEL_SNAPSHOT_FALLBACK_MAX_AGE_MS)) {
+            const candidate = await guardSnapshotCodeAccess(
+              existing.snapshot,
+              identity,
+              { allowRecentPanelSnapshot: true }
+            );
+            const candidateIssueId = candidate?.context?.jira?.issue?.id;
+            const candidateValid = candidateIssueId &&
+              String(candidateIssueId) === String(authorization.issueId) &&
+              ['valid', 'valid-with-limitations'].includes(candidate.validation?.status) &&
+              candidate.validation?.graphIntegrity === 'passed';
+            if (candidateValid) {
+              snapshot = candidate;
+              contextMode = 'reused-recent-snapshot';
+              reusedSnapshotId = existing.snapshotId || null;
+            }
+          }
+        } catch {
+          // Fall back to fresh discovery below.
+        }
+      }
+
+      if (!snapshot) {
+        snapshot = await contextDiscoveryService.discover(
           authorization.issueKey,
-          cloudId
+          cloudId,
+          { identity, userAssociations }
         );
+      }
+
+      // Fail closed for code evidence that was not freshly collected with
+      // repositories. Fresh successful collection already proved the user's
+      // access; a second transient credential check must not strip it.
+      const codeContext = snapshot?.context?.codeContext;
+      const collectedWithAccess = Boolean(
+        codeContext &&
+        ['collected', 'partial'].includes(codeContext.status) &&
+        Array.isArray(codeContext.repositories) &&
+        codeContext.repositories.length > 0
+      );
+      if (codeContext && bitbucketAuthService && !collectedWithAccess) {
+        try {
+          const status = await bitbucketAuthService.getConnectionStatus(identity);
+          if (!status?.connected) {
+            logger.warn?.(
+              '[ChangeLens:Rovo] Context code evidence hidden because access is not authorized.',
+              JSON.stringify({
+                reason: status?.reason || 'AUTHORIZATION_REQUIRED',
+                identityComplete: Boolean(identity.accountId && identity.cloudId)
+              })
+            );
+            snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
+              allowed: false,
+              reasonCode: status?.reason || 'AUTHORIZATION_REQUIRED'
+            });
+          }
+        } catch {
+          snapshot = sanitizeSnapshotForCodeAccess(snapshot, {
+            allowed: false,
+            reasonCode: 'AUTHORIZATION_CHECK_FAILED'
+          });
+        }
+      }
 
 
       const discoveredIssue =
@@ -216,9 +322,9 @@ export function createContextAction({
       // Persist the snapshot for this user (best effort). Analysis
       // actions called next in the conversation reuse it.
 
-      let persisted = false;
+      let persisted = Boolean(reusedSnapshotId);
 
-      if (snapshotRepository) {
+      if (snapshotRepository && !reusedSnapshotId) {
 
         try {
 
@@ -293,7 +399,7 @@ export function createContextAction({
           completedAt:
             new Date().toISOString(),
 
-          contextMode: 'fresh-discovery',
+          contextMode,
 
           persisted
 
@@ -326,6 +432,7 @@ export function createContextAction({
         JSON.stringify({
           durationMs: result.execution.durationMs,
           responseBytes,
+          contextMode,
           validationStatus:
             snapshot.validation.status
         })
